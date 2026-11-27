@@ -1,55 +1,73 @@
-# Handoff Status — v2.5 Completion Sprint
+# Handoff Status — v3.0 CNC Bridge, EN ISO 286 QC & Workshop/ERP Integration
 
 ## 1. Completed Git Commits (`feat/v2.5-learning-templates-sketchpad`)
 
-| Commit | Stream / Scope | Description |
+### v3.0 Milestone Commits
+| Commit | Phase / Scope | Description |
 |---|---|---|
-| `85ffca3` | v2.5 Stream B (prior session) | Whitelist-only AST evaluator (`safe_expr.py`), parametric template engine (`template_engine.py`), 5 built-in templates |
-| `f2f86e1` | v2.5 Stream A (prior session) | Feedback analytics (`feedback_analytics.py`), Golden Dataset curator (`golden_dataset.py`), bounded few-shot retriever (`few_shot_retriever.py`), prompt registry |
-| `8ad8a5b` | v2.5 Streams A & B fixes | Fix `GET /api/templates/sketch-a4.pdf` router shadowing in `main.py`, seed `data/templates/builtin/` on startup/load, track `tilted_planes` diffs in `telemetry.py` |
-| `5c816ac` | v2.5 Stream C | Interactive 2D SVG Sketchpad (`Sketchpad2D.tsx`, `SketchpadToolbar.tsx`, `BoltCircleModal.tsx`, `useSpecHistory.ts`) with `.sk-halo` amber pulse, exact double-click dimensions, and cross-face selection sync |
-| `ee594a8` | v2.5 Stream D | Templates gallery (`/templates`), Accuracy dashboard (`/accuracy`), Save-as-Template modal (`SaveTemplateModal.tsx`), main-workspace `"Nieuw leeg onderdeel (2D Schetsbord)"` entry, docs |
-| `9232ae5` | Pipeline stability | Atomic `.tmp` replacement for versioned JSON artifacts in `pipeline.py` + resilient reads in `jobs.py` to prevent concurrent poll `JSONDecodeError` races on Windows |
-| *(HEAD)* | v2.5 Milestone | `feat(v2.5): complete self-learning feedback, parametric templates, and 2D sketchpad` (adds `HANDOFF_STATUS.md` and `HANDOFF_ANTIGRAVITY_V2_5.md`) |
+| `b55cd5e` | v3.0 Phase 1 — Foundation | 5 idempotent SQLite v3.0 tables (`nc_artifacts`, `qc_sessions`, `qc_measurements`, `ingested_files`, `webhook_deliveries`) + `customer`/`order_ref` job columns in `db.py`; Tailscale identity + optional `data/roles.json` in `auth_tailscale.py`; Pydantic schemas (`machine_profile.py`, `nc_program.py`, `qc_report.py`, `erp_export.py`); `jinja2` + `httpx` in `pyproject.toml`; starter `iso286.py`, `test_iso286.py`, `heidenhain_tnc.h.j2`, `iso_gcode.nc.j2`, `defaults/machine_profiles.json` |
+| `e1b397f` | v3.0 Phase 2 — Agent 17 (NC) | Deterministic cutting data (`cutting_data.py`), operation & shared-`LBL` planner (`nc_planner.py`), Jinja2 renderer + exact Heidenhain `CYCL DEF ... ~` block-numbering validator (`nc_generator.py`), pre-export safety gate (HTTP 422 on DFM `ERROR`, travel limits, tilted planes on 3-axis, or missing tools unless `allow_placeholder_tools=true`), `/api/machines` + `/api/jobs/{id}/nc/*` (`api/nc.py`), `test_nc_heidenhain.py`, `test_nc_iso.py` |
+| `71c08ca` | v3.0 Phase 2 — Agents 18 & 19 (QC, Watch-Folder, Webhooks, ERP, Kiosk) | Ballooned EN ISO 286 / ISO 2768 QC planner (`qc_planner.py`), PyMuPDF vector blank & filled/signed QC PDF generator with QR (`qc_sheet_pdf.py`), `api/qc.py`; Windows/SMB-safe watch-folder with 1.5s stability wait & SHA-256 dedup (`watchfolder.py`); SQLite outbox HMAC-SHA256 webhooks with exponential backoff (`webhooks.py`); JSON/CSV(`;`/`,`)/XML ERP exporter (`erp_export.py`); `api/integrations.py`, `api/kiosk.py`, wired into `main.py`, `jobs.py`, `pipeline.py`, `quotes.py`; `test_qc_module.py`, `test_watchfolder.py`, `test_erp_webhooks.py` |
+| `c699d7f` | v3.0 Phase 3 — Agent 20 (Frontend) | `NcSkeletonPanel.tsx` (red/amber simulator warning banner, syntax-highlighted `.h`/`.nc` viewer, 1-click download/copy), `QcReportPanel.tsx`, `QcInspectionPage.tsx` (`/jobs/:id/qc` tablet live green/red + µm deviation + GO/NO-GO + customer PDF), `KioskHome.tsx` (`/kiosk` high-contrast 4-tab tablet UI + QR/search), `IntegrationsSettings.tsx` (`/settings/integrations`), wired into `main.tsx`, `App.tsx`, `SettingsPage.tsx`, `BatchDashboard.tsx`, `V2Actions.tsx` |
+| *(HEAD)* | v3.0 Phase 4 — Verification & Sample `.h` | Exported Heidenhain TNC 640 3+2 sample (`backend/tests/fixtures/sample_tnc640_3plus2.h` + `data/sample_tnc640_3plus2.h`), updated `.env.example` & `HANDOFF_STATUS.md` |
+
+### Prior v2.5 Milestone (Preserved 100%)
+* `47edfe9` (`feat(v2.5): complete self-learning feedback, parametric templates, and 2D sketchpad`) and all v1.0–v2.5 suites remain untouched and passing.
 
 ---
 
 ## 2. Final Test & Build Results
 
-* **Backend `pytest` (`cd backend && .\.venv\Scripts\pytest.exe -q`):**
-  * **`241 passed in 939.13s` (`0` failures, `100%` pass rate)** across all v1.0, v1.1, v1.5, v2.0, and v2.5 test suites (`test_safe_expr.py`, `test_template_engine.py`, `test_feedback_analytics.py`, `test_few_shot.py`, `test_intake.py`, etc.).
+* **Full Backend `pytest` Suite (`cd backend && .\.venv\Scripts\pytest.exe -q`):**
+  * **`307 passed in 807.17s (0:13:27)` (`0` failures, `100%` pass rate)** across all v1.0, v1.1, v1.5, v2.0, v2.5, and v3.0 tests:
+    * `test_iso286.py`: `38/38` passed (untouched starter lookup tables)
+    * `test_v3_foundation.py`: `3/3` passed
+    * `test_nc_heidenhain.py` + `test_nc_iso.py`: `12/12` passed
+    * `test_qc_module.py`: `3/3` passed
+    * `test_watchfolder.py`: `6/6` passed
+    * `test_erp_webhooks.py`: `4/4` passed
+    * All `241` existing v1.0–v2.5 tests: `241/241` passed
 * **Frontend TypeScript + Production Bundle (`cd frontend && npm run build`):**
-  * **`tsc -p tsconfig.json && vite build` exited `0`** (`628` modules transformed, `0` TypeScript or bundler errors).
+  * **`tsc -p tsconfig.json && vite build` exited `0`** (`633` modules transformed, `0` TypeScript or bundler errors).
 
 ---
 
-## 3. v2.5 Release Acceptance Gate Status (`100%` Complete)
+## 3. Heidenhain TNC 640 Simulator Sample Export
 
-- [x] `pytest` passes 100% (`241/241` passing).
-- [x] `cd frontend && npm run build` completes with zero TypeScript or bundler errors.
-- [x] All 5 built-in parametric templates (`adapter_plate_rect`, `flange_bolt_circle`, `bearing_pillow_block`, `spacer_bushing`, `fixture_subplate`) instantiate into manifold AP214 `.step` (`AUTOMOTIVE_DESIGN` / `MANIFOLD_SOLID_BREP`), `preview.glb`, `drawing.pdf`, and `setup_sheet.pdf` with **zero DeepSeek API calls**.
-- [x] Blank `150 × 80 × 20 mm` plate (`POST /api/jobs/blank`) with 1 rectangular pocket + 6-hole circular bolt pattern rebuilds deterministically in **`0.64 s`** (`PATCH /api/jobs/{job_id}/spec`) on live `127.0.0.1:8000` into a valid 1-solid B-Rep `model.step` + EN ISO `drawing.pdf` + `setup_sheet.pdf`; `Sketchpad2D.tsx` shares state & 50-step Undo/Redo with `FeatureEditor.tsx`, supports exact-mm double-click callouts, `.sk-halo` low-confidence amber pulse, DFM badges, and dashed opposing-face outlines.
-- [x] Promoting an operator-corrected job (`POST /api/feedback/{correction_id}/promote`) writes `source.pdf`, `ai_spec.json`, `verified_spec.json`, and `meta.json` into `data/golden_dataset/<case_id>/`, updates `index.json` + SQLite FTS5 `index.sqlite`, and is automatically picked up and scored by `python -m app.services.roundtrip_bench --include-golden --few-shot on,off`.
-
-### v3.0 Stretch Goal Status
-* **Not started (`0` files touched):** `SPEC_V3_0_CNC_BRIDGE_QC_ERP.md` is not present in the repository root. Per Section 4 Day 2 rules, no speculative or half-built v3.0 code/migrations were introduced. Drop `SPEC_V3_0_CNC_BRIDGE_QC_ERP.md` into the repo root to kick off v3.0 cleanly on the next sprint.
+* **Exported file:** `backend/tests/fixtures/sample_tnc640_3plus2.h` (also copied to `data/sample_tnc640_3plus2.h`).
+* **Source fixture:** `backend/tests/fixtures/v3_demo_3plus2.part_spec.json` (`120 × 80 × 20 mm`, `AlMgSi1 (6082-T6)`).
+* **Verified contents (265 lines, blocks `0`..`147`):**
+  * Mandatory simulator warning header (`1`..`12`) + `BLK FORM 0.1` / `0.2` + global `Q1`/`Q2`/`Q3`.
+  * `CYCL DEF 232` face milling (`T10` Ø50).
+  * `CYCL DEF 251` rectangular pocket `P1` (`50 × 30 mm`, `R5`, depth `8 mm`) — roughing (`Q215=+1`, `+Q3`) + finishing (`Q215=+2`, `+0`).
+  * Shared `LBL 10` (2× Ø10 H7: spot drill `T11` → pre-drill Ø9.8 `T34` → ream Ø10 H7 `T37`).
+  * Shared `LBL 20` (4× M8 tap pattern: spot drill `T11` → core drill Ø6.8 `T24` → rigid tap `CYCL DEF 207` `Q239=+1.250` `T12`).
+  * 3+2 tilted plane `P30`: `PLANE SPATIAL SPA+30.000 SPB+0.000 SPC+0.000 STAY SEQ- TABLE ROT` → spot drill & drill `LBL 30` → `PLANE RESET STAY`.
+  * Zero block numbers on continuation lines inside `CYCL DEF ... ~` blocks.
 
 ---
 
-## 4. Environment Keys & Runtime Data Layout
+## 4. Environment Keys & Runtime Data Layout (v3.0)
 
-### New `.env` Keys (documented in `.env.example`, defaults in `backend/app/config.py`)
 ```dotenv
-ENABLE_FEW_SHOT_HINTS=true
-FEW_SHOT_MAX_EXAMPLES=2
-FEW_SHOT_MAX_TOKENS=1200
+WATCHFOLDER_ENABLED=true
+WATCHFOLDER_POLL_S=1.0
+WATCHFOLDER_STABILITY_S=1.5
+WEBHOOK_WORKER_ENABLED=true
+WEBHOOK_POLL_S=2.0
+ERP_CSV_DELIMITER=;
 ```
 
-### Runtime Files under `data/` (git-ignored, auto-seeded from `backend/app/defaults/`)
-* `data/config/prompt_versions.json` — Versioned extraction prompt registry (`v2.0` active, `v2.1` candidate) + `last_benchmark_score`.
-* `data/templates/builtin/*.json` — 5 built-in parametric templates seeded automatically from `backend/app/defaults/templates/builtin/`.
-* `data/templates/custom/*.json` — Operator-saved custom templates created via `POST /api/templates/from-job/{job_id}` (`"Als sjabloon"`).
-* `data/golden_dataset/index.json` & `data/golden_dataset/index.sqlite` — Promoted real workshop corrections + SQLite FTS5 side index for bounded few-shot retrieval.
+### Runtime Files under `data/` (git-ignored)
+* `data/machine_profiles.json` — Active CNC machine profiles (falls back to `backend/app/defaults/machine_profiles.json` if absent).
+* `data/roles.json` — Optional Tailscale login → role mapping (`operator` / `engineer` / `admin`); local dev without Tailscale headers defaults to `local-user` (`engineer`).
+* `data/webhooks.json` — Configured HMAC-SHA256 webhook endpoints & subscribed events.
+* `data/inbox/{incoming,processing,processed,failed}/` — Watch-folder pipeline directories.
 
-### Host Environment Note (Windows)
-* `backend/.venv` uses Astral CPython `3.12.16` (`%APPDATA%\uv\python\cpython-3.12.16-windows-x86_64-none\python.exe`), restored during Phase 0 via `C:\Python314\python.exe -m uv python install 3.12.16`.
+---
+
+## 5. Notes & Remaining Edge Cases
+
+* **QC PDF rendering on Windows:** `qc_sheet_pdf.py` uses pure `pymupdf` (`fitz`) + `qrcode` vector rendering (matching `setup_sheet.py`) rather than WeasyPrint, avoiding missing GTK/Pango DLLs on Windows while producing crisp, multi-page, selectable-text A4 PDFs with embedded QR codes.
+* **Camera QR scanning in Kiosk:** `KioskHome.tsx` provides a high-contrast QR-Scan input bar that parses full `/shopfloor/<id>`, `/jobs/<id>`, `#job=<id>`, or raw job IDs (compatible with USB/Bluetooth handheld barcode/QR scanners and mobile paste/camera-intent workflows); native in-browser `html5-qrcode` camera streaming can be added if a dedicated camera stream is needed on HTTPS Tailscale tablets.
+* **Heidenhain simulator verification:** `sample_tnc640_3plus2.h` is strictly a deterministic draft skeleton; load-test in Heidenhain TNC 640 Programming Station to confirm controller-specific `PLANE SPATIAL` / `TOOL CALL` table entries (`T3`, `T10`, `T11`, `T12`, `T24`, `T34`, `T37`) match your virtual tool table.
