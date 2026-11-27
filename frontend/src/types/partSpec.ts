@@ -369,6 +369,7 @@ export interface JobDetail extends JobSummary {
   /** STEP intake: is the recognised PartSpec a complete description (else edits keep the uploaded geometry)? */
   step_import?: { complete: boolean; offset_mm: number[]; volume_step_mm3: number; volume_spec_mm3: number | null } | null
   complexity_report?: ComplexityReport | null
+  part_spec_v3?: Record<string, unknown> | null
   duration_s?: number
 }
 

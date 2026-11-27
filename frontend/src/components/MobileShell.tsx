@@ -11,6 +11,7 @@ import VerifyButton from './VerifyButton'
 import QcReportPanel from './QcReportPanel'
 import SetupPlanPanel from './SetupPlanPanel'
 import StepFaceBinder from './StepFaceBinder'
+import TurnMillSetupPanel, { TurnMillUploadCard } from './TurnMillSetupPanel'
 import V2Actions from './V2Actions'
 import MissingDimensionsModal from './MissingDimensionsModal'
 import StepImportNote from './StepImportNote'
@@ -244,6 +245,14 @@ export default function MobileShell(p: Props) {
           <div className="scroll-thin h-full overflow-y-auto p-2">
             {job.input_mode === 'dual_input' ? (
               <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+            ) : job.input_mode === 'turn_mill' ? (
+              <TurnMillSetupPanel
+                job={job}
+                onCompiled={() => {
+                  setQcTick((t) => t + 1)
+                  p.onReload()
+                }}
+              />
             ) : spec ? (
               <FeatureEditor jobId={job.job_id} spec={spec} version={job.version} report={report}
                 selectedId={p.selectedFeature} onSelect={p.setSelectedFeature} busy={p.running}
@@ -316,6 +325,7 @@ function HomeScreen(p: Props & { onClose?: () => void; onPick: (id: string) => v
       <div className="scroll-thin pb-safe min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-3">
         <UploadDropzone onUploaded={p.onUploaded} />
         <DualInputUpload onUploaded={p.onUploaded} />
+        <TurnMillUploadCard onUploaded={p.onUploaded} />
         <section>
           <h2 className="field-label px-1">Recente jobs</h2>
           <JobList jobs={p.jobs} selectedId={p.job?.job_id ?? null} onSelect={p.onPick} large />

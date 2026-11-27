@@ -257,6 +257,41 @@ export const api = {
       { method: 'POST' },
     ),
   getDfm3D: (jobId: string) => request<Dfm3DReport>(`/api/jobs/${jobId}/dfm-3d`),
+  // ---- v4.5 Turn-Mill & Rotational Geometry (PartSpec v3.0) -----------------------------------------
+  getLathes: () => request<LatheProfileLibrary>('/api/lathes'),
+  validateTurnMillProfile: (revolve_profile: RevolveProfile, lathe_profile_id = 'lathe_fanuc_2ax') =>
+    request<ProfileValidationResult>('/api/turn-mill/validate-profile', {
+      method: 'POST',
+      body: JSON.stringify({ revolve_profile, lathe_profile_id }),
+    }),
+  createTurnMillJob: (part_spec_v3: PartSpecV3, lathe_profile_id = 'lathe_fanuc_2ax') =>
+    request<JobDetail & TurnMillCompileResponse>('/api/jobs/turn-mill', {
+      method: 'POST',
+      body: JSON.stringify({ part_spec_v3, lathe_profile_id }),
+    }),
+  uploadTurnMillPdf: (file: File, lathe_profile_id = 'lathe_fanuc_2ax') => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('lathe_profile_id', lathe_profile_id)
+    return request<JobDetail & TurnMillCompileResponse>('/api/jobs/from-turn-mill-pdf', {
+      method: 'POST',
+      body: fd,
+    })
+  },
+  getTurnMillState: (jobId: string) => request<TurnMillState>(`/api/jobs/${jobId}/turn-mill/state`),
+  compileTurnMill: (jobId: string, part_spec_v3: PartSpecV3 | null, lathe_profile_id = 'lathe_fanuc_2ax') =>
+    request<TurnMillCompileResponse>(`/api/jobs/${jobId}/turn-mill/compile`, {
+      method: 'POST',
+      body: JSON.stringify({ part_spec_v3, lathe_profile_id }),
+    }),
+  generateTurnMillNc: (
+    jobId: string,
+    body: { lathe_profile_id: string; pgm_number?: string; allow_small_bore_override?: boolean },
+  ) =>
+    request<TurningNCResult>(`/api/jobs/${jobId}/turn-mill/nc`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 }
 
 /**
@@ -779,4 +814,223 @@ export interface Dfm3DReport {
   error_count: number
   warning_count: number
   findings: Dfm3DFinding[]
+}
+
+// ---- v4.5 Turn-Mill & Rotational Geometry (PartSpec v3.0) -----------------------------------------
+export type StockTypeV3 = 'block' | 'cylinder' | 'tube' | 'ring' | 'forging'
+export interface StockSpecV3 {
+  stock_type: StockTypeV3
+  length_x?: number | null
+  width_y?: number | null
+  thickness_z?: number | null
+  outer_diameter_mm?: number | null
+  inner_diameter_mm?: number | null
+  length_mm?: number | null
+  forging_allowance_mm?: number
+  confidence?: number
+}
+export interface ProfileVertex {
+  r_mm: number
+  z_mm: number
+  segment_type?: 'line' | 'arc_cw' | 'arc_ccw'
+  arc_radius_mm?: number | null
+  edge_break_kind?: 'none' | 'chamfer' | 'fillet'
+  edge_break_mm?: number
+  iso_fit?: string | null
+  roughness_ra?: number | null
+  runout_tol_mm?: number | null
+}
+export interface RevolveProfile {
+  od_vertices: ProfileVertex[]
+  id_vertices: ProfileVertex[]
+  datum_axis_ref?: string
+  confidence?: number
+}
+export interface TurnGroove {
+  id: string
+  location: 'od' | 'id' | 'front_face' | 'back_face'
+  z_start_mm: number
+  width_mm: number
+  depth_mm: number
+  bottom_radius_mm?: number
+  standard_ref?: string | null
+}
+export interface TurnThread {
+  id: string
+  location: 'od' | 'id'
+  thread_spec: string
+  nominal_diameter_mm: number
+  pitch_mm: number
+  z_start_mm: number
+  z_end_mm: number
+  thread_class?: string
+  lead_out_chamfer_mm?: number
+}
+export interface PolarPatternFeature {
+  feature_type: 'hole' | 'pocket_circle' | 'slot'
+  diameter_mm: number
+  depth_mm?: number | null
+  through_all?: boolean
+  thread_spec?: string | null
+  iso_fit?: string | null
+  counterbore_diameter_mm?: number | null
+  counterbore_depth_mm?: number | null
+  countersink_angle_deg?: number | null
+  slot_length_mm?: number | null
+}
+export interface PolarPattern {
+  id: string
+  orientation: 'axial' | 'radial'
+  face: 'front' | 'back' | 'od'
+  count: number
+  pcd_mm?: number | null
+  z_mm?: number
+  start_angle_deg?: number
+  span_angle_deg?: number
+  feature: PolarPatternFeature
+  confidence?: number
+}
+export interface WrenchFlat {
+  id: string
+  kind: 'two_flats' | 'hex'
+  across_flats_mm: number
+  z_start_mm: number
+  z_end_mm: number
+  angle_offset_deg?: number
+}
+export interface PartSpecV3 {
+  schema_version?: string
+  part_name: string
+  part_number?: string | null
+  revision?: string
+  units?: 'mm'
+  material?: string
+  general_tolerance?: string
+  datum_origin?: string
+  stock: StockSpecV3
+  revolve_profile: RevolveProfile | null
+  turn_grooves: TurnGroove[]
+  turn_threads: TurnThread[]
+  polar_patterns: PolarPattern[]
+  wrench_flats: WrenchFlat[]
+}
+export interface ProfileValidationResult {
+  is_valid: boolean
+  errors: string[]
+  warnings: string[]
+  max_od_mm: number
+  min_id_mm: number
+  total_length_mm: number
+  revolved_volume_mm3: number
+  closed_rz_loop: [number, number][]
+  requires_op1b_flip: boolean
+  recommended_raw_stock_type: 'cylinder' | 'tube'
+  recommended_raw_od_mm: number
+  recommended_raw_id_mm: number
+  recommended_saw_length_mm: number
+}
+export interface LatheToolSpec {
+  station: string
+  kind: string
+  description: string
+  nose_radius_mm: number
+  min_bore_mm?: number | null
+  width_mm?: number | null
+  angle_deg?: number | null
+}
+export interface LatheProfile {
+  id: string
+  name: string
+  dialect: 'iso_turning'
+  file_extension: '.nc'
+  has_live_tooling: boolean
+  has_c_axis: boolean
+  has_y_axis: boolean
+  has_sub_spindle: boolean
+  max_rpm: number
+  chuck_max_rpm: number
+  max_swing_mm: number
+  max_turning_length_mm: number
+  bar_feeder_max_od_mm: number
+  default_chuck_grip_mm: number
+  default_face_allowance_mm: number
+  default_parting_blade_mm: number
+}
+export interface LatheProfileLibrary {
+  schema_version: string
+  profiles: LatheProfile[]
+  default_lathe_tools: LatheToolSpec[]
+}
+export interface BarStockAdvice {
+  stock_type: 'cylinder' | 'tube'
+  raw_od_mm: number
+  raw_id_mm: number
+  saw_length_mm: number
+  finished_length_mm: number
+  face_allowance_mm: number
+  chuck_grip_mm: number
+  parting_blade_mm: number
+  bar_feeder_compatible: boolean
+  raw_mass_kg: number
+  finished_mass_kg: number
+}
+export interface TurnMillOperationStep {
+  op_code: string
+  process: 'turning' | 'milling' | 'turn_mill'
+  machine_type: string
+  machine_profile_id: string
+  workholding: string
+  description: string
+  operations: string[]
+  feature_ids: string[]
+  stock_allowance_mm: Record<string, number>
+}
+export interface TurnMillSetupPlan {
+  route: 'pure_turning' | 'split_lathe_then_mill' | 'integrated_turn_mill'
+  lathe_profile_id: string
+  requires_op1b_flip: boolean
+  requires_milling_ops: boolean
+  bar_stock: BarStockAdvice
+  steps: TurnMillOperationStep[]
+  notes: string[]
+}
+export interface TurnMillCompileResponse {
+  job_id: string
+  is_valid: boolean
+  solid_count: number
+  volume_mm3: number
+  measured_od_mm: number
+  measured_length_mm: number
+  colored_faces: Record<string, number>
+  warnings: string[]
+  validation: ProfileValidationResult
+  setup_plan: TurnMillSetupPlan
+  part_spec_v3: PartSpecV3
+  qc_items_count: number
+  has_op2_milling_spec: boolean
+  step_url: string
+  glb_url: string
+}
+export interface TurningNCResult {
+  filename: string
+  machine_profile_id: string
+  machine_name: string
+  dialect: string
+  max_css_rpm: number
+  raw_od_mm: number
+  saw_length_mm: number
+  total_length_mm: number
+  code: string
+  line_count: number
+  warnings: string[]
+  operations: string[]
+  download_url: string | null
+}
+export interface TurnMillState {
+  job_id: string
+  part_spec_v3: PartSpecV3
+  validation: ProfileValidationResult | null
+  setup_plan: TurnMillSetupPlan | null
+  has_op2_milling_spec: boolean
+  nc_files: { filename: string; download_url: string }[]
 }

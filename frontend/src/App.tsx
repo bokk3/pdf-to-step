@@ -11,6 +11,7 @@ import MissingDimensionsModal from './components/MissingDimensionsModal'
 import QcReportPanel from './components/QcReportPanel'
 import StepFaceBinder from './components/StepFaceBinder'
 import StepImportNote from './components/StepImportNote'
+import TurnMillSetupPanel, { TurnMillUploadCard } from './components/TurnMillSetupPanel'
 import MobileShell from './components/MobileShell'
 import PdfViewer from './components/PdfViewer'
 import PipelineProgress, { STATUS_LABEL } from './components/PipelineProgress'
@@ -201,10 +202,11 @@ export default function App() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-72 flex-col gap-3 border-r border-slate-800 p-3">
+        <aside className="scroll-thin flex w-72 flex-col gap-3 overflow-y-auto border-r border-slate-800 p-3">
           <UploadDropzone onUploaded={onUploaded} />
           <DualInputUpload onUploaded={onUploaded} />
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          <TurnMillUploadCard onUploaded={onUploaded} />
+          <div className="min-h-0 flex-1">
             <JobList jobs={jobs} selectedId={jobId} onSelect={selectJob} />
           </div>
         </aside>
@@ -244,9 +246,14 @@ export default function App() {
                     Dual-Input STEP+PDF
                   </span>
                 )}
+                {job.input_mode === 'turn_mill' && (
+                  <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-[11px] text-cyan-200">
+                    Turn-Mill · PartSpec v3.0
+                  </span>
+                )}
                 {spec?.part_name && <span className="font-mono text-xs text-slate-400">{spec.part_name}</span>}
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                  {job.input_mode !== 'dual_input' && job.versions.length > 0 && (
+                  {job.input_mode !== 'dual_input' && job.input_mode !== 'turn_mill' && job.versions.length > 0 && (
                     <select className="sel-input" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
                       <option value="">actueel (v{job.current_version})</option>
                       {[...job.versions].reverse().map((v) => (
@@ -254,7 +261,7 @@ export default function App() {
                       ))}
                     </select>
                   )}
-                  {job.input_mode !== 'dual_input' && (
+                  {job.input_mode !== 'dual_input' && job.input_mode !== 'turn_mill' && (
                     <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />
                   )}
                   {art['model.step'] && (
@@ -269,13 +276,13 @@ export default function App() {
                   {art['setup_sheet.pdf'] && (
                     <a className="btn" href={bust(art['setup_sheet.pdf'])} target="_blank" rel="noreferrer">Instelblad</a>
                   )}
-                  {job.input_mode !== 'dual_input' && (
+                  {job.input_mode !== 'dual_input' && job.input_mode !== 'turn_mill' && (
                     <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer" title="Alleen-lezen weergave voor tablet / telefoon aan de machine">Werkplaats</a>
                   )}
-                  {job.input_mode !== 'dual_input' && (
+                  {job.input_mode !== 'dual_input' && job.input_mode !== 'turn_mill' && (
                     <VerifyButton job={job} running={running} onDone={() => void loadJob()} />
                   )}
-                  {job.input_mode !== 'dual_input' && (
+                  {job.input_mode !== 'dual_input' && job.input_mode !== 'turn_mill' && (
                     <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} />
                   )}
                   <button className="btn btn-danger" disabled={running} onClick={() => void onDelete()}>
@@ -312,6 +319,20 @@ export default function App() {
                     }}
                   />
                   <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+                </>
+              ) : job.input_mode === 'turn_mill' ? (
+                <>
+                  <TurnMillSetupPanel
+                    job={job}
+                    onCompiled={() => {
+                      setRenderTick((t) => t + 1)
+                      setQcTick((t) => t + 1)
+                      void loadJob()
+                    }}
+                  />
+                  <div className="h-[46vh] min-h-[320px]">
+                    <Step3DViewer glbUrl={bust(art['preview.glb'])} hideOrtho />
+                  </div>
                 </>
               ) : (
                 <>
