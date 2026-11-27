@@ -25,15 +25,110 @@ async def build_erp_payload(
     *,
     version: int | None = None,
 ) -> ERPWorkOrderPayload:
-    """Assemble a complete work-order & BOM payload for ERP / bookkeeping export."""
-    job_id = job["id"]
-    v = version or job["current_version"]
-    if not v or not pipeline.spec_path(job_id, v).exists():
-        raise ValueError("Job heeft nog geen geldig PartSpec.")
+    """Assemble a complete work-order & BOM payload for ERP / bookkeeping export.
 
-    spec = pipeline.load_spec(job_id, v)
+    Prefers v4.8 Multi-Machine Quote v2 (`quotes_v2`) when present while keeping
+    100% backward compatibility with v2.0 single-machine 3-axis quotes.
+    """
+    import json
+
+    job_id = job["id"]
+    v = version or job["current_version"] or 1
     jd = pipeline.job_dir(job_id)
     vdir = jd / "versions" / f"v{v}"
+    has_part_spec = bool(job["current_version"] and pipeline.spec_path(job_id, v).exists())
+
+    latest_q2 = await store.get_latest_quote_v2(job_id)
+
+    if not has_part_spec:
+        # Support v4.0 Dual-Input and v4.5 Turn-Mill jobs in ERP export!
+        inv_path = jd / "dual_input" / "step_inventory.json"
+        ann_path = jd / "dual_input" / "pdf_annotations.json"
+        tm_spec_path = jd / "turn_mill" / "part_spec_v3.json"
+        if not inv_path.is_file() and not tm_spec_path.is_file():
+            raise ValueError("Job heeft nog geen geldig PartSpec.")
+
+        inv_data = json.loads(inv_path.read_text(encoding="utf-8")) if inv_path.is_file() else {}
+        ann_data = json.loads(ann_path.read_text(encoding="utf-8")) if ann_path.is_file() else {}
+        tm_data = json.loads(tm_spec_path.read_text(encoding="utf-8")) if tm_spec_path.is_file() else {}
+
+        bmin = inv_data.get("bbox_min") or [0.0, 0.0, 0.0]
+        bmax = inv_data.get("bbox_max") or [100.0, 100.0, 20.0]
+        finished_bbox = (
+            round(float(bmax[0]) - float(bmin[0]), 3),
+            round(float(bmax[1]) - float(bmin[1]), 3),
+            round(float(bmax[2]) - float(bmin[2]), 3),
+        )
+        material_name = (
+            (latest_q2["material"] if latest_q2 else None)
+            or tm_data.get("material")
+            or ann_data.get("material")
+            or "AlMgSi1 (6082-T6)"
+        )
+        mat_grp = material_group(material_name)
+        q2_bd = latest_q2["breakdown"] if latest_q2 else {}
+        q2_breaks = latest_q2["quantity_breaks"] if latest_q2 else []
+        q2_lines = q2_bd.get("setup_lines") or []
+        raw_blank = ERPBlankSize(
+            x_mm=finished_bbox[0],
+            y_mm=finished_bbox[1],
+            z_mm=finished_bbox[2],
+            profile_label="Multi-Setup / Rotational stock" if inv_data.get("rotational_hint") or tm_data else "Dual-Input STEP stock",
+            raw_mass_kg=q2_bd.get("raw_weight_kg"),
+            part_mass_kg=q2_bd.get("finished_weight_kg"),
+        )
+        operations = [
+            ERPOperationRow(
+                setup_index=int(sl["setup_index"]),
+                workholding=str(sl.get("machine_class", "mill_5ax")),
+                clamping=str(sl.get("name", f"Op {sl['setup_index']}")),
+                faces=[],
+                feature_ids=[],
+            )
+            for sl in q2_lines
+        ]
+        b1 = next((b for b in q2_breaks if int(b.get("quantity", 0)) == 1), q2_breaks[0] if q2_breaks else None)
+        qc_sessions = await store.list_qc_sessions(job_id)
+        qc_status = qc_sessions[0]["overall_status"] if qc_sessions else "NOT_STARTED"
+        qc_latest_id = qc_sessions[0]["id"] if qc_sessions else None
+        acc = await store.get_accessibility_report(job_id)
+
+        return ERPWorkOrderPayload(
+            exported_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+            job_id=job_id,
+            version=v,
+            batch_id=job.get("batch_id"),
+            customer=job.get("customer"),
+            order_ref=job.get("order_ref"),
+            part_number=job.get("part_number") or tm_data.get("part_number") or ann_data.get("part_number"),
+            part_name=tm_data.get("part_name") or ann_data.get("part_name") or job["filename"],
+            revision=job.get("revision") or tm_data.get("revision") or ann_data.get("revision"),
+            status=job["status"],
+            verified_at=job.get("verified_at"),
+            material=material_name,
+            material_group=mat_grp,
+            general_tolerance=tm_data.get("general_tolerance") or ann_data.get("general_tolerance") or "ISO 2768-mK",
+            finished_bbox_mm=finished_bbox,
+            raw_blank=raw_blank,
+            setups_3axis=int(acc["setup_count_3ax"]) if acc else max(1, len(operations)),
+            setups_5axis_3plus2=int(acc["setup_count_5ax"]) if acc else max(1, len(operations)),
+            softjaws_recommended=len(operations) >= 2,
+            estimated_setup_min=round(sum(float(sl.get("setup_minutes", 0.0)) for sl in q2_lines), 2) if q2_lines else None,
+            estimated_cycle_min=q2_bd.get("total_cycle_minutes_per_part"),
+            estimated_material_cost=q2_bd.get("material_cost_per_part_eur"),
+            estimated_unit_price_qty1=b1.get("unit_price_eur") if b1 else None,
+            currency=latest_q2["currency"] if latest_q2 else "EUR",
+            qc_status=qc_status,
+            qc_latest_session_id=qc_latest_id,
+            dfm_passed=True,
+            dfm_errors=0,
+            dfm_warnings=0,
+            operations=operations,
+            tools=[],
+            artifacts={"model.step": f"/api/jobs/{job_id}/artifacts/model.step?version={v}"},
+        )
+
+    spec = pipeline.load_spec(job_id, v)
     rp = vdir / "dfm_report.json"
     report = DFMReport.model_validate_json(rp.read_text(encoding="utf-8")) if rp.exists() else None
 
@@ -87,7 +182,8 @@ async def build_erp_payload(
                 flute_length_mm=ta.flute_length_mm,
             )
 
-    # Quoting info (reuse cached quote_inputs.json when available)
+    # Quoting info: prefer v4.8 Multi-Machine Quote v2 when saved (single source of truth),
+    # else fall back cleanly to v2.0 single-machine quote_inputs.json (100% backward compatible).
     est_setup_min: float | None = None
     est_cycle_min: float | None = None
     est_mat_cost: float | None = None
@@ -98,7 +194,18 @@ async def build_erp_payload(
     currency = rates.currency
     qi_path = vdir / "quote_inputs.json"
     qr_path = vdir / "quote_request.json"
-    if qi_path.exists():
+    if latest_q2:
+        q2_bd = latest_q2["breakdown"]
+        q2_breaks = latest_q2["quantity_breaks"]
+        q2_lines = q2_bd.get("setup_lines") or []
+        currency = latest_q2["currency"] or currency
+        est_setup_min = round(sum(float(sl.get("setup_minutes", 0.0)) for sl in q2_lines), 2) if q2_lines else None
+        est_cycle_min = q2_bd.get("total_cycle_minutes_per_part")
+        est_mat_cost = q2_bd.get("material_cost_per_part_eur")
+        b1 = next((b for b in q2_breaks if int(b.get("quantity", 0)) == 1), q2_breaks[0] if q2_breaks else None)
+        if b1:
+            est_unit_price_qty1 = b1.get("unit_price_eur")
+    elif qi_path.exists():
         try:
             q_inputs = QuoteInputs.model_validate_json(qi_path.read_text(encoding="utf-8"))
             q_req = QuoteRequest.model_validate_json(qr_path.read_text(encoding="utf-8")) if qr_path.exists() else QuoteRequest()

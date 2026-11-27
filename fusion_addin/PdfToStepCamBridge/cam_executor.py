@@ -76,6 +76,120 @@ def build_multipart_body(
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
+def extract_holder_collisions_from_setup(
+    setup: Any,
+    setup_index: int,
+    *,
+    max_ld_warn: float = 5.0,
+    max_ld_err: float = 7.5,
+) -> list[dict[str, Any]]:
+    """Inspect Fusion setup operations for errors, warnings, holder collisions & excessive tool L/D stickout.
+
+    Pure main-thread helper (strictly non-interactive; never shows modal UI dialogs).
+    """
+    findings: list[dict[str, Any]] = []
+    ops = getattr(setup, "allOperations", None)
+    if ops is None:
+        return findings
+
+    raw_count = getattr(ops, "count", None)
+    count = raw_count if isinstance(raw_count, int) else (len(ops) if hasattr(ops, "__len__") else 0)
+    for idx in range(count):
+        op = ops.item(idx) if hasattr(ops, "item") else ops[idx]
+        op_name = str(getattr(op, "name", f"Op_{idx + 1}"))
+        has_err = bool(getattr(op, "hasError", False))
+        has_warn = bool(getattr(op, "hasWarning", False))
+        err_msg = str(getattr(op, "error", "") or "").strip()
+        warn_msg = str(getattr(op, "warning", "") or "").strip()
+
+        tool = getattr(op, "tool", None)
+        t_num: Optional[int] = None
+        t_diam: Optional[float] = None
+        stickout_mm: Optional[float] = None
+        ld_ratio: Optional[float] = None
+
+        if tool is not None:
+            t_params = getattr(tool, "parameters", None)
+            if t_params is not None and hasattr(t_params, "itemByName"):
+                p_num = t_params.itemByName("tool_number")
+                p_dia = t_params.itemByName("tool_diameter")
+                p_len = t_params.itemByName("tool_bodyLength") or t_params.itemByName("tool_shoulderLength")
+                try:
+                    if p_num and getattr(p_num, "value", None) is not None:
+                        t_num = int(getattr(p_num.value, "value", p_num.value))
+                except Exception:
+                    pass
+                try:
+                    if p_dia and getattr(p_dia, "value", None) is not None:
+                        # Fusion internal length units are cm; convert to mm if < 10 and value object has cm
+                        raw_d = float(getattr(p_dia.value, "value", p_dia.value))
+                        t_diam = round(raw_d * 10.0, 3) if hasattr(p_dia.value, "value") else round(raw_d, 3)
+                except Exception:
+                    pass
+                try:
+                    if p_len and getattr(p_len, "value", None) is not None:
+                        raw_l = float(getattr(p_len.value, "value", p_len.value))
+                        stickout_mm = round(raw_l * 10.0, 3) if hasattr(p_len.value, "value") else round(raw_l, 3)
+                except Exception:
+                    pass
+            else:
+                t_num = getattr(tool, "number", None)
+                t_diam = getattr(tool, "diameter_mm", None)
+                stickout_mm = getattr(tool, "body_length_mm", None)
+
+            if t_diam and t_diam > 0.1 and stickout_mm and stickout_mm > 0.1:
+                ld_ratio = round(stickout_mm / t_diam, 2)
+
+        def _classify(msg: str) -> str:
+            low = msg.lower()
+            if "holder" in low or "collision" in low or "botsing" in low:
+                return "holder_collision"
+            if "shaft" in low or "schacht" in low or "rub" in low:
+                return "shaft_rub"
+            return "toolpath_error"
+
+        if has_err or err_msg:
+            findings.append({
+                "setup_index": setup_index,
+                "operation_name": op_name,
+                "severity": "ERROR",
+                "kind": _classify(err_msg),
+                "tool_number": t_num,
+                "tool_diameter_mm": t_diam,
+                "stickout_mm": stickout_mm,
+                "ld_ratio": ld_ratio,
+                "message": err_msg or "Fusion rapporteerde een botsing of toolpath-fout.",
+            })
+        elif has_warn or warn_msg:
+            findings.append({
+                "setup_index": setup_index,
+                "operation_name": op_name,
+                "severity": "WARNING",
+                "kind": _classify(warn_msg),
+                "tool_number": t_num,
+                "tool_diameter_mm": t_diam,
+                "stickout_mm": stickout_mm,
+                "ld_ratio": ld_ratio,
+                "message": warn_msg or "Fusion rapporteerde een toolpath-waarschuwing.",
+            })
+
+        if ld_ratio is not None and ld_ratio >= max_ld_warn:
+            sev = "ERROR" if ld_ratio >= max_ld_err else "WARNING"
+            findings.append({
+                "setup_index": setup_index,
+                "operation_name": op_name,
+                "severity": sev,
+                "kind": "excessive_stickout",
+                "tool_number": t_num,
+                "tool_diameter_mm": t_diam,
+                "stickout_mm": stickout_mm,
+                "ld_ratio": ld_ratio,
+                "message": f"Grote uitsteeklengte L/D={ld_ratio:.1f} ({stickout_mm:.1f} mm / Ø{t_diam:.1f} mm) — risico op trillingen/afbuiging.",
+            })
+
+    return findings
+
+
 def upload_task_completion(
     base_url: str,
     task_id: str,
@@ -83,10 +197,14 @@ def upload_task_completion(
     nc_path: Optional[Path],
     estimated_cycle_sec: Optional[float],
     warnings: list[str],
+    holder_collisions: Optional[list[dict[str, Any]]] = None,
+    setup_cycle_times: Optional[dict[str, float]] = None,
     timeout: float = 60.0,
 ) -> None:
     fields: dict[str, str] = {
         "warnings_json": json.dumps(warnings, ensure_ascii=False),
+        "holder_collisions_json": json.dumps(holder_collisions or [], ensure_ascii=False),
+        "setup_cycle_times_json": json.dumps(setup_cycle_times or {}, ensure_ascii=False),
     }
     if estimated_cycle_sec is not None:
         fields["estimated_cycle_sec"] = f"{estimated_cycle_sec:.2f}"
@@ -184,83 +302,174 @@ def execute_cam_task_on_main_thread(
         if cam is None:
             raise RuntimeError("Could not initialize Fusion CAMProductType.")
 
-        # 4. Create Setup (MillingOperation or v4.5 TurningOperation)
-        setup_plan = task.get("setup_plan", {}) or {}
-        process_kind = str(setup_plan.get("process", "milling")).lower()
-        is_turning = process_kind in ("turning", "turn_mill")
+        # 4. Create Setup(s): v4.8 linked multi-setup array OR single setup
+        multi_setups = task.get("setups")
+        created_setups: list[tuple[int, Any]] = []
+        all_collisions: list[dict[str, Any]] = []
+        setup_cycle_times: dict[str, float] = {}
 
-        op_type = (
-            adsk.cam.OperationTypes.TurningOperation
-            if is_turning
-            else adsk.cam.OperationTypes.MillingOperation
-        )
-        setup_input = cam.setups.createInput(op_type)
-        setup_input.name = f"OP{setup_index}_{'TURN' if is_turning else 'MILL'}_{task.get('part_name', 'PART')}"
-        if fixture_bodies.count > 0:
-            setup_input.fixtureEnabled = True
-            setup_input.fixtures = fixture_bodies
-        setup = cam.setups.add(setup_input)
+        if isinstance(multi_setups, list) and len(multi_setups) > 0:
+            for st_spec in multi_setups:
+                st_idx = int(st_spec.get("setup_index", len(created_setups) + 1))
+                st_proc = str(st_spec.get("process", "milling_3ax")).lower()
+                st_is_turning = st_proc == "turning"
+                st_op_type = (
+                    adsk.cam.OperationTypes.TurningOperation
+                    if st_is_turning
+                    else adsk.cam.OperationTypes.MillingOperation
+                )
+                st_input = cam.setups.createInput(st_op_type)
+                st_input.name = str(st_spec.get("name") or f"OP{st_idx}_{task.get('part_name', 'PART')}")
 
-        # Apply relative stock allowances from SetupPlan (Fusion internal units = cm!)
-        stock_cfg = setup_plan.get("stock_allowance_mm", {}) or {}
-        params = setup.parameters
-        if is_turning:
-            if params.itemByName("job_stockMode"):
-                params.itemByName("job_stockMode").expression = "'relativecylinder'"
-            if params.itemByName("job_stockOffsetRadial"):
-                rad_mm = float(stock_cfg.get("radial_mm", stock_cfg.get("x_each_side", 2.0)))
-                params.itemByName("job_stockOffsetRadial").expression = f"{rad_mm} mm"
-            if params.itemByName("job_stockOffsetFront"):
-                front_mm = float(stock_cfg.get("z_front_mm", stock_cfg.get("z_top", 1.0)))
-                params.itemByName("job_stockOffsetFront").expression = f"{front_mm} mm"
-            if params.itemByName("job_stockOffsetBack"):
-                back_mm = float(stock_cfg.get("chuck_grip_mm", stock_cfg.get("z_bottom", 25.0)))
-                params.itemByName("job_stockOffsetBack").expression = f"{back_mm} mm"
+                # Load setup-specific fixture STEP (softjaws.step / chuck_fixture.step) into separate component
+                st_fix_url = st_spec.get("fixture_download_url")
+                if st_fix_url:
+                    if st_fix_url.startswith("/"):
+                        st_fix_url = f"{base_url}{st_fix_url}"
+                    local_fix = download_file(st_fix_url, work_dir / f"fixture_op{st_idx}.step", timeout=timeout)
+                    fix_occ = root.occurrences.addNewComponent(adsk.core.Matrix3D.create())
+                    fix_occ.component.name = f"Fixture_OP{st_idx}"
+                    fix_opts = import_mgr.createSTEPImportOptions(str(local_fix))
+                    import_mgr.importToTarget(fix_opts, fix_occ.component)
+                    st_fix_bodies = adsk.core.ObjectCollection.create()
+                    for b in fix_occ.bRepBodies:
+                        st_fix_bodies.add(b)
+                    if st_fix_bodies.count > 0:
+                        st_input.fixtureEnabled = True
+                        st_input.fixtures = st_fix_bodies
+                elif st_idx >= 2 and fixture_bodies.count > 0:
+                    st_input.fixtureEnabled = True
+                    st_input.fixtures = fixture_bodies
+
+                st_obj = cam.setups.add(st_input)
+                st_params = st_obj.parameters
+                if bool(st_spec.get("stock_from_preceding_setup")) and st_idx >= 2:
+                    if st_params.itemByName("job_stockMode"):
+                        st_params.itemByName("job_stockMode").expression = "'fromPrecedingSetup'"
+                    for rest_param in ("job_continueRestMachining", "continueRestMachining"):
+                        if st_params.itemByName(rest_param):
+                            st_params.itemByName(rest_param).expression = "true"
+                elif st_is_turning:
+                    if st_params.itemByName("job_stockMode"):
+                        st_params.itemByName("job_stockMode").expression = "'relativecylinder'"
+                    if st_params.itemByName("job_stockOffsetRadial"):
+                        st_params.itemByName("job_stockOffsetRadial").expression = "2.0 mm"
+                    if st_params.itemByName("job_stockOffsetFront"):
+                        st_params.itemByName("job_stockOffsetFront").expression = "1.0 mm"
+                    if st_params.itemByName("job_stockOffsetBack"):
+                        st_params.itemByName("job_stockOffsetBack").expression = "25.0 mm"
+                else:
+                    if st_params.itemByName("job_stockMode"):
+                        st_params.itemByName("job_stockMode").expression = "'relativebox'"
+
+                st_tmpl_url = st_spec.get("template_download_url")
+                if st_tmpl_url:
+                    if st_tmpl_url.startswith("/"):
+                        st_tmpl_url = f"{base_url}{st_tmpl_url}"
+                    st_tmpl_name = st_spec.get("fusion_template_name") or f"op{st_idx}.f3dhsm-template"
+                    st_tmpl_path = download_file(st_tmpl_url, work_dir / st_tmpl_name, timeout=timeout)
+                    if st_tmpl_path.exists():
+                        st_obj.createFromTemplate(str(st_tmpl_path))
+                created_setups.append((st_idx, st_obj))
+
+            setup = created_setups[0][1]
         else:
-            if params.itemByName("job_stockMode"):
-                params.itemByName("job_stockMode").expression = "'relativebox'"
-            if params.itemByName("job_stockOffsetSides"):
-                side_mm = float(stock_cfg.get("x_each_side", 1.0))
-                params.itemByName("job_stockOffsetSides").expression = f"{side_mm} mm"
-            if params.itemByName("job_stockOffsetTop"):
-                top_mm = float(stock_cfg.get("z_top", 1.0))
-                params.itemByName("job_stockOffsetTop").expression = f"{top_mm} mm"
-            if params.itemByName("job_stockOffsetBottom"):
-                bot_mm = float(stock_cfg.get("z_bottom", 2.0))
-                params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
+            setup_plan = task.get("setup_plan", {}) or {}
+            process_kind = str(setup_plan.get("process", "milling")).lower()
+            is_turning = process_kind in ("turning", "turn_mill")
 
-        # 5. Apply .f3dhsm-template if provided
-        if local_template and local_template.exists():
-            setup.createFromTemplate(str(local_template))
-        else:
-            warnings.append(
-                "Geen .f3dhsm-template gekoppeld; lege CAM-setup met stock/opspanning opgeslagen in .f3d."
+            op_type = (
+                adsk.cam.OperationTypes.TurningOperation
+                if is_turning
+                else adsk.cam.OperationTypes.MillingOperation
             )
+            setup_input = cam.setups.createInput(op_type)
+            setup_input.name = f"OP{setup_index}_{'TURN' if is_turning else 'MILL'}_{task.get('part_name', 'PART')}"
+            if fixture_bodies.count > 0:
+                setup_input.fixtureEnabled = True
+                setup_input.fixtures = fixture_bodies
+            setup = cam.setups.add(setup_input)
 
-        # 5b. v4.5 Multi-Process chaining: add Op 2 MillingOperation with 'fromprecedingsetup' stock
-        if is_turning and bool(setup_plan.get("followup_milling")):
-            mill_input = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
-            mill_input.name = f"OP{setup_index + 1}_MILL_{task.get('part_name', 'PART')}"
-            mill_setup = cam.setups.add(mill_input)
-            m_params = mill_setup.parameters
-            if m_params.itemByName("job_stockMode"):
-                m_params.itemByName("job_stockMode").expression = "'fromprecedingsetup'"
+            # Apply relative stock allowances from SetupPlan (Fusion internal units = cm!)
+            stock_cfg = setup_plan.get("stock_allowance_mm", {}) or {}
+            params = setup.parameters
+            if is_turning:
+                if params.itemByName("job_stockMode"):
+                    params.itemByName("job_stockMode").expression = "'relativecylinder'"
+                if params.itemByName("job_stockOffsetRadial"):
+                    rad_mm = float(stock_cfg.get("radial_mm", stock_cfg.get("x_each_side", 2.0)))
+                    params.itemByName("job_stockOffsetRadial").expression = f"{rad_mm} mm"
+                if params.itemByName("job_stockOffsetFront"):
+                    front_mm = float(stock_cfg.get("z_front_mm", stock_cfg.get("z_top", 1.0)))
+                    params.itemByName("job_stockOffsetFront").expression = f"{front_mm} mm"
+                if params.itemByName("job_stockOffsetBack"):
+                    back_mm = float(stock_cfg.get("chuck_grip_mm", stock_cfg.get("z_bottom", 25.0)))
+                    params.itemByName("job_stockOffsetBack").expression = f"{back_mm} mm"
+            else:
+                if params.itemByName("job_stockMode"):
+                    params.itemByName("job_stockMode").expression = "'relativebox'"
+                if params.itemByName("job_stockOffsetSides"):
+                    side_mm = float(stock_cfg.get("x_each_side", 1.0))
+                    params.itemByName("job_stockOffsetSides").expression = f"{side_mm} mm"
+                if params.itemByName("job_stockOffsetTop"):
+                    top_mm = float(stock_cfg.get("z_top", 1.0))
+                    params.itemByName("job_stockOffsetTop").expression = f"{top_mm} mm"
+                if params.itemByName("job_stockOffsetBottom"):
+                    bot_mm = float(stock_cfg.get("z_bottom", 2.0))
+                    params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
 
-        # 6. Generate toolpaths synchronously
+            # 5. Apply .f3dhsm-template if provided
+            if local_template and local_template.exists():
+                setup.createFromTemplate(str(local_template))
+            else:
+                warnings.append(
+                    "Geen .f3dhsm-template gekoppeld; lege CAM-setup met stock/opspanning opgeslagen in .f3d."
+                )
+            created_setups.append((setup_index, setup))
+
+            # 5b. v4.5 Multi-Process chaining: add Op 2 MillingOperation with 'fromPrecedingSetup' stock
+            if is_turning and bool(setup_plan.get("followup_milling")):
+                mill_input = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
+                mill_input.name = f"OP{setup_index + 1}_MILL_{task.get('part_name', 'PART')}"
+                mill_setup = cam.setups.add(mill_input)
+                m_params = mill_setup.parameters
+                if m_params.itemByName("job_stockMode"):
+                    m_params.itemByName("job_stockMode").expression = "'fromPrecedingSetup'"
+                if m_params.itemByName("job_continueRestMachining"):
+                    m_params.itemByName("job_continueRestMachining").expression = "true"
+                created_setups.append((setup_index + 1, mill_setup))
+
+        # 6. Generate toolpaths synchronously & extract per-setup cycle times + holder collisions
         estimated_cycle_sec: Optional[float] = None
-        if setup.allOperations.count > 0:
+        any_ops = any(st.allOperations.count > 0 for _, st in created_setups)
+        if any_ops:
             future = cam.generateAllToolpaths(False)
             while not future.isGenerationCompleted:
                 adsk.doEvents()
-            try:
-                machining_time = cam.getMachiningTime(setup, 100, 100, 100)
-                estimated_cycle_sec = float(machining_time.machiningTime)
-            except Exception as exc:
-                warnings.append(f"Kon machinetijd niet uitlezen uit Fusion: {exc}")
+            total_sec = 0.0
+            for st_idx, st_obj in created_setups:
+                all_collisions.extend(extract_holder_collisions_from_setup(st_obj, st_idx))
+                if st_obj.allOperations.count > 0:
+                    try:
+                        machining_time = cam.getMachiningTime(st_obj, 100, 100, 100)
+                        st_sec = float(machining_time.machiningTime)
+                        setup_cycle_times[str(st_idx)] = round(st_sec, 2)
+                        total_sec += st_sec
+                    except Exception as exc:
+                        warnings.append(f"Kon machinetijd niet uitlezen voor Op {st_idx}: {exc}")
+            if total_sec > 0:
+                estimated_cycle_sec = round(total_sec, 2)
 
-        # 7. Post-process NC file if operations exist
+        # 7. Post-process NC file ONLY if allowed (85%-Handoff Guard: never blind-post 5-ax / ERROR collisions!)
         out_nc_path: Optional[Path] = None
-        if setup.allOperations.count > 0:
+        has_collision_err = any(c.get("severity") == "ERROR" for c in all_collisions)
+        block_auto_nc = bool(task.get("requires_cam_human_review")) or has_collision_err
+        if block_auto_nc:
+            warnings.append(
+                "85%-Handoff veiligheidsgate: directe NC-export geblokkeerd wegens 5-assige review of houder-botsing. "
+                "Simuleer en post-proces handmatig vanuit het .f3d bestand."
+            )
+        elif setup.allOperations.count > 0:
             dialect = task.get("machine_profile", {}).get("dialect", "heidenhain_klartext")
             ext = task.get("machine_profile", {}).get("file_extension", ".h")
             post_map = config.get("post_processors", {})
@@ -294,12 +503,13 @@ def execute_cam_task_on_main_thread(
                 warnings.append(f"Post-processor niet gevonden: {post_config_path}")
 
         # 8. Export editable .f3d archive
-        out_f3d_path = work_dir / f"cam_op{setup_index}_fusion.f3d"
+        f3d_name = "cam_multisetup.f3d" if (isinstance(multi_setups, list) and len(multi_setups) > 1) else f"cam_op{setup_index}_fusion.f3d"
+        out_f3d_path = work_dir / f3d_name
         export_mgr = design.exportManager
         f3d_opts = export_mgr.createFusionArchiveExportOptions(str(out_f3d_path))
         export_mgr.execute(f3d_opts)
 
-        # 9. Upload artifacts back to FastAPI
+        # 9. Upload artifacts + collisions + per-setup cycle times back to FastAPI
         upload_task_completion(
             base_url=base_url,
             task_id=task_id,
@@ -307,6 +517,8 @@ def execute_cam_task_on_main_thread(
             nc_path=out_nc_path,
             estimated_cycle_sec=estimated_cycle_sec,
             warnings=warnings,
+            holder_collisions=all_collisions,
+            setup_cycle_times=setup_cycle_times,
             timeout=60.0,
         )
     finally:

@@ -177,6 +177,49 @@ CREATE TABLE IF NOT EXISTS dfm_3d_reports (
     summary_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS accessibility_reports (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    kinematic_profile_id TEXT NOT NULL,
+    recommended_machine_class TEXT NOT NULL,
+    setup_count_3ax INTEGER NOT NULL,
+    setup_count_5ax INTEGER NOT NULL,
+    requires_5ax_simultaneous INTEGER NOT NULL DEFAULT 0,
+    rotational_hint INTEGER NOT NULL DEFAULT 0,
+    orientations_json TEXT NOT NULL,
+    simultaneous_faces_json TEXT NOT NULL,
+    unreachable_faces_json TEXT NOT NULL,
+    notes_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS multi_setup_handoffs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    cam_task_id TEXT REFERENCES cam_tasks(id) ON DELETE SET NULL,
+    status TEXT NOT NULL,                  -- PLANNED | RUNNING | READY_FOR_CAM_REVIEW | APPROVED | FAILED
+    can_auto_release_nc INTEGER NOT NULL DEFAULT 0,
+    plan_json TEXT NOT NULL,
+    collisions_json TEXT NOT NULL DEFAULT '[]',
+    checklist_json TEXT NOT NULL DEFAULT '[]',
+    setup_cycle_times_json TEXT NOT NULL DEFAULT '{}',
+    f3d_filename TEXT,
+    approved_by TEXT,
+    approved_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_handoffs_job ON multi_setup_handoffs(job_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_handoffs_task ON multi_setup_handoffs(cam_task_id);
+CREATE TABLE IF NOT EXISTS quotes_v2 (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,                  -- mrr_estimated | cam_verified
+    material TEXT NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'EUR',
+    breakdown_json TEXT NOT NULL,
+    quantity_breaks_json TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quotes_v2_job ON quotes_v2(job_id, created_at);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -254,6 +297,9 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM quotes_v2 WHERE job_id=?", (job_id,))
+            await db.execute("DELETE FROM multi_setup_handoffs WHERE job_id=?", (job_id,))
+            await db.execute("DELETE FROM accessibility_reports WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM dual_input_bindings WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM dfm_3d_reports WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM cam_tasks WHERE job_id=?", (job_id,))
@@ -831,6 +877,208 @@ class JobStore:
             db.row_factory = aiosqlite.Row
             row = await (await db.execute("SELECT * FROM dfm_3d_reports WHERE job_id=?", (job_id,))).fetchone()
         return _row_to_dfm_3d(row) if row else None
+
+    # -- v4.8 5-Axis Accessibility, Multi-Setup Handoffs & Quotes v2 ----------------------------------------
+    async def save_accessibility_report(
+        self,
+        *,
+        job_id: str,
+        kinematic_profile_id: str,
+        recommended_machine_class: str,
+        setup_count_3ax: int,
+        setup_count_5ax: int,
+        requires_5ax_simultaneous: bool,
+        rotational_hint: bool,
+        orientations: list[dict[str, Any]],
+        simultaneous_faces: list[int],
+        unreachable_faces: list[int],
+        notes: list[str],
+        created_at: str,
+    ) -> dict[str, Any]:
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO accessibility_reports (job_id, kinematic_profile_id, recommended_machine_class, "
+                "setup_count_3ax, setup_count_5ax, requires_5ax_simultaneous, rotational_hint, orientations_json, "
+                "simultaneous_faces_json, unreachable_faces_json, notes_json, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(job_id) DO UPDATE SET kinematic_profile_id=excluded.kinematic_profile_id, "
+                "recommended_machine_class=excluded.recommended_machine_class, "
+                "setup_count_3ax=excluded.setup_count_3ax, setup_count_5ax=excluded.setup_count_5ax, "
+                "requires_5ax_simultaneous=excluded.requires_5ax_simultaneous, "
+                "rotational_hint=excluded.rotational_hint, orientations_json=excluded.orientations_json, "
+                "simultaneous_faces_json=excluded.simultaneous_faces_json, "
+                "unreachable_faces_json=excluded.unreachable_faces_json, notes_json=excluded.notes_json, "
+                "created_at=excluded.created_at",
+                (
+                    job_id,
+                    kinematic_profile_id,
+                    recommended_machine_class,
+                    setup_count_3ax,
+                    setup_count_5ax,
+                    int(bool(requires_5ax_simultaneous)),
+                    int(bool(rotational_hint)),
+                    json.dumps(orientations, ensure_ascii=False),
+                    json.dumps(simultaneous_faces),
+                    json.dumps(unreachable_faces),
+                    json.dumps(notes, ensure_ascii=False),
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_accessibility_report(job_id)  # type: ignore[return-value]
+
+    async def get_accessibility_report(self, job_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM accessibility_reports WHERE job_id=?", (job_id,))).fetchone()
+        return _row_to_accessibility(row) if row else None
+
+    async def create_multi_setup_handoff(
+        self,
+        *,
+        job_id: str,
+        status: str,
+        can_auto_release_nc: bool,
+        plan: dict[str, Any],
+        collisions: list[dict[str, Any]],
+        checklist: list[dict[str, Any]],
+        created_at: str,
+        cam_task_id: str | None = None,
+        f3d_filename: str | None = None,
+        handoff_id: str | None = None,
+    ) -> dict[str, Any]:
+        hid = handoff_id or ("hof_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO multi_setup_handoffs (id, job_id, cam_task_id, status, can_auto_release_nc, "
+                "plan_json, collisions_json, checklist_json, setup_cycle_times_json, f3d_filename, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?, '{}', ?,?)",
+                (
+                    hid,
+                    job_id,
+                    cam_task_id,
+                    status,
+                    int(bool(can_auto_release_nc)),
+                    json.dumps(plan, ensure_ascii=False),
+                    json.dumps(collisions, ensure_ascii=False),
+                    json.dumps(checklist, ensure_ascii=False),
+                    f3d_filename,
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_multi_setup_handoff(hid)  # type: ignore[return-value]
+
+    async def get_multi_setup_handoff(self, handoff_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM multi_setup_handoffs WHERE id=?", (handoff_id,))).fetchone()
+        return _row_to_handoff(row) if row else None
+
+    async def get_handoff_by_cam_task(self, cam_task_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM multi_setup_handoffs WHERE cam_task_id=? ORDER BY created_at DESC LIMIT 1",
+                (cam_task_id,),
+            )).fetchone()
+        return _row_to_handoff(row) if row else None
+
+    async def list_multi_setup_handoffs(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM multi_setup_handoffs WHERE job_id=? ORDER BY created_at DESC", (job_id,)
+            )).fetchall()
+        return [_row_to_handoff(r) for r in rows]
+
+    async def update_multi_setup_handoff(self, handoff_id: str, **fields: Any) -> dict[str, Any] | None:
+        if not fields:
+            return await self.get_multi_setup_handoff(handoff_id)
+        if "plan" in fields:
+            fields["plan_json"] = json.dumps(fields.pop("plan"), ensure_ascii=False)
+        if "collisions" in fields:
+            fields["collisions_json"] = json.dumps(fields.pop("collisions"), ensure_ascii=False)
+        if "checklist" in fields:
+            fields["checklist_json"] = json.dumps(fields.pop("checklist"), ensure_ascii=False)
+        if "setup_cycle_times" in fields:
+            fields["setup_cycle_times_json"] = json.dumps(fields.pop("setup_cycle_times"), ensure_ascii=False)
+        if "can_auto_release_nc" in fields:
+            fields["can_auto_release_nc"] = int(bool(fields["can_auto_release_nc"]))
+        cols = ", ".join(f"{k}=?" for k in fields)
+        async with self._connect() as db:
+            await db.execute(f"UPDATE multi_setup_handoffs SET {cols} WHERE id=?", (*fields.values(), handoff_id))  # noqa: S608
+            await db.commit()
+        return await self.get_multi_setup_handoff(handoff_id)
+
+    async def save_quote_v2(
+        self,
+        *,
+        job_id: str,
+        source: str,
+        material: str,
+        currency: str,
+        breakdown: dict[str, Any],
+        quantity_breaks: list[dict[str, Any]],
+        created_by: str,
+        created_at: str,
+        quote_id: str | None = None,
+    ) -> dict[str, Any]:
+        qid = quote_id or ("qv2_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO quotes_v2 (id, job_id, source, material, currency, breakdown_json, "
+                "quantity_breaks_json, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    qid,
+                    job_id,
+                    source,
+                    material,
+                    currency,
+                    json.dumps(breakdown, ensure_ascii=False),
+                    json.dumps(quantity_breaks, ensure_ascii=False),
+                    created_by,
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_latest_quote_v2(job_id)  # type: ignore[return-value]
+
+    async def get_latest_quote_v2(self, job_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM quotes_v2 WHERE job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", (job_id,)
+            )).fetchone()
+        return _row_to_quote_v2(row) if row else None
+
+
+def _row_to_accessibility(row) -> dict[str, Any]:
+    d = dict(row)
+    d["requires_5ax_simultaneous"] = bool(d["requires_5ax_simultaneous"])
+    d["rotational_hint"] = bool(d["rotational_hint"])
+    d["orientations"] = json.loads(d.pop("orientations_json") or "[]")
+    d["simultaneous_5ax_face_indices"] = json.loads(d.pop("simultaneous_faces_json") or "[]")
+    d["unreachable_face_indices"] = json.loads(d.pop("unreachable_faces_json") or "[]")
+    d["notes"] = json.loads(d.pop("notes_json") or "[]")
+    return d
+
+
+def _row_to_handoff(row) -> dict[str, Any]:
+    d = dict(row)
+    d["can_auto_release_nc"] = bool(d["can_auto_release_nc"])
+    d["plan"] = json.loads(d.pop("plan_json") or "{}")
+    d["collisions"] = json.loads(d.pop("collisions_json") or "[]")
+    d["checklist"] = json.loads(d.pop("checklist_json") or "[]")
+    d["setup_cycle_times"] = json.loads(d.pop("setup_cycle_times_json") or "{}")
+    return d
+
+
+def _row_to_quote_v2(row) -> dict[str, Any]:
+    d = dict(row)
+    d["breakdown"] = json.loads(d.pop("breakdown_json") or "{}")
+    d["quantity_breaks"] = json.loads(d.pop("quantity_breaks_json") or "[]")
+    return d
 
 
 def _row_to_cam_task(row) -> dict[str, Any]:

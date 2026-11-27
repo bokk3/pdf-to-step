@@ -215,12 +215,36 @@ class Tier3FusionAdapter(CAMBackend):
 
         # Optional Op 2 softjaw fixture STEP if already generated
         softjaws_url = None
-        if row["setup_index"] >= 2:
-            sj_dir = jd / "versions" / f"v{v}" / "softjaws"
-            if sj_dir.is_dir():
-                step_jaws = sorted(sj_dir.glob("*.step"))
-                if step_jaws:
-                    softjaws_url = f"/api/jobs/{job_id}/artifacts/softjaws/{step_jaws[0].name}?version={v}"
+        sj_dir = jd / "versions" / f"v{v}" / "softjaws"
+        if sj_dir.is_dir():
+            step_jaws = sorted(sj_dir.glob("*.step"))
+            if step_jaws:
+                softjaws_url = f"/api/jobs/{job_id}/artifacts/softjaws/{step_jaws[0].name}?version={v}"
+
+        # v4.8 Multi-Setup Handoff payload (if linked to a multi_setup_handoffs row)
+        handoff = await self.store.get_handoff_by_cam_task(row["id"])
+        multi_setups_payload: list[dict[str, Any]] | None = None
+        requires_cam_human_review = False
+        handoff_id: str | None = None
+        if handoff:
+            handoff_id = handoff["id"]
+            await self.store.update_multi_setup_handoff(handoff_id, status="RUNNING")
+            h_plan = handoff.get("plan") or {}
+            requires_cam_human_review = bool(h_plan.get("requires_cam_human_review"))
+            multi_setups_payload = []
+            for st_item in h_plan.get("setups") or []:
+                st_copy = dict(st_item)
+                st_tmpl = st_copy.get("fusion_template_name")
+                if st_tmpl and (fusion_templates_dir(self.settings) / st_tmpl).is_file():
+                    st_copy["template_download_url"] = f"/api/cam/fusion/templates/{st_tmpl}"
+                else:
+                    st_copy["template_download_url"] = None
+                fix_name = st_copy.get("fixture_artifact")
+                if fix_name == "softjaws.step" and softjaws_url:
+                    st_copy["fixture_download_url"] = softjaws_url
+                else:
+                    st_copy["fixture_download_url"] = None
+                multi_setups_payload.append(st_copy)
 
         # v4.5 Turn-Mill setup metadata (if rotational job)
         tm_plan_path = jd / "turn_mill" / "setup_plan.json"
@@ -250,7 +274,7 @@ class Tier3FusionAdapter(CAMBackend):
                 },
             }
 
-        return {
+        payload: dict[str, Any] = {
             "task_id": row["id"],
             "job_id": job_id,
             "setup_index": row["setup_index"],
@@ -259,14 +283,19 @@ class Tier3FusionAdapter(CAMBackend):
             "step_download_url": f"/api/jobs/{job_id}/artifacts/model.step?version={v}",
             "template_download_url": tmpl_url,
             "fusion_template_name": tmpl_name,
-            "softjaws_download_url": softjaws_url,
+            "softjaws_download_url": softjaws_url if row["setup_index"] >= 2 or multi_setups_payload else None,
             "setup_plan": setup_plan_payload,
+            "requires_cam_human_review": requires_cam_human_review,
             "machine_profile": profile.model_dump(mode="json") if profile else {
                 "id": row["machine_profile_id"],
                 "dialect": "heidenhain_klartext",
                 "file_extension": ".h",
             },
         }
+        if handoff_id is not None and multi_setups_payload is not None:
+            payload["handoff_id"] = handoff_id
+            payload["setups"] = multi_setups_payload
+        return payload
 
     async def complete_task(
         self,
@@ -278,6 +307,8 @@ class Tier3FusionAdapter(CAMBackend):
         nc_filename: str | None = None,
         estimated_cycle_sec: float | None = None,
         warnings: list[str] | None = None,
+        holder_collisions: list[dict[str, Any]] | None = None,
+        setup_cycle_times: dict[str, Any] | None = None,
     ) -> CAMResult:
         row = await self.store.get_cam_task(task_id)
         if not row:
@@ -307,7 +338,110 @@ class Tier3FusionAdapter(CAMBackend):
             (cam_dir / safe_proj).write_bytes(project_bytes)
             saved_proj = safe_proj
 
-        if nc_bytes:
+        # v4.8 85%-Handoff Safety Gate: evaluate collisions & 5-axis simultaneous flags BEFORE allowing NC release!
+        handoff = await self.store.get_handoff_by_cam_task(task_id)
+        block_direct_nc = False
+        parsed_cycles: dict[str, float] = {}
+        for k, v_sec in (setup_cycle_times or {}).items():
+            try:
+                fv = float(v_sec)
+                if fv > 0:
+                    parsed_cycles[str(k)] = round(fv, 2)
+            except (TypeError, ValueError):
+                pass
+        if not parsed_cycles and estimated_cycle_sec and estimated_cycle_sec > 0:
+            parsed_cycles[str(row["setup_index"])] = round(float(estimated_cycle_sec), 2)
+
+        if handoff:
+            from app.api.cam_5ax import quoting_rates_v2_path
+            from app.schemas.dual_input import StepGeometryInventory
+            from app.schemas.multi_setup_5ax import (
+                AccessibilityReport,
+                HolderCollisionFinding,
+                MultiSetupPlan,
+            )
+            from app.services.cam_5ax.handoff_evaluator import evaluate_handoff
+            from app.services.cam_5ax.multi_setup_planner import build_quote_request_from_plan
+            from app.services.cam_5ax.quoting_v2 import calculate_multi_machine_quote, load_quoting_rates
+
+            plan_obj = MultiSetupPlan.model_validate(handoff["plan"])
+            acc_row = await self.store.get_accessibility_report(job_id)
+            acc_obj = (
+                AccessibilityReport(
+                    job_id=job_id,
+                    kinematic_profile_id=acc_row["kinematic_profile_id"],
+                    recommended_route=acc_row["recommended_machine_class"],
+                    setup_count_3ax=acc_row["setup_count_3ax"],
+                    setup_count_5ax=acc_row["setup_count_5ax"],
+                    requires_5ax_simultaneous=acc_row["requires_5ax_simultaneous"],
+                    rotational_hint=acc_row["rotational_hint"],
+                    orientations=acc_row["orientations"],
+                    simultaneous_5ax_face_indices=acc_row["simultaneous_5ax_face_indices"],
+                    unreachable_face_indices=acc_row["unreachable_face_indices"],
+                    notes=acc_row["notes"],
+                )
+                if acc_row
+                else None
+            )
+            dfm_3d = await self.store.get_dfm_3d_report(job_id)
+            col_objs = [HolderCollisionFinding.model_validate(c) for c in (holder_collisions or [])]
+
+            eval_res = evaluate_handoff(
+                handoff_id=handoff["id"],
+                job_id=job_id,
+                plan=plan_obj,
+                accessibility=acc_obj,
+                collisions=col_objs,
+                dfm_3d=dfm_3d,
+                f3d_filename=saved_proj,
+                base_status="READY_FOR_CAM_REVIEW",
+            )
+            block_direct_nc = not eval_res.can_auto_release_nc
+            if block_direct_nc and nc_bytes:
+                final_warnings.append(
+                    "85%-Handoff veiligheidsgate: directe NC-export geblokkeerd (status READY_FOR_CAM_REVIEW) "
+                    "totdat programmeur het .f3d model in Fusion simuleert en vrijgeeft."
+                )
+
+            await self.store.update_multi_setup_handoff(
+                handoff["id"],
+                status=eval_res.status,
+                can_auto_release_nc=eval_res.can_auto_release_nc,
+                collisions=[c.model_dump(mode="json") for c in eval_res.collisions],
+                checklist=[c.model_dump(mode="json") for c in eval_res.checklist],
+                setup_cycle_times=parsed_cycles,
+                f3d_filename=saved_proj,
+            )
+
+            # Auto-upgrade Multi-Machine Quote v2 to source="cam_verified" when cycle times arrive!
+            if parsed_cycles:
+                inv_path = jd / "dual_input" / "step_inventory.json"
+                if not inv_path.is_file():
+                    inv_path = jd / "cam_5ax" / "step_inventory.json"
+                if inv_path.is_file():
+                    inv_obj = StepGeometryInventory.model_validate_json(inv_path.read_text(encoding="utf-8"))
+                    q_req = build_quote_request_from_plan(
+                        plan_obj,
+                        inv_obj,
+                        setup_cycle_times_sec=parsed_cycles,
+                    )
+                    rates = load_quoting_rates(quoting_rates_v2_path(self.settings))
+                    q_res = calculate_multi_machine_quote(q_req, rates=rates)
+                    await self.store.save_quote_v2(
+                        job_id=job_id,
+                        source=q_res.source,
+                        material=q_res.material,
+                        currency=q_res.currency,
+                        breakdown=q_res.model_dump(mode="json"),
+                        quantity_breaks=[qb.model_dump(mode="json") for qb in q_res.quantity_breaks],
+                        created_by="fusion_bridge",
+                        created_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                    )
+        elif any(str(c.get("severity", "")).upper() == "ERROR" for c in (holder_collisions or [])):
+            block_direct_nc = True
+            final_warnings.append("Houder-botsing ERROR gedetecteerd: directe NC-vrijgave geblokkeerd.")
+
+        if nc_bytes and not block_direct_nc:
             safe_nc_name = Path(nc_filename or f"cam_op{row['setup_index']}_fusion{ext}").name
             raw_nc = nc_bytes.decode("utf-8", errors="replace")
             safe_nc = ensure_safety_header(
@@ -349,6 +483,9 @@ class Tier3FusionAdapter(CAMBackend):
         row = await self.store.get_cam_task(task_id)
         if not row:
             raise KeyError(f"CAM task '{task_id}' niet gevonden.")
+        handoff = await self.store.get_handoff_by_cam_task(task_id)
+        if handoff:
+            await self.store.update_multi_setup_handoff(handoff["id"], status="FAILED", can_auto_release_nc=False)
         done_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         msg = error_message if not traceback_text else f"{error_message}\n{traceback_text[:600]}"
         await self.store.update_cam_task(

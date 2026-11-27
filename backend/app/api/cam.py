@@ -253,6 +253,8 @@ async def fusion_queue_complete(
     request: Request,
     task_id: str,
     warnings_json: str = Form(default="[]"),
+    holder_collisions_json: str = Form(default="[]"),
+    setup_cycle_times_json: str = Form(default="{}"),
     estimated_cycle_sec: str | None = Form(default=None),
     project_file: UploadFile | None = File(default=None),
     nc_file: UploadFile | None = File(default=None),
@@ -263,6 +265,20 @@ async def fusion_queue_complete(
             warnings = [str(warnings)]
     except json.JSONDecodeError:
         warnings = []
+
+    try:
+        holder_collisions = json.loads(holder_collisions_json) if holder_collisions_json else []
+        if not isinstance(holder_collisions, list):
+            holder_collisions = []
+    except json.JSONDecodeError:
+        holder_collisions = []
+
+    try:
+        setup_cycle_times = json.loads(setup_cycle_times_json) if setup_cycle_times_json else {}
+        if not isinstance(setup_cycle_times, dict):
+            setup_cycle_times = {}
+    except json.JSONDecodeError:
+        setup_cycle_times = {}
 
     cycle_val: float | None = None
     if estimated_cycle_sec not in (None, ""):
@@ -283,6 +299,8 @@ async def fusion_queue_complete(
             nc_filename=nc_file.filename if nc_file else None,
             estimated_cycle_sec=cycle_val,
             warnings=[str(w) for w in warnings],
+            holder_collisions=holder_collisions,
+            setup_cycle_times=setup_cycle_times,
         )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
