@@ -5,6 +5,8 @@ import FeatureEditor from './components/FeatureEditor'
 import IsoDrawing, { DrawingSourceToggle, withTick, type DrawingSource } from './components/IsoDrawing'
 import JobList from './components/JobList'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
+import NcSkeletonPanel from './components/NcSkeletonPanel'
+import QcReportPanel from './components/QcReportPanel'
 import StepImportNote from './components/StepImportNote'
 import MobileShell from './components/MobileShell'
 import PdfViewer from './components/PdfViewer'
@@ -317,6 +319,13 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              {job.current_version > 0 && job.status === 'ready' && (
+                <div className="grid gap-3 xl:grid-cols-2">
+                  <NcSkeletonPanel jobId={job.job_id} version={job.version} />
+                  <QcReportPanel jobId={job.job_id} version={job.version} />
+                </div>
+              )}
             </>
           )}
         </main>

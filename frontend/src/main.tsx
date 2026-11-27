@@ -9,11 +9,16 @@ import RevisionDiffPage from './pages/RevisionDiffPage'
 import SettingsPage from './pages/SettingsPage'
 import TemplatesPage from './pages/TemplatesPage'
 import AccuracyDashboardPage from './pages/AccuracyDashboardPage'
+import KioskHome from './pages/KioskHome'
+import QcInspectionPage from './pages/QcInspectionPage'
 import { usePath } from './router'
 import './index.css'
 
 function Root() {
   const path = usePath()
+  if (/^\/kiosk\/?$/.test(path)) return <KioskHome />
+  const qc = path.match(/^\/jobs\/([a-f0-9]+)\/qc\/?$/)
+  if (qc) return <QcInspectionPage jobId={qc[1]} />
   const shop = path.match(/^\/shopfloor\/([a-f0-9]+)\/?$/)
   if (shop) return <ShopfloorView jobId={shop[1]} />
   const batch = path.match(/^\/batches(?:\/(b[a-f0-9]+))?\/?$/)
@@ -26,8 +31,8 @@ function Root() {
   const tpl = path.match(/^\/templates(?:\/([a-z0-9_-]+))?\/?$/)
   if (tpl) return <TemplatesPage templateId={tpl[1] ?? null} />
   if (/^\/accuracy\/?$/.test(path)) return <AccuracyDashboardPage />
-  const settings = path.match(/^\/settings(?:\/(vises|rates))?\/?$/)
-  if (settings) return <SettingsPage tab={(settings[1] as 'vises' | 'rates') ?? 'vises'} />
+  const settings = path.match(/^\/settings(?:\/(vises|rates|integrations))?\/?$/)
+  if (settings) return <SettingsPage tab={(settings[1] as 'vises' | 'rates' | 'integrations') ?? 'vises'} />
   return <App />
 }
 

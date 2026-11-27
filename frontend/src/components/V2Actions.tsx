@@ -39,6 +39,18 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
       <a className={cls} href={`/quote/${job.job_id}`} onClick={(e) => { e.preventDefault(); navigate(`/quote/${job.job_id}`) }}>
         Offerte
       </a>
+      <a className={cls} href={`/jobs/${job.job_id}/qc`} onClick={(e) => { e.preventDefault(); navigate(`/jobs/${job.job_id}/qc`) }}
+        title="EN ISO 286 Eindcontrole (QC) invoeren">
+        QC
+      </a>
+      <a className={cls} href={`/api/jobs/${job.job_id}/export/erp.csv?version=${job.version}`} download
+        title="Werkorder & zaagmaat exporteren als ERP CSV (;)">
+        ERP CSV
+      </a>
+      <a className={cls} href={`/api/jobs/${job.job_id}/export/erp.json?version=${job.version}`} target="_blank" rel="noreferrer"
+        title="Werkorder & BOM als ERP JSON">
+        ERP JSON
+      </a>
       {previous && (
         <a className={`${cls} border-violet-700 text-violet-200`} href={`/compare/${previous.id}/${job.job_id}`}
           onClick={(e) => { e.preventDefault(); navigate(`/compare/${previous.id}/${job.job_id}`) }}

@@ -159,6 +159,37 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ hint: hint || null }),
     }),
+  // ---- v3.0 NC / QC / Integrations / Kiosk -----------------------------------------------------------
+  getAuthMe: () => request<TailscaleUser>('/api/auth/me'),
+  getMachines: () => request<MachineProfileLibrary>('/api/machines'),
+  putMachines: (lib: MachineProfileLibrary) =>
+    request<MachineProfileLibrary>('/api/machines', { method: 'PUT', body: JSON.stringify(lib) }),
+  generateNc: (jobId: string, body: { setup_index: number; machine_profile_id: string; allow_placeholder_tools?: boolean; version?: number }) =>
+    request<NCProgramResult>(`/api/jobs/${jobId}/nc/generate`, { method: 'POST', body: JSON.stringify(body) }),
+  listJobNc: (jobId: string) => request<NCArtifactSummary[]>(`/api/jobs/${jobId}/nc`),
+  lookupIso286: (nominal: number, fit: string) =>
+    request<ISO286LookupResponse>(`/api/iso286/lookup?nominal=${encodeURIComponent(nominal)}&fit=${encodeURIComponent(fit)}`),
+  getQcPlan: (jobId: string, version?: number) =>
+    request<QCInspectionPlan>(`/api/jobs/${jobId}/qc/plan${version ? `?version=${version}` : ''}`),
+  listQcSessions: (jobId: string) => request<QCSessionSummary[]>(`/api/jobs/${jobId}/qc/sessions`),
+  createQcSession: (jobId: string, body: { serial_number: string; batch_id?: string | null; notes?: string | null }) =>
+    request<QCSessionDetail>(`/api/jobs/${jobId}/qc/sessions`, { method: 'POST', body: JSON.stringify(body) }),
+  getQcSession: (sessionId: string) => request<QCSessionDetail>(`/api/qc/sessions/${sessionId}`),
+  patchQcMeasurements: (
+    sessionId: string,
+    body: { measurements: { balloon_id: string; measured_mm?: number | null; bool_result?: boolean | null; instrument?: string | null; waived?: boolean }[]; notes?: string | null },
+  ) => request<QCSessionDetail>(`/api/qc/sessions/${sessionId}/measurements`, { method: 'PATCH', body: JSON.stringify(body) }),
+  watchfolderStatus: () => request<WatchfolderStatus>('/api/integrations/watchfolder/status'),
+  watchfolderScan: () => request<{ processed: number; results: unknown[] }>('/api/integrations/watchfolder/scan', { method: 'POST' }),
+  getWebhooks: () => request<WebhookConfigFile>('/api/integrations/webhooks'),
+  putWebhooks: (cfg: WebhookConfigFile) =>
+    request<WebhookConfigFile>('/api/integrations/webhooks', { method: 'PUT', body: JSON.stringify(cfg) }),
+  listWebhookDeliveries: () => request<WebhookDeliveryRecord[]>('/api/integrations/webhooks/deliveries'),
+  testWebhook: (body: { webhook_id?: string; url?: string; secret?: string }) =>
+    request<WebhookDeliveryRecord>('/api/integrations/webhooks/test', { method: 'POST', body: JSON.stringify(body) }),
+  retryWebhookDelivery: (deliveryId: string) =>
+    request<WebhookDeliveryRecord>(`/api/integrations/webhooks/deliveries/${deliveryId}/retry`, { method: 'POST' }),
+  kioskJobs: (q = '') => request<KioskJobItem[]>(`/api/kiosk/jobs${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 }
 
 /**
@@ -461,3 +492,79 @@ export interface CorrectionRow {
   filename: string | null; prompt_version: string | null; has_ai_reading: boolean; golden_case_id: string | null
 }
 export interface PromptVersion { version: string; created_at: string; notes: string; is_active: boolean; system_appendix: string; last_benchmark_score: Record<string, unknown> | null }
+
+// ---- v3.0 CNC Bridge, EN ISO 286 QC, Integrations & Kiosk -------------------------------------------
+export interface TailscaleUser { login: string; name: string; role: 'operator' | 'engineer' | 'admin'; via_tailscale: boolean }
+export interface MachineProfile {
+  id: string; name: string; dialect: 'heidenhain_klartext' | 'iso_gcode'; file_extension: '.h' | '.nc'
+  axes: number; supports_tilted_planes: boolean; tilted_plane_syntax: string | null
+  max_rpm: number; max_feed_mm_min: number; rapid_z_clearance_mm: number; setup_clearance_mm: number
+  default_preset_number?: number; default_work_offset?: string
+  travel_limits_mm: { x: number; y: number; z: number }
+  coolant_m_code: string; coolant_off_m_code: string; spindle_cw_m_code: string; program_end_m_code: string
+}
+export interface MachineProfileLibrary { schema_version: string; profiles: MachineProfile[] }
+export interface UsedToolSummary {
+  tool_number: number; tool_id: string; description: string; diameter_mm: number; rpm: number; feed_mm_min: number; is_placeholder: boolean
+}
+export interface NCArtifactSummary {
+  id: string; job_id: string; setup_index: number; machine_profile_id: string; dialect: string
+  filename: string; warnings: string[]; created_by: string; created_at: string; download_url: string
+}
+export interface NCProgramResult {
+  artifact_id: string; job_id: string; setup_index: number; machine_profile_id: string; machine_name: string
+  dialect: string; filename: string; code: string; line_count: number; warnings: string[]
+  used_tools: UsedToolSummary[]; operations_count: number; created_by: string; created_at: string
+  download_url: string; safety_banner: string
+}
+export interface ISO286LookupResponse {
+  nominal_mm: number; fit_class: string; kind: 'hole' | 'shaft'
+  upper_dev_um: number; lower_dev_um: number; max_mm: number; min_mm: number
+  tolerance_width_um: number; mean_mm: number
+}
+export interface QCSpecItem {
+  balloon_id: string; feature_id: string | null; label: string; check_type: 'dimension' | 'thread_gauge' | 'visual'
+  nominal_mm: number | null; tolerance_class: string | null; upper_dev_um: number | null; lower_dev_um: number | null
+  min_mm: number | null; max_mm: number | null; suggested_instrument: string; quantity: number
+  face: string | null; critical: boolean; notes: string | null
+}
+export interface QCInspectionPlan {
+  job_id: string; version: number; part_name: string; part_number: string | null
+  revision: string | null; material: string | null; general_tolerance: string; items: QCSpecItem[]
+}
+export interface QCMeasurementRecord {
+  id: string; session_id: string; balloon_id: string; feature_id: string | null; label: string | null
+  check_type: 'dimension' | 'thread_gauge' | 'visual'; nominal_mm: number | null; tolerance_class: string | null
+  min_mm: number | null; max_mm: number | null; measured_mm: number | null; deviation_um: number | null
+  bool_result: boolean | null; instrument: string | null; status: 'PENDING' | 'PASS' | 'FAIL' | 'WAIVED'; recorded_at: string
+}
+export interface QCSessionSummary {
+  id: string; job_id: string; batch_id: string | null; serial_number: string; inspector: string
+  overall_status: 'IN_PROGRESS' | 'PASSED' | 'FAILED'; notes: string | null
+  created_at: string; completed_at: string | null
+  passed_count: number; failed_count: number; total_items: number; report_pdf_url: string
+}
+export interface QCSessionDetail extends QCSessionSummary { plan: QCInspectionPlan; measurements: QCMeasurementRecord[] }
+export interface IngestedFileRecord {
+  sha256: string; original_filename: string; source_path: string; job_id: string | null
+  status: 'PROCESSED' | 'DUPLICATE' | 'FAILED'; error_message: string | null; ingested_at: string
+}
+export interface WatchfolderStatus {
+  enabled: boolean; running: boolean; inbox_dir: string
+  incoming_count: number; processing_count: number; processed_count: number; failed_count: number
+  recent_files: IngestedFileRecord[]
+}
+export interface WebhookConfig { id: string; name: string; url: string; secret: string; events: string[]; enabled: boolean }
+export interface WebhookConfigFile { schema_version: string; webhooks: WebhookConfig[] }
+export interface WebhookDeliveryRecord {
+  id: string; webhook_id: string; event_type: string; payload: Record<string, unknown>
+  status: 'PENDING' | 'DELIVERED' | 'FAILED'; attempts: number
+  last_http_status: number | null; last_error: string | null; next_retry_at: string | null; created_at: string
+}
+export interface KioskJobItem {
+  job_id: string; filename: string; part_name: string; part_number: string | null; revision: string | null
+  material: string | null; customer: string | null; order_ref: string | null; status: string
+  verified_at: number | null; current_version: number; updated_at: number
+  nc_count: number; latest_nc_id: string | null; qc_status: string; qc_session_count: number
+  artifacts: Record<string, string | Record<string, string>>
+}

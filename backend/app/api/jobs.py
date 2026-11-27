@@ -63,6 +63,8 @@ def _summary(pipeline: Pipeline, job: dict[str, Any]) -> dict[str, Any]:
     out["batch_id"] = job.get("batch_id")
     out["part_number"] = job.get("part_number")
     out["revision"] = job.get("revision")
+    out["customer"] = job.get("customer")
+    out["order_ref"] = job.get("order_ref")
     res = job.get("result") or {}
     out["dfm"] = ({k: res.get(k) for k in ("passed", "errors", "warnings", "needs_review", "ambiguities")}
                   if res else None)
@@ -128,6 +130,13 @@ async def upload(request: Request, file: UploadFile = File(...)) -> dict:
                 raise HTTPException(413, "PDF groter dan 50 MB")
             fh.write(chunk)
     await store.add_event(job["id"], "queued", f"{name} ontvangen ({size / 1024:.0f} KB)", progress=0.01)
+    try:  # v3.0 webhook outbox: job.created
+        from app.services.webhooks import emit_webhook_event
+
+        await emit_webhook_event(pipeline.s, store, "job.created",
+                                 {"job_id": job["id"], "filename": name, "source": "upload"})
+    except Exception:  # noqa: BLE001
+        pass
     pipeline.start_new_job(job["id"], name)
     return {"job_id": job["id"], "status": "queued", "filename": name}
 

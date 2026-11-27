@@ -1,23 +1,26 @@
 import { useEffect, useState } from 'react'
 import { api, validationLines, type ShopRates, type ViseSpec } from '../api/client'
 import { PageHeader } from '../components/BatchDashboard'
+import IntegrationsSettings from '../components/IntegrationsSettings'
 import { navigate } from '../router'
 
-type Tab = 'vises' | 'rates'
+type Tab = 'vises' | 'rates' | 'integrations'
 
-/** v2.0 settings: workshop vises (softjaw blanks) and shop rates (quoting). The tool library has its own page. */
+/** v2.0/v3.0 settings: workshop vises, shop rates, and CNC/ERP integrations. */
 export default function SettingsPage({ tab }: { tab: Tab }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Instellingen" />
       <div className="flex gap-1.5 border-b border-slate-800 px-3 py-2" role="tablist">
-        {([['vises', 'Bankschroeven'], ['rates', 'Tarieven']] as const).map(([k, label]) => (
+        {([['vises', 'Bankschroeven'], ['rates', 'Tarieven'], ['integrations', 'Integraties (v3.0)']] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={`btn ${tab === k ? 'btn-primary' : ''}`}
             onClick={() => navigate(`/settings/${k}`)}>{label}</button>
         ))}
         <button className="btn" onClick={() => navigate('/tools')}>Gereedschap</button>
       </div>
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">{tab === 'vises' ? <Vises /> : <Rates />}</div>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
+        {tab === 'vises' ? <Vises /> : tab === 'rates' ? <Rates /> : <IntegrationsSettings />}
+      </div>
     </div>
   )
 }
