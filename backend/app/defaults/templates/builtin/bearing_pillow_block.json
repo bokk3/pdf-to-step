@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "template_id": "bearing_pillow_block",
+  "name": "Bearing Pillow Block",
+  "name_nl": "Lagerblok",
+  "category": "housings",
+  "description": "Bearing housing block: precision H7 bore through the front face, tapped base mounting holes from the bottom and a base relief channel (multi-sided, v2.0).",
+  "parameters": [
+    { "key": "length", "label": "Length X (mm)", "label_nl": "Lengte X (mm)", "type": "number", "default": 140.0, "min": 50.0, "max": 400.0, "step": 1.0, "unit": "mm" },
+    { "key": "width", "label": "Depth Y (mm)", "label_nl": "Diepte Y (mm)", "type": "number", "default": 50.0, "min": 15.0, "max": 200.0, "step": 1.0, "unit": "mm" },
+    { "key": "height", "label": "Height Z (mm)", "label_nl": "Hoogte Z (mm)", "type": "number", "default": 70.0, "min": 25.0, "max": 300.0, "step": 1.0, "unit": "mm" },
+    { "key": "bore_dia", "label": "Bearing bore Ø (mm)", "label_nl": "Lagerboring Ø (mm)", "type": "number", "default": 35.0, "min": 8.0, "max": 250.0, "step": 0.5, "unit": "mm" },
+    { "key": "bore_fit", "label": "Bearing bore tolerance", "label_nl": "Tolerantie lagerboring", "type": "enum", "options": ["H7", "J7", "K7", "NONE"], "default": "H7" },
+    { "key": "bore_height", "label": "Bore centre above base (mm)", "label_nl": "Hartlijn boven de voet (mm)", "type": "number", "default": 40.0, "min": 10.0, "max": 250.0, "step": 0.5, "unit": "mm" },
+    { "key": "base_thread", "label": "Base mounting thread", "label_nl": "Voetdraad", "type": "enum", "options": ["M6", "M8", "M10", "M12"], "default": "M10" },
+    { "key": "base_hole_spacing", "label": "Base hole spacing X (mm)", "label_nl": "Steek voetgaten X (mm)", "type": "number", "default": 100.0, "min": 20.0, "max": 380.0, "step": 0.5, "unit": "mm" },
+    { "key": "thread_depth", "label": "Usable thread depth (mm)", "label_nl": "Bruikbare draaddiepte (mm)", "type": "number", "default": 15.0, "min": 5.0, "max": 60.0, "step": 0.5, "unit": "mm" },
+    { "key": "relief_width", "label": "Base relief width X (mm, 0 = none)", "label_nl": "Vrijloop onderzijde breedte X (mm, 0 = geen)", "type": "number", "default": 40.0, "min": 0.0, "max": 300.0, "step": 1.0, "unit": "mm" },
+    { "key": "relief_depth", "label": "Base relief depth (mm)", "label_nl": "Vrijloop diepte (mm)", "type": "number", "default": 3.0, "min": 0.5, "max": 20.0, "step": 0.5, "unit": "mm" },
+    { "key": "material", "label": "Material", "label_nl": "Materiaal", "type": "enum", "options": ["S355J2 / C45", "AlMgSi1 (6082-T6)", "RVS 304", "POM-C"], "default": "S355J2 / C45" }
+  ],
+  "constraints": [
+    { "expr": "bore_height - bore_dia / 2.0 >= (relief_depth if relief_width > 0 else 0.0) + 4.0",
+      "error_en": "Bearing bore too close to the base (minimum 4 mm wall above the relief).",
+      "error_nl": "Lagerboring te dicht bij de voet (minimaal 4 mm wand boven de vrijloop)." },
+    { "expr": "bore_height + bore_dia / 2.0 <= height - 5.0",
+      "error_en": "Bearing bore too close to the top (minimum 5 mm wall).",
+      "error_nl": "Lagerboring te dicht bij de bovenkant (minimaal 5 mm wand)." },
+    { "expr": "bore_dia <= length - 20.0",
+      "error_en": "Bearing bore too large for the block length.",
+      "error_nl": "Lagerboring te groot voor de bloklengte." },
+    { "expr": "base_hole_spacing / 2.0 + 8.0 <= length / 2.0",
+      "error_en": "Base holes too close to the block ends.",
+      "error_nl": "Voetgaten te dicht bij de blokuiteinden." },
+    { "expr": "relief_width == 0 or base_hole_spacing / 2.0 - 8.0 >= relief_width / 2.0",
+      "error_en": "Base holes fall inside the relief channel.",
+      "error_nl": "Voetgaten vallen in de vrijloop." },
+    { "expr": "thread_depth + 5.0 <= bore_height - bore_dia / 2.0 or abs(base_hole_spacing / 2.0) >= bore_dia / 2.0 + 8.0",
+      "error_en": "Base holes would break into the bearing bore.",
+      "error_nl": "Voetgaten zouden in de lagerboring uitkomen." },
+    { "expr": "thread_depth + 5.0 < height - 5.0",
+      "error_en": "Thread too deep for the block height.",
+      "error_nl": "Draad te diep voor de blokhoogte." }
+  ],
+  "part_spec_blueprint": {
+    "schema_version": "2.0",
+    "part_name": "{{ 'Lagerblok_D' + str(bore_dia) }}",
+    "material": "{{ material }}",
+    "general_tolerance": "ISO 2768-mK",
+    "stock": { "length_x": "{{ length }}", "width_y": "{{ width }}", "thickness_z": "{{ height }}", "confidence": 1.0 },
+    "features": [
+      { "id": "bearing_bore", "type": "hole", "face": "front", "center_x": "{{ length / 2.0 }}", "center_y": "{{ bore_height }}",
+        "diameter": "{{ bore_dia }}", "through_all": true,
+        "tolerance": "{{ null if bore_fit == 'NONE' else bore_fit }}", "confidence": 1.0 },
+      { "when": "{{ relief_width > 0 }}", "id": "base_relief", "type": "step_cut", "face": "bottom",
+        "x_min": "{{ length / 2.0 - relief_width / 2.0 }}", "x_max": "{{ length / 2.0 + relief_width / 2.0 }}",
+        "y_min": 0.0, "y_max": "{{ width }}", "depth": "{{ relief_depth }}", "corner_radius": 0.0, "confidence": 1.0 }
+    ],
+    "edge_treatments": [
+      { "id": "E1", "type": "chamfer", "size": 0.5, "target": "top_outer_edges", "confidence": 1.0 }
+    ],
+    "patterns": [
+      {
+        "kind": "grid_pattern",
+        "id_prefix": "base",
+        "count_x": 2,
+        "count_y": 1,
+        "pitch_x": "{{ base_hole_spacing }}",
+        "pitch_y": 0.0,
+        "center_x": "{{ length / 2.0 }}",
+        "center_y": "{{ width / 2.0 }}",
+        "feature_template": {
+          "type": "hole", "face": "bottom",
+          "diameter": "{{ 6 if base_thread == 'M6' else 8 if base_thread == 'M8' else 10 if base_thread == 'M10' else 12 }}",
+          "thread": "{{ base_thread }}", "thread_depth": "{{ thread_depth }}", "depth": "{{ thread_depth + 5.0 }}",
+          "through_all": false, "confidence": 1.0
+        }
+      }
+    ]
+  }
+}

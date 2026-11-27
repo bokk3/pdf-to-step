@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "template_id": "spacer_bushing",
+  "name": "Spacer Bushing",
+  "name_nl": "Afstandsbus",
+  "category": "spacers",
+  "description": "Cylindrical or hex-flat spacer bushing with center bore and chamfered ends (axis along Z).",
+  "parameters": [
+    { "key": "shape", "label": "Shape", "label_nl": "Vorm", "type": "enum", "options": ["round", "hex"], "default": "round" },
+    { "key": "outer", "label": "Outer Ø / across flats (mm)", "label_nl": "Buiten-Ø / sleutelwijdte (mm)", "type": "number", "default": 30.0, "min": 6.0, "max": 200.0, "step": 0.5, "unit": "mm" },
+    { "key": "length", "label": "Length Z (mm)", "label_nl": "Lengte Z (mm)", "type": "number", "default": 25.0, "min": 2.0, "max": 200.0, "step": 0.5, "unit": "mm" },
+    { "key": "bore_dia", "label": "Bore Ø (mm)", "label_nl": "Boring Ø (mm)", "type": "number", "default": 13.0, "min": 2.0, "max": 190.0, "step": 0.1, "unit": "mm" },
+    { "key": "bore_fit", "label": "Bore tolerance", "label_nl": "Tolerantie boring", "type": "enum", "options": ["NONE", "H7", "H8", "H11"], "default": "NONE" },
+    { "key": "chamfer", "label": "End chamfer (mm, 0 = none)", "label_nl": "Afschuining uiteinden (mm, 0 = geen)", "type": "number", "default": 0.5, "min": 0.0, "max": 5.0, "step": 0.1, "unit": "mm" },
+    { "key": "material", "label": "Material", "label_nl": "Materiaal", "type": "enum", "options": ["AlMgSi1 (6082-T6)", "S355J2 / C45", "RVS 304", "POM-C"], "default": "RVS 304" }
+  ],
+  "constraints": [
+    { "expr": "bore_dia <= outer - 4.0",
+      "error_en": "Bore too large: minimum 2 mm wall.",
+      "error_nl": "Boring te groot: minimaal 2 mm wand." },
+    { "expr": "chamfer < (outer - bore_dia) / 4.0 and chamfer < length / 3.0",
+      "error_en": "Chamfer too large for the wall or length.",
+      "error_nl": "Afschuining te groot voor de wand of lengte." }
+  ],
+  "part_spec_blueprint": {
+    "schema_version": "2.0",
+    "part_name": "{{ 'Afstandsbus_' + ('D' if shape == 'round' else 'SW') + str(outer) + 'x' + str(length) }}",
+    "material": "{{ material }}",
+    "general_tolerance": "ISO 2768-mK",
+    "stock": {
+      "length_x": "{{ outer if shape == 'round' else 2.0 * outer / sqrt(3.0) }}",
+      "width_y": "{{ outer }}",
+      "thickness_z": "{{ length }}",
+      "confidence": 1.0
+    },
+    "outer_profile": {
+      "type": "{{ 'rounded_rectangle' if shape == 'round' else 'polygon' }}",
+      "corner_radius": "{{ outer / 2.0 - 0.01 if shape == 'round' else 0.0 }}",
+      "points_2d": "{{ null if shape == 'round' else [[2.0 * outer / sqrt(3.0), outer / 2.0], [1.5 * outer / sqrt(3.0), outer], [0.5 * outer / sqrt(3.0), outer], [0.0, outer / 2.0], [0.5 * outer / sqrt(3.0), 0.0], [1.5 * outer / sqrt(3.0), 0.0]] }}",
+      "confidence": 1.0
+    },
+    "features": [
+      { "id": "bore", "type": "hole", "face": "top",
+        "center_x": "{{ outer / 2.0 if shape == 'round' else outer / sqrt(3.0) }}", "center_y": "{{ outer / 2.0 }}",
+        "diameter": "{{ bore_dia }}", "through_all": true,
+        "tolerance": "{{ null if bore_fit == 'NONE' else bore_fit }}", "confidence": 1.0 }
+    ],
+    "edge_treatments": [
+      { "when": "{{ chamfer > 0 }}", "id": "E_top", "type": "chamfer", "size": "{{ chamfer }}", "target": "top_outer_edges", "confidence": 1.0 },
+      { "when": "{{ chamfer > 0 }}", "id": "E_bottom", "type": "chamfer", "size": "{{ chamfer }}", "target": "bottom_outer_edges", "confidence": 1.0 }
+    ]
+  }
+}
