@@ -5,8 +5,11 @@ import FeatureEditor from './components/FeatureEditor'
 import IsoDrawing, { DrawingSourceToggle, withTick, type DrawingSource } from './components/IsoDrawing'
 import JobList from './components/JobList'
 import CamOrchestratorPanel from './components/CamOrchestratorPanel'
+import Dfm3DOverlayPanel, { type DfmHighlightMap } from './components/Dfm3DOverlayPanel'
+import DualInputUpload, { ComplexityGatekeeperBanner } from './components/DualInputUpload'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
 import QcReportPanel from './components/QcReportPanel'
+import StepFaceBinder from './components/StepFaceBinder'
 import StepImportNote from './components/StepImportNote'
 import MobileShell from './components/MobileShell'
 import PdfViewer from './components/PdfViewer'
@@ -53,6 +56,8 @@ export default function App() {
   const [renderTick, setRenderTick] = useState(0)
   const [drawingSource, setDrawingSource] = useState<DrawingSource>('original')
   const [softjawsOpen, setSoftjawsOpen] = useState(false)
+  const [dfmHighlights, setDfmHighlights] = useState<DfmHighlightMap>({})
+  const [qcTick, setQcTick] = useState(0)
   const refreshTimer = useRef<number | undefined>(undefined)
 
   const loadJobs = useCallback(() => api.listJobs().then(setJobs).catch(() => undefined), [])
@@ -79,6 +84,7 @@ export default function App() {
   useEffect(() => {
     window.location.hash = jobId ? `job=${jobId}` : ''
     setSelectedFeature(null)
+    setDfmHighlights({})
   }, [jobId])
 
   useEffect(() => { // shared links / back button: #job=<id> selects that job without a reload
@@ -197,6 +203,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-72 flex-col gap-3 border-r border-slate-800 p-3">
           <UploadDropzone onUploaded={onUploaded} />
+          <DualInputUpload onUploaded={onUploaded} />
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
             <JobList jobs={jobs} selectedId={jobId} onSelect={selectJob} />
           </div>
@@ -229,12 +236,17 @@ export default function App() {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="truncate text-base font-semibold text-slate-100">{job.filename}</h2>
-                <span className={`rounded px-1.5 py-0.5 text-[11px] ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : job.status === 'awaiting_dimensions' ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
+                <span className={`rounded px-1.5 py-0.5 text-[11px] ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
                   {STATUS_LABEL[job.status] ?? job.status}
                 </span>
+                {job.input_mode === 'dual_input' && (
+                  <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-[11px] text-indigo-200">
+                    Dual-Input STEP+PDF
+                  </span>
+                )}
                 {spec?.part_name && <span className="font-mono text-xs text-slate-400">{spec.part_name}</span>}
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                  {job.versions.length > 0 && (
+                  {job.input_mode !== 'dual_input' && job.versions.length > 0 && (
                     <select className="sel-input" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
                       <option value="">actueel (v{job.current_version})</option>
                       {[...job.versions].reverse().map((v) => (
@@ -242,7 +254,9 @@ export default function App() {
                       ))}
                     </select>
                   )}
-                  <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />
+                  {job.input_mode !== 'dual_input' && (
+                    <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />
+                  )}
                   {art['model.step'] && (
                     <a className="btn btn-primary" href={art['model.step']}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
@@ -255,9 +269,15 @@ export default function App() {
                   {art['setup_sheet.pdf'] && (
                     <a className="btn" href={bust(art['setup_sheet.pdf'])} target="_blank" rel="noreferrer">Instelblad</a>
                   )}
-                  <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer" title="Alleen-lezen weergave voor tablet / telefoon aan de machine">Werkplaats</a>
-                  <VerifyButton job={job} running={running} onDone={() => void loadJob()} />
-                  <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} />
+                  {job.input_mode !== 'dual_input' && (
+                    <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer" title="Alleen-lezen weergave voor tablet / telefoon aan de machine">Werkplaats</a>
+                  )}
+                  {job.input_mode !== 'dual_input' && (
+                    <VerifyButton job={job} running={running} onDone={() => void loadJob()} />
+                  )}
+                  {job.input_mode !== 'dual_input' && (
+                    <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} />
+                  )}
                   <button className="btn btn-danger" disabled={running} onClick={() => void onDelete()}>
                     Verwijderen
                   </button>
@@ -267,63 +287,88 @@ export default function App() {
               {job.status === 'failed' && job.error && (
                 <div className="rounded-md border border-rose-800 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{job.error}</div>
               )}
+              <ComplexityGatekeeperBanner
+                job={job}
+                onReload={() => {
+                  setEpoch((e) => e + 1)
+                  void loadJob()
+                  void loadJobs()
+                }}
+              />
               <MissingDimensionsModal job={job} onRebuilt={onRebuilt} />
               {job.step_import && <StepImportNote complete={job.step_import.complete} />}
 
               <PipelineProgress job={job} events={events} live={live} iterations={job.iteration_logs} />
 
-              <div className="grid gap-3 xl:grid-cols-2">
-                <div className="h-[55vh] min-h-[320px]">
-                  {pdfUrl ? (
-                    <PdfViewer url={pdfUrl} header={sourceToggle} />
-                  ) : (
-                    <section className="panel flex h-full items-center justify-center p-4 text-sm text-slate-500">
-                      {running ? 'De ISO-tekening wordt gemaakt…' : 'Geen tekening voor deze versie.'}
-                    </section>
-                  )}
-                </div>
-                <div className="h-[55vh] min-h-[320px]">
-                  <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={bust(art['ortho_check.png'])} bboxMax={bboxMax}
-                    floorZ={g?.bbox_min_mm[2] ?? 0} />
-                </div>
-              </div>
-
-              <div className="grid gap-3 xl:grid-cols-3">
-                <div className="min-h-[320px] xl:col-span-2">
-                  {spec ? (
-                    <FeatureEditor
-                      jobId={job.job_id}
-                      spec={spec}
-                      version={job.version}
-                      report={report}
-                      selectedId={selectedFeature}
-                      onSelect={setSelectedFeature}
-                      busy={running}
-                      onRebuilt={onRebuilt}
-                      onReextract={onReextract}
-                    />
-                  ) : (
-                    <section className="panel p-3 text-sm text-slate-500">De PartSpec verschijnt na de extractie.</section>
-                  )}
-                </div>
-                <div className="flex max-h-[85vh] min-h-[320px] flex-col gap-3">
-                  {job.current_version > 0 && job.status === 'ready' && (
-                    <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />
-                  )}
-                  <DfmWarningsPanel
-                    report={report}
-                    ambiguities={spec?.ambiguities ?? []}
-                    critic={viewVersion === null ? job.critic : null}
-                    selectedFeature={selectedFeature}
-                    onSelectFeature={setSelectedFeature}
+              {job.input_mode === 'dual_input' ? (
+                <>
+                  <StepFaceBinder
+                    job={job}
+                    dfmHighlights={dfmHighlights}
+                    onBindingsUpdated={() => void loadJob()}
+                    onXcafExported={() => {
+                      setQcTick((t) => t + 1)
+                      void loadJob()
+                    }}
                   />
-                </div>
-              </div>
+                  <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+                </>
+              ) : (
+                <>
+                  <div className="grid gap-3 xl:grid-cols-2">
+                    <div className="h-[55vh] min-h-[320px]">
+                      {pdfUrl ? (
+                        <PdfViewer url={pdfUrl} header={sourceToggle} />
+                      ) : (
+                        <section className="panel flex h-full items-center justify-center p-4 text-sm text-slate-500">
+                          {running ? 'De ISO-tekening wordt gemaakt…' : 'Geen tekening voor deze versie.'}
+                        </section>
+                      )}
+                    </div>
+                    <div className="h-[55vh] min-h-[320px]">
+                      <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={bust(art['ortho_check.png'])} bboxMax={bboxMax}
+                        floorZ={g?.bbox_min_mm[2] ?? 0} />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 xl:grid-cols-3">
+                    <div className="min-h-[320px] xl:col-span-2">
+                      {spec ? (
+                        <FeatureEditor
+                          jobId={job.job_id}
+                          spec={spec}
+                          version={job.version}
+                          report={report}
+                          selectedId={selectedFeature}
+                          onSelect={setSelectedFeature}
+                          busy={running}
+                          onRebuilt={onRebuilt}
+                          onReextract={onReextract}
+                        />
+                      ) : (
+                        <section className="panel p-3 text-sm text-slate-500">De PartSpec verschijnt na de extractie.</section>
+                      )}
+                    </div>
+                    <div className="flex max-h-[85vh] min-h-[320px] flex-col gap-3">
+                      {job.current_version > 0 && job.status === 'ready' && (
+                        <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />
+                      )}
+                      <DfmWarningsPanel
+                        report={report}
+                        ambiguities={spec?.ambiguities ?? []}
+                        critic={viewVersion === null ? job.critic : null}
+                        selectedFeature={selectedFeature}
+                        onSelectFeature={setSelectedFeature}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               {job.current_version > 0 && job.status === 'ready' && (
                 <div className="grid gap-3 xl:grid-cols-2">
                   <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
-                  <QcReportPanel jobId={job.job_id} version={job.version} />
+                  <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
                 </div>
               )}
             </>

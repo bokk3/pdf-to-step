@@ -5,6 +5,7 @@ import { STATUS_LABEL } from './PipelineProgress'
 export function statusDot(j: JobSummary): string {
   if (j.running || !TERMINAL.includes(j.status)) return 'bg-sky-400 animate-pulse'
   if (j.status === 'failed') return 'bg-rose-500'
+  if (j.status === 'awaiting_step' || j.status === 'awaiting_dimensions') return 'bg-amber-400'
   return j.dfm?.needs_review ? 'bg-amber-400' : 'bg-emerald-400'
 }
 

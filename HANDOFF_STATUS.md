@@ -1,11 +1,24 @@
-# Handoff Status — v3.0 & v3.5 Hybrid CAM Engine, EN ISO 286 QC & Workshop/ERP
+# Handoff Status — v4.0 Dual-Input STEP+PDF, 3D-DFM Engine v3 & Hybrid CAM
 
-## 0. v3.5 Milestone Commits (3-Tier Hybrid CAM Engine)
+## 0. v4.0 Milestone Commits (STEP + PDF Dual-Input, B-Rep Face Binder & 3D-DFM v3)
+
+| Commit | Scope | Description |
+|---|---|---|
+| `88d237a` | v4.0 Backend + Tests | Added `rtree>=1.2` (`pyproject.toml`) and `backend/app/defaults/dfm_3d_rules.json` (matching `data/dfm_3d_rules.json`); idempotent SQLite migrations (`dual_input_bindings`, `dfm_3d_reports`, `input_mode` job column, `awaiting_step` terminal state) in `db.py`; B-Rep `step_inspector.py` (`inspect_step_geometry` with outward normals, split-face logical cylinder merging, Kasa PCD bolt-circle detection, `rotational_hint`, `export_face_indexed_glb` producing selectable `face_<idx>` GLB + `face_map.json`); strict annotation-only `pdf_annotator.py` (never generates 3D CAD); preserved `brep_matcher.py` (`AMBIGUOUS` multi-candidate safety + core/nominal thread diameter rules); AP214/AP242 `xcaf_annotator.py`; OCCT + `trimesh` raycasting `dfm_3d.py` (6-axis visibility undercuts, inward-normal thin walls, `tools.json` reach/radius checks); `qc_bridge.py` (`PartSpec`-free EN ISO 286 QC plan); Complexity Gatekeeper integration in `pipeline.py` (`BLOCK_REQUIRES_STEP` -> `awaiting_step` + `/attach-step` + `/force-2-5d`); REST API `api/dual_input.py`; tests `test_v4_0_starter.py`, `test_step_inspector.py`, `test_dfm_3d.py`, `test_dual_input_api.py` |
+| *(HEAD)* | v4.0 Frontend + Handoff | Updated `partSpec.ts` (`awaiting_step`, `input_mode`, `complexity_report`), `PipelineProgress.tsx`, `JobList.tsx`, and `api/client.ts`; added `DualInputUpload.tsx` (`.step`+`.pdf` uploader + `ComplexityGatekeeperBanner` with STEP upgrade / Force 2.5D), `Dfm3DOverlayPanel.tsx` (3D-DFM summary, rotational/5-axis badges, category overlay toggles), and split-screen `StepFaceBinder.tsx` (interactive `face_<idx>` R3F click-picking immediately patching `USER_CONFIRMED`, EN ISO 286 min/max readout, XCAF STEP export & QC sync, collapsible PDF viewer); wired into `App.tsx`; updated `HANDOFF_STATUS.md` |
+
+### v4.0 Verification Results
+* **Backend Regression `pytest` (v4.0 + v3.5 + v3.0 + `test_intake.py`):** **`96 passed, 1 skipped` in 54.22s (`0` failures)** (`test_v4_0_starter.py`, `test_step_inspector.py`, `test_dfm_3d.py`, `test_dual_input_api.py`, `test_iso286.py`, `test_nc_heidenhain.py`, `test_nc_iso.py`, `test_qc_module.py`, `test_watchfolder.py`, `test_erp_webhooks.py`, `test_cam_starter.py`, `test_cam_router.py`, `test_tools_sync.py`, `test_freecad_worker.py`, `test_fusion_bridge_api.py`, `test_intake.py`; 1 skip is `test_freecad_live_probe_if_installed` because `FreeCADCmd` is not installed on host).
+* **Frontend TypeScript + Production Bundle (`cd frontend && npm run build`):** **`tsc -p tsconfig.json && vite build` exited `0`** (`637` modules transformed in `12.17s`, `0` errors).
+
+---
+
+## 0b. v3.5 Milestone Commits (3-Tier Hybrid CAM Engine)
 
 | Commit | Scope | Description |
 |---|---|---|
 | `dd1ae09` | v3.5 Backend + Fusion Add-In | Unified `CAMBackend` ABC + `CAMRequest`/`CAMResult`/`CAMHealthStatus` (`services/cam/base.py`); `cam_tasks` & `worker_heartbeats` SQLite migrations + atomic `claim_next_cam_task` in `db.py`; single-source-of-truth `tools_sync.py` (`.fctb`/`.fctl` + Fusion `.json`); `safety_header.py` enforced across all 3 tiers; `Tier1CycleAdapter`, `Tier2FreeCADAdapter` (strict `FreeCADCmd -c "import ...; run_from_env()"` + `FC_CAM_JOB_JSON` + mandatory `job_manifest_out.json` check), `Tier3FusionAdapter` (pull-queue + heartbeat); `cam_router.py` 3-tier routing matrix + fallback; `api/cam.py`; `fusion_addin/PdfToStepCamBridge/*` (`daemon=True` poller + `app.fireCustomEvent` main-thread `CustomEventHandler`); `test_cam_starter.py`, `test_cam_router.py`, `test_tools_sync.py`, `test_freecad_worker.py`, `test_fusion_bridge_api.py` |
-| *(HEAD)* | v3.5 Frontend + Docs | `CamOrchestratorPanel.tsx` (3-engine live status bar, auto-recommendation card, 3 tier cards, comparison table with inline NC syntax preview + `.FCStd`/`.f3d`/`.h`/`.nc` downloads), `IntegrationsSettings.tsx` (`FREECAD_CMD` config + 1-click FreeCAD ToolBits sync & Fusion Tool Library `.json` export), `.env.example`, `HANDOFF_STATUS.md` |
+| `d38ad82` | v3.5 Frontend + Docs | `CamOrchestratorPanel.tsx` (3-engine live status bar, auto-recommendation card, 3 tier cards, comparison table with inline NC syntax preview + `.FCStd`/`.f3d`/`.h`/`.nc` downloads), `IntegrationsSettings.tsx` (`FREECAD_CMD` config + 1-click FreeCAD ToolBits sync & Fusion Tool Library `.json` export), `.env.example`, `HANDOFF_STATUS.md` |
 
 ### v3.5 Verification Results
 * **v3.0 + v3.5 Backend `pytest`:** **`82 passed, 1 skipped` (`0` failures, `0` warnings)** (`test_freecad_live_probe_if_installed` skipped cleanly when `FreeCADCmd` is not installed on host; full v1.0–v3.0 baseline `307/307` passed immediately prior).
@@ -22,7 +35,7 @@
 | `e1b397f` | v3.0 Phase 2 — Agent 17 (NC) | Deterministic cutting data (`cutting_data.py`), operation & shared-`LBL` planner (`nc_planner.py`), Jinja2 renderer + exact Heidenhain `CYCL DEF ... ~` block-numbering validator (`nc_generator.py`), pre-export safety gate (HTTP 422 on DFM `ERROR`, travel limits, tilted planes on 3-axis, or missing tools unless `allow_placeholder_tools=true`), `/api/machines` + `/api/jobs/{id}/nc/*` (`api/nc.py`), `test_nc_heidenhain.py`, `test_nc_iso.py` |
 | `71c08ca` | v3.0 Phase 2 — Agents 18 & 19 (QC, Watch-Folder, Webhooks, ERP, Kiosk) | Ballooned EN ISO 286 / ISO 2768 QC planner (`qc_planner.py`), PyMuPDF vector blank & filled/signed QC PDF generator with QR (`qc_sheet_pdf.py`), `api/qc.py`; Windows/SMB-safe watch-folder with 1.5s stability wait & SHA-256 dedup (`watchfolder.py`); SQLite outbox HMAC-SHA256 webhooks with exponential backoff (`webhooks.py`); JSON/CSV(`;`/`,`)/XML ERP exporter (`erp_export.py`); `api/integrations.py`, `api/kiosk.py`, wired into `main.py`, `jobs.py`, `pipeline.py`, `quotes.py`; `test_qc_module.py`, `test_watchfolder.py`, `test_erp_webhooks.py` |
 | `c699d7f` | v3.0 Phase 3 — Agent 20 (Frontend) | `NcSkeletonPanel.tsx` (red/amber simulator warning banner, syntax-highlighted `.h`/`.nc` viewer, 1-click download/copy), `QcReportPanel.tsx`, `QcInspectionPage.tsx` (`/jobs/:id/qc` tablet live green/red + µm deviation + GO/NO-GO + customer PDF), `KioskHome.tsx` (`/kiosk` high-contrast 4-tab tablet UI + QR/search), `IntegrationsSettings.tsx` (`/settings/integrations`), wired into `main.tsx`, `App.tsx`, `SettingsPage.tsx`, `BatchDashboard.tsx`, `V2Actions.tsx` |
-| *(HEAD)* | v3.0 Phase 4 — Verification & Sample `.h` | Exported Heidenhain TNC 640 3+2 sample (`backend/tests/fixtures/sample_tnc640_3plus2.h` + `data/sample_tnc640_3plus2.h`), updated `.env.example` & `HANDOFF_STATUS.md` |
+| `6ed1147` | v3.0 Phase 4 — Verification & Sample `.h` | Exported Heidenhain TNC 640 3+2 sample (`backend/tests/fixtures/sample_tnc640_3plus2.h` + `data/sample_tnc640_3plus2.h`), updated `.env.example` & `HANDOFF_STATUS.md` |
 
 ### Prior v2.5 Milestone (Preserved 100%)
 * `47edfe9` (`feat(v2.5): complete self-learning feedback, parametric templates, and 2D sketchpad`) and all v1.0–v2.5 suites remain untouched and passing.

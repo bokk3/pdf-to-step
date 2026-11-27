@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DrawingInfo, DrawingLanguage, JobDetail, JobSummary, PartSpec, PipelineEvent, SheetSize } from '../types/partSpec'
+export type { ComplexityReport, ComplexityVerdict } from '../types/partSpec'
 
 export class ApiError extends Error {
   status: number
@@ -210,6 +211,52 @@ export const api = {
   listCamTasks: (jobId: string) => request<CAMTaskRecord[]>(`/api/jobs/${jobId}/cam/tasks`),
   getFusionTemplates: () => request<{ templates_dir: string; templates: string[] }>('/api/cam/fusion/templates'),
   syncToolsFreecad: () => request<{ toolbits_dir: string; library_file: string; tool_count: number }>('/api/tools/sync-freecad', { method: 'POST' }),
+  // ---- v4.0 STEP + PDF Dual-Input, XCAF Annotator, Complexity Gatekeeper & 3D-DFM ---------------------
+  uploadDualInput: (stepFile: File, pdfFile: File, material?: string) => {
+    const fd = new FormData()
+    fd.append('step_file', stepFile)
+    fd.append('pdf_file', pdfFile)
+    if (material && material.trim()) fd.append('material', material.trim())
+    return request<JobDetail & { inventory: StepGeometryInventory; bindings: DualInputBindingResult; dfm_3d: Dfm3DReport }>(
+      '/api/jobs/dual-input',
+      { method: 'POST', body: fd },
+    )
+  },
+  attachStep: (jobId: string, stepFile: File, material?: string) => {
+    const fd = new FormData()
+    fd.append('step_file', stepFile)
+    if (material && material.trim()) fd.append('material', material.trim())
+    return request<JobDetail & { inventory: StepGeometryInventory; bindings: DualInputBindingResult; dfm_3d: Dfm3DReport }>(
+      `/api/jobs/${jobId}/attach-step`,
+      { method: 'POST', body: fd },
+    )
+  },
+  force25D: (jobId: string) =>
+    request<{ job_id: string; status: string; forced_2_5d: boolean }>(`/api/jobs/${jobId}/force-2-5d`, { method: 'POST' }),
+  getDualInventory: (jobId: string) =>
+    request<{
+      job_id: string
+      inventory: StepGeometryInventory
+      annotations: PdfAnnotationSet | null
+      preview_faces_url: string
+      face_map_url: string
+    }>(`/api/jobs/${jobId}/dual-input/inventory`),
+  getDualBindings: (jobId: string) => request<DualInputBindingResult>(`/api/jobs/${jobId}/dual-input/bindings`),
+  patchDualBinding: (
+    jobId: string,
+    calloutId: string,
+    body: { status: 'USER_CONFIRMED' | 'REJECTED'; bound_face_indices: number[]; match_reason?: string },
+  ) =>
+    request<DualInputBindingResult>(`/api/jobs/${jobId}/dual-input/bindings/${encodeURIComponent(calloutId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  exportDualXcaf: (jobId: string) =>
+    request<{ job_id: string; annotated_step_url: string; colored_faces: Record<string, number>; qc_items_count: number }>(
+      `/api/jobs/${jobId}/dual-input/export-xcaf`,
+      { method: 'POST' },
+    ),
+  getDfm3D: (jobId: string) => request<Dfm3DReport>(`/api/jobs/${jobId}/dfm-3d`),
 }
 
 /**
@@ -613,4 +660,123 @@ export interface CAMTaskRecord {
   tools_used: Record<string, unknown>[]; warnings: string[]; error_message: string | null
   created_by?: string; created_at?: string; completed_at?: string | null
   nc_download_url?: string | null; project_download_url?: string | null
+}
+
+// ---- v4.0 STEP + PDF Dual-Input, B-Rep Matcher & 3D-DFM -------------------------------------------
+export type PdfCalloutKind = 'hole_tolerance' | 'thread' | 'surface_roughness' | 'gdt' | 'linear_tolerance' | 'note'
+export interface PdfCallout {
+  callout_id: string
+  kind: PdfCalloutKind
+  raw_text: string
+  count: number
+  nominal_mm: number | null
+  iso_fit: string | null
+  plus_tol_mm: number | null
+  minus_tol_mm: number | null
+  thread_spec: string | null
+  depth_mm: number | null
+  through_all: boolean
+  pcd_mm: number | null
+  roughness_ra: number | null
+  gdt_symbol: string | null
+  gdt_value_mm: number | null
+  datum_ref: string | null
+  target_hint: string | null
+  confidence: number
+}
+export interface PdfAnnotationSet {
+  schema_version: string
+  part_name: string | null
+  part_number: string | null
+  revision: string | null
+  material: string | null
+  general_tolerance: string
+  units: 'mm' | 'inch'
+  callouts: PdfCallout[]
+  notes: string[]
+}
+export interface StepFaceSummary {
+  face_index: number
+  surface_type: 'plane' | 'cylinder' | 'cone' | 'torus' | 'bspline' | 'sphere' | 'other'
+  area_mm2: number
+  centroid: [number, number, number]
+  normal: [number, number, number] | null
+  axis: [number, number, number] | null
+  diameter_mm: number | null
+  is_internal: boolean | null
+  z_min: number
+  z_max: number
+}
+export interface StepCylinderGroup {
+  group_id: string
+  diameter_mm: number
+  is_internal: boolean
+  axis: [number, number, number]
+  count: number
+  face_indices: number[]
+  centers: [number, number, number][]
+  depth_mm: number | null
+  is_bolt_circle: boolean
+  pcd_mm: number | null
+  pcd_center: [number, number, number] | null
+}
+export interface StepGeometryInventory {
+  schema_version: string
+  is_valid_solid: boolean
+  solid_count: number
+  bbox_min: [number, number, number]
+  bbox_max: [number, number, number]
+  volume_mm3: number
+  surface_area_mm2: number
+  rotational_surface_ratio: number
+  rotational_hint: boolean
+  faces: StepFaceSummary[]
+  cylinder_groups: StepCylinderGroup[]
+}
+export type FaceBindingStatus = 'AUTO_MATCHED' | 'AMBIGUOUS' | 'UNMATCHED' | 'USER_CONFIRMED' | 'REJECTED'
+export interface FaceAnnotationBinding {
+  callout: PdfCallout
+  status: FaceBindingStatus
+  confidence: number
+  bound_face_indices: number[]
+  candidate_face_indices: number[]
+  match_reason: string
+  iso286?: {
+    nominal_mm?: number
+    fit_class?: string
+    kind?: 'hole' | 'shaft'
+    upper_dev_um: number
+    lower_dev_um: number
+    min_mm: number
+    max_mm: number
+  } | null
+}
+export interface DualInputBindingResult {
+  job_id: string
+  auto_matched_count: number
+  ambiguous_count: number
+  unmatched_count: number
+  bindings: FaceAnnotationBinding[]
+}
+export type Dfm3DCategory = 'undercut' | 'thin_wall' | 'tool_reach' | 'internal_radius' | 'setup_count'
+export interface Dfm3DFinding {
+  finding_id: string
+  category: Dfm3DCategory
+  severity: 'INFO' | 'WARNING' | 'ERROR'
+  message: string
+  measured_value_mm: number | null
+  limit_value_mm: number | null
+  face_indices: number[]
+  location_xyz: [number, number, number] | null
+  suggestion: string | null
+}
+export interface Dfm3DReport {
+  job_id: string
+  material: string
+  recommended_axes: string[]
+  requires_5_axis: boolean
+  rotational_hint: boolean
+  error_count: number
+  warning_count: number
+  findings: Dfm3DFinding[]
 }
