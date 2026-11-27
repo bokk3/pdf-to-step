@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   api,
+  type CAMConfig,
   type MachineProfile,
   type WatchfolderStatus,
   type WebhookConfig,
@@ -20,6 +21,7 @@ const AVAILABLE_EVENTS = [
 /** v3.0 Agent 20: Machine profiles, Watch-folder monitor & HMAC-signed Webhooks settings. */
 export default function IntegrationsSettings() {
   const [wf, setWf] = useState<WatchfolderStatus | null>(null)
+  const [camCfg, setCamCfg] = useState<CAMConfig | null>(null)
   const [machines, setMachines] = useState<MachineProfile[]>([])
   const [webhooks, setWebhooks] = useState<WebhookConfig[]>([])
   const [deliveries, setDeliveries] = useState<WebhookDeliveryRecord[]>([])
@@ -28,6 +30,7 @@ export default function IntegrationsSettings() {
 
   const refresh = () => {
     api.watchfolderStatus().then(setWf).catch(() => undefined)
+    api.getCamConfig().then(setCamCfg).catch(() => undefined)
     api.getMachines().then((l) => setMachines(l.profiles)).catch(() => undefined)
     api.getWebhooks().then((c) => setWebhooks(c.webhooks)).catch(() => undefined)
     api.listWebhookDeliveries().then(setDeliveries).catch(() => undefined)
@@ -166,6 +169,70 @@ export default function IntegrationsSettings() {
       </section>
 
       {/* 2. Configured CNC Machine Profiles */}
+      <section className="panel space-y-2 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-100">Hybride CAM (v3.5) &amp; Tool Library Sync</h3>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                api
+                  .syncToolsFreecad()
+                  .then((r) => setMsg({ ok: true, text: `${r.tool_count} FreeCAD ToolBits gesynchroniseerd naar ${r.toolbits_dir}` }))
+                  .catch((e: Error) => setMsg({ ok: false, text: e.message }))
+                  .finally(() => setBusy(false))
+              }}
+            >
+              Sync FreeCAD ToolBits (.fctb/.fctl)
+            </button>
+            <a className="btn btn-primary" href="/api/tools/export/fusion.json" download="pdf_to_step_fusion_tools.json">
+              Exporteer Fusion Tool Library (.json)
+            </a>
+          </div>
+        </div>
+        {camCfg && (
+          <div className="flex flex-wrap items-end gap-2 border-t border-slate-800 pt-2">
+            <label className="min-w-[260px] flex-1">
+              <span className="field-label">FreeCADCmd pad (leeg = auto-detect)</span>
+              <input
+                className="txt-input w-full font-mono text-xs"
+                value={camCfg.freecad_cmd}
+                onChange={(e) => setCamCfg({ ...camCfg, freecad_cmd: e.target.value })}
+                placeholder="C:\Program Files\FreeCAD 1.1\bin\FreeCADCmd.exe"
+              />
+            </label>
+            <label className="w-32">
+              <span className="field-label">Timeout (s)</span>
+              <input
+                className="num-input w-full"
+                type="number"
+                value={camCfg.freecad_timeout_sec}
+                onChange={(e) => setCamCfg({ ...camCfg, freecad_timeout_sec: Number(e.target.value) })}
+              />
+            </label>
+            <button
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                api
+                  .putCamConfig(camCfg)
+                  .then((saved) => {
+                    setCamCfg(saved)
+                    setMsg({ ok: true, text: 'CAM-configuratie opgeslagen in data/cam_config.json' })
+                  })
+                  .catch((e: Error) => setMsg({ ok: false, text: e.message }))
+                  .finally(() => setBusy(false))
+              }}
+            >
+              CAM Opslaan
+            </button>
+          </div>
+        )}
+      </section>
+
       <section className="panel space-y-2 p-3">
         <h3 className="text-sm font-semibold text-slate-100">CNC Machineprofielen (data/machine_profiles.json)</h3>
         <div className="grid gap-2 md:grid-cols-3">

@@ -190,6 +190,26 @@ export const api = {
   retryWebhookDelivery: (deliveryId: string) =>
     request<WebhookDeliveryRecord>(`/api/integrations/webhooks/deliveries/${deliveryId}/retry`, { method: 'POST' }),
   kioskJobs: (q = '') => request<KioskJobItem[]>(`/api/kiosk/jobs${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  // ---- v3.5 3-Tier Hybrid CAM Engine -----------------------------------------------------------------
+  getCamHealth: () => request<Record<CAMBackendId, CAMHealthStatus>>('/api/cam/health'),
+  getCamConfig: () => request<CAMConfig>('/api/cam/config'),
+  putCamConfig: (cfg: CAMConfig) => request<CAMConfig>('/api/cam/config', { method: 'PUT', body: JSON.stringify(cfg) }),
+  recommendCam: (jobId: string, setupIndex = 1) =>
+    request<CAMRecommendation>(`/api/jobs/${jobId}/cam/recommend?setup_index=${setupIndex}`),
+  runCam: (
+    jobId: string,
+    body: {
+      setup_index: number
+      backend: CAMBackendId
+      machine_profile_id: string
+      strategy_preset?: 'standard' | 'adaptive_rough_finish' | 'surface_3d'
+      fusion_template_name?: string | null
+      allow_placeholder_tools?: boolean
+    },
+  ) => request<CAMTaskRecord>(`/api/jobs/${jobId}/cam/run`, { method: 'POST', body: JSON.stringify(body) }),
+  listCamTasks: (jobId: string) => request<CAMTaskRecord[]>(`/api/jobs/${jobId}/cam/tasks`),
+  getFusionTemplates: () => request<{ templates_dir: string; templates: string[] }>('/api/cam/fusion/templates'),
+  syncToolsFreecad: () => request<{ toolbits_dir: string; library_file: string; tool_count: number }>('/api/tools/sync-freecad', { method: 'POST' }),
 }
 
 /**
@@ -567,4 +587,30 @@ export interface KioskJobItem {
   verified_at: number | null; current_version: number; updated_at: number
   nc_count: number; latest_nc_id: string | null; qc_status: string; qc_session_count: number
   artifacts: Record<string, string | Record<string, string>>
+}
+
+// ---- v3.5 3-Tier Hybrid CAM Engine -----------------------------------------------------------------
+export type CAMBackendId = 'cycle_template' | 'freecad_headless' | 'fusion_bridge'
+export interface CAMHealthStatus {
+  backend: CAMBackendId; available: boolean; version: string | null; detail: string
+  last_heartbeat_at: string | null; capabilities: Record<string, unknown>
+}
+export interface CAMConfig {
+  schema_version: string; freecad_cmd: string; freecad_timeout_sec: number
+  freecad_post_processors: Record<string, string>
+  fusion_templates_dir: string; freecad_toolbits_dir: string; fusion_heartbeat_ttl_sec: number
+}
+export interface CAMRecommendation {
+  recommended_backend: CAMBackendId; ideal_backend: CAMBackendId; fallback_applied: boolean
+  strategy_preset: 'standard' | 'adaptive_rough_finish' | 'surface_3d'; reason: string
+  available_backends: CAMBackendId[]
+}
+export interface CAMTaskRecord {
+  task_id: string; job_id: string; setup_index: number; backend: CAMBackendId
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  machine_profile_id?: string; strategy_preset?: string; fusion_template_name?: string | null
+  nc_filename: string | null; project_filename: string | null; estimated_cycle_sec: number | null
+  tools_used: Record<string, unknown>[]; warnings: string[]; error_message: string | null
+  created_by?: string; created_at?: string; completed_at?: string | null
+  nc_download_url?: string | null; project_download_url?: string | null
 }

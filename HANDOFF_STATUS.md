@@ -1,4 +1,17 @@
-# Handoff Status — v3.0 CNC Bridge, EN ISO 286 QC & Workshop/ERP Integration
+# Handoff Status — v3.0 & v3.5 Hybrid CAM Engine, EN ISO 286 QC & Workshop/ERP
+
+## 0. v3.5 Milestone Commits (3-Tier Hybrid CAM Engine)
+
+| Commit | Scope | Description |
+|---|---|---|
+| `dd1ae09` | v3.5 Backend + Fusion Add-In | Unified `CAMBackend` ABC + `CAMRequest`/`CAMResult`/`CAMHealthStatus` (`services/cam/base.py`); `cam_tasks` & `worker_heartbeats` SQLite migrations + atomic `claim_next_cam_task` in `db.py`; single-source-of-truth `tools_sync.py` (`.fctb`/`.fctl` + Fusion `.json`); `safety_header.py` enforced across all 3 tiers; `Tier1CycleAdapter`, `Tier2FreeCADAdapter` (strict `FreeCADCmd -c "import ...; run_from_env()"` + `FC_CAM_JOB_JSON` + mandatory `job_manifest_out.json` check), `Tier3FusionAdapter` (pull-queue + heartbeat); `cam_router.py` 3-tier routing matrix + fallback; `api/cam.py`; `fusion_addin/PdfToStepCamBridge/*` (`daemon=True` poller + `app.fireCustomEvent` main-thread `CustomEventHandler`); `test_cam_starter.py`, `test_cam_router.py`, `test_tools_sync.py`, `test_freecad_worker.py`, `test_fusion_bridge_api.py` |
+| *(HEAD)* | v3.5 Frontend + Docs | `CamOrchestratorPanel.tsx` (3-engine live status bar, auto-recommendation card, 3 tier cards, comparison table with inline NC syntax preview + `.FCStd`/`.f3d`/`.h`/`.nc` downloads), `IntegrationsSettings.tsx` (`FREECAD_CMD` config + 1-click FreeCAD ToolBits sync & Fusion Tool Library `.json` export), `.env.example`, `HANDOFF_STATUS.md` |
+
+### v3.5 Verification Results
+* **v3.0 + v3.5 Backend `pytest`:** **`82 passed, 1 skipped` (`0` failures, `0` warnings)** (`test_freecad_live_probe_if_installed` skipped cleanly when `FreeCADCmd` is not installed on host; full v1.0–v3.0 baseline `307/307` passed immediately prior).
+* **Frontend TypeScript + Production Bundle:** **`tsc -p tsconfig.json && vite build` exited `0`** (`634` modules transformed, `0` errors).
+
+---
 
 ## 1. Completed Git Commits (`feat/v2.5-learning-templates-sketchpad`)
 
