@@ -53,6 +53,22 @@ def test_failure_tags():
         == "hole_tolerance_spurious"
     assert failure_tag("slot", ["features", "S1"], {"change": "added"})[0] == "slot_feature_missed"
     assert failure_tag("stock", ["stock", "thickness_z"], {"before": 20, "after": 21})[0] == "stock_thickness_z_changed"
+    assert failure_tag("tilted_planes", ["tilted_planes", "P1", "rot_b_deg"], {"before": 25, "after": 30})[0] \
+        == "tilted_planes_rot_b_deg_changed"
+
+
+def test_tilted_planes_diff_and_golden_lines():
+    from app.services.golden_dataset import diff_lines
+    from app.services.telemetry import spec_diff
+
+    p_ai = [{"id": "P1", "origin_x": 140, "origin_y": 45, "origin_z": 0, "rot_a_deg": 0, "rot_b_deg": 25, "rot_c_deg": 0}]
+    p_ver = [{"id": "P1", "origin_x": 140, "origin_y": 45, "origin_z": 0, "rot_a_deg": 0, "rot_b_deg": 30, "rot_c_deg": 0}]
+    d = spec_diff(spec([], planes=p_ai), spec([], planes=p_ver))
+    assert d["was_modified"] is True and d["changed_feature_types"] == ["tilted_planes"]
+    assert d["field_diffs"] == [{"path": "tilted_planes.P1.rot_b_deg", "before": 25, "after": 30}]
+    lines, tags = diff_lines(spec([], planes=p_ai), spec([], planes=p_ver))
+    assert "tilted_planes_rot_b_deg_changed" in tags
+    assert any("rot_b_deg" in ln for ln in lines)
 
 
 def test_dashboard_from_seeded_corrections(client_factory, fixtures_dir: Path):

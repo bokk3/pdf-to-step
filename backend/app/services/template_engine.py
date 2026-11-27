@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -47,8 +48,23 @@ class TemplateFailure(ValueError):
 # --------------------------------------------------------------------------- storage
 
 
+def builtin_dir(s) -> Path:
+    return s.data_dir / "templates" / "builtin"
+
+
 def custom_dir(s) -> Path:
     return s.data_dir / "templates" / "custom"
+
+
+def ensure_builtins(s) -> Path:
+    """Seed data/templates/builtin/ from shipped defaults (mirrors shop_config.py)."""
+    bdir = builtin_dir(s)
+    bdir.mkdir(parents=True, exist_ok=True)
+    for src in sorted(BUILTIN_DIR.glob("*.json")):
+        dst = bdir / src.name
+        if not dst.exists():
+            shutil.copyfile(src, dst)
+    return bdir
 
 
 def _load(p: Path, origin: str) -> TemplateDefinition | None:
@@ -61,7 +77,13 @@ def _load(p: Path, origin: str) -> TemplateDefinition | None:
 
 
 def list_templates(s) -> list[TemplateDefinition]:
-    out = [t for p in sorted(BUILTIN_DIR.glob("*.json")) if (t := _load(p, "builtin"))]
+    bdir = ensure_builtins(s)
+    out: list[TemplateDefinition] = []
+    for src in sorted(BUILTIN_DIR.glob("*.json")):
+        dst = bdir / src.name
+        t = (_load(dst, "builtin") if dst.exists() else None) or _load(src, "builtin")
+        if t is not None:
+            out.append(t)
     ids = {t.template_id for t in out}
     cdir = custom_dir(s)
     if cdir.exists():
@@ -321,7 +343,8 @@ def template_from_spec(spec: PartSpec, req: TemplateFromJobRequest, job_id: str)
 
 
 def save_custom(s, t: TemplateDefinition) -> Path:
-    if t.template_id in {p.stem for p in BUILTIN_DIR.glob("*.json")}:
+    reserved = {p.stem for p in BUILTIN_DIR.glob("*.json")} | {p.stem for p in ensure_builtins(s).glob("*.json")}
+    if t.template_id in reserved:
         raise TemplateFailure([TemplateError(message_en="a built-in template has this id",
                                              message_nl="er bestaat al een standaardsjabloon met deze naam")])
     d = custom_dir(s)

@@ -23,6 +23,7 @@ def tpl(settings, tid):
 
 def test_five_builtins_are_shipped(settings):
     assert sorted(t.template_id for t in te.list_templates(settings)) == BUILTINS
+    assert sorted(p.stem for p in (settings.data_dir / "templates" / "builtin").glob("*.json")) == BUILTINS
     for t in te.list_templates(settings):
         assert t.origin == "builtin" and 4 <= len(t.parameters) <= 12 and t.constraints
 
@@ -97,6 +98,7 @@ def test_template_api_zero_ai(client_factory, settings):
 
     llm = MockDeepSeekClient([])
     with client_factory(llm) as client:
+        assert client.get("/api/templates/sketch-a4.pdf").status_code == 200  # v1.1 sketch template is not shadowed
         lst = client.get("/api/templates").json()
         assert [t["template_id"] for t in lst] == BUILTINS
         full = client.get("/api/templates/flange_bolt_circle").json()

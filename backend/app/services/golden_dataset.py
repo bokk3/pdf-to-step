@@ -70,7 +70,7 @@ def diff_lines(ai: dict, verified: dict, limit: int = 12) -> tuple[list[str], se
         elif fd.get("change") == "removed":
             lines.append(f"{ftype} {parts[1]}: AI invented this feature (operator removed it)")
         else:
-            field = ".".join(parts[2:]) if parts[0] == "features" else path
+            field = ".".join(parts[2:]) if parts[0] in ("features", "edge_treatments", "tilted_planes") else path
             lines.append(f"{ftype} {field}: AI read {_fmt(fd['before'])} -> verified {_fmt(fd['after'])}")
     return lines[:limit], tags
 

@@ -46,6 +46,9 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
         app.state.store = store
         app.state.pipeline = Pipeline(settings, store, client, factory)
         app.state.pipeline.warmup()  # import OCCT in the workers now so PATCH /spec rebuilds stay ~1 s
+        from app.services.template_engine import ensure_builtins
+
+        ensure_builtins(settings)
         log.info("DeepSeek: %s | data dir: %s", "enabled" if settings.llm_enabled else "MOCK (no API key)",
                  settings.data_dir)
         try:
@@ -55,10 +58,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
 
     app = FastAPI(title="PDF-to-STEP CNC Generator", version="1.0.0", lifespan=lifespan)
     app.include_router(health.router)
+    app.include_router(drawings.router)  # before templates (/templates/sketch-a4.pdf) and jobs (/jobs/from-*)
     app.include_router(templates.router)  # before jobs: /jobs/blank
     app.include_router(softjaws.router)  # before jobs: /artifacts/softjaws/<file> beats /artifacts/{path}
     app.include_router(jobs.router)
-    app.include_router(drawings.router)
     app.include_router(tools.router)
     app.include_router(shopfloor.router)
     app.include_router(batches.router)
@@ -76,7 +79,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
             candidate = (FRONTEND_DIST / full_path).resolve()
             if full_path and FRONTEND_DIST.resolve() in candidate.parents and candidate.is_file():
                 return FileResponse(candidate)
-            return FileResponse(FRONTEND_DIST / "index.html")
+            # never cache the shell: a new build must be picked up on the next load (assets are content-hashed)
+            return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

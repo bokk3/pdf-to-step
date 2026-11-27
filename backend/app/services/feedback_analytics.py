@@ -31,7 +31,7 @@ def failure_tag(ftype: str, parts: list[str], fd: dict) -> tuple[str, str | None
         return f"{ftype}_feature_missed", None, "feature_missed"
     if change == "removed":
         return f"{ftype}_feature_hallucinated", None, "feature_hallucinated"
-    if parts[0] == "features":
+    if parts[0] in ("features", "edge_treatments", "tilted_planes"):
         rest = parts[2:]
     else:
         rest = parts[1:] or parts[:1]
