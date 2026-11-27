@@ -1,0 +1,82 @@
+%
+O{{ pgm_number | default("1001") }} ({{ pgm_name }})
+(======================================================================)
+(*** DRAFT SIMULATOR SKELETON - VERIFY IN SIMULATOR BEFORE MACHINING ***)
+(NEVER RUN BLIND ON SPINDLE! VERIFY WORK OFFSET, TOOL LENGTHS & CLAMPS.)
+(======================================================================)
+(PART     : {{ part_name }} REV {{ revision }})
+(MATERIAL : {{ material }})
+(SETUP    : OP {{ setup_index }} - {{ setup_label }})
+(OFFSET   : {{ work_offset }} [{{ datum_origin }}])
+(RAW STOCK: {{ "%.2f"|format(stock.length_x) }} x {{ "%.2f"|format(stock.width_y) }} x {{ "%.2f"|format(stock.thickness_z) }} MM)
+(GENERATED: {{ generated_at }})
+{% if warnings %}
+(--- WARNINGS ---)
+{% for w in warnings %}
+(WARNING: {{ w }})
+{% endfor %}
+{% endif %}
+(======================================================================)
+G90 G94 G17 G40 G49 G80 G21
+G91 G28 Z0.
+G90
+{% for op in operations %}
+(----------------------------------------------------------------------)
+(OP {{ loop.index }}: {{ op.title }})
+{% if op.comment %}
+({{ op.comment }})
+{% endif %}
+{% if op.is_placeholder_tool %}
+(WARNING: PLACEHOLDER TOOL T{{ op.tool_number }} - VERIFY TOOL TABLE)
+{% endif %}
+{% if op.skipped_complex_3d %}
+(TODO IN CAM: {{ op.feature_id }} - FREEFORM REQUIRES CAM TOOLPATH)
+{% else %}
+T{{ "%02d"|format(op.tool_number) }} M06 ({{ op.tool_description }})
+{{ work_offset }}
+S{{ op.rpm }} {{ spindle_cw }}
+G00 G43 H{{ "%02d"|format(op.tool_number) }} Z{{ "%.3f"|format(rapid_z) }} {{ coolant_on }}
+{% if op.kind == "spot_drill" or op.kind == "drill" or op.kind == "ream" %}
+{% set pts = hole_patterns_map[op.pattern_lbl] %}
+G98 G81 X{{ "%.3f"|format(pts[0].x) }} Y{{ "%.3f"|format(pts[0].y) }} Z{{ "%.3f"|format(-1 * (op.depth | abs)) }} R{{ "%.3f"|format(setup_clearance) }} F{{ "%.1f"|format(op.plunge_feed) }}
+{% for pt in pts[1:] %}
+X{{ "%.3f"|format(pt.x) }} Y{{ "%.3f"|format(pt.y) }}
+{% endfor %}
+G80
+{% elif op.kind == "peck_drill" %}
+{% set pts = hole_patterns_map[op.pattern_lbl] %}
+G98 G83 X{{ "%.3f"|format(pts[0].x) }} Y{{ "%.3f"|format(pts[0].y) }} Z{{ "%.3f"|format(-1 * (op.depth | abs)) }} R{{ "%.3f"|format(setup_clearance) }} Q{{ "%.3f"|format(op.stepdown) }} F{{ "%.1f"|format(op.plunge_feed) }}
+{% for pt in pts[1:] %}
+X{{ "%.3f"|format(pt.x) }} Y{{ "%.3f"|format(pt.y) }}
+{% endfor %}
+G80
+{% elif op.kind == "tap" %}
+{% set pts = hole_patterns_map[op.pattern_lbl] %}
+(RIGID TAPPING - VERIFY M29/G84 CONTROLLER OPTION, PITCH={{ "%.3f"|format(op.pitch) }} MM)
+M29 S{{ op.rpm }}
+G98 G84 X{{ "%.3f"|format(pts[0].x) }} Y{{ "%.3f"|format(pts[0].y) }} Z{{ "%.3f"|format(-1 * (op.depth | abs)) }} R{{ "%.3f"|format(setup_clearance) }} F{{ "%.1f"|format(op.rpm * op.pitch) }}
+{% for pt in pts[1:] %}
+X{{ "%.3f"|format(pt.x) }} Y{{ "%.3f"|format(pt.y) }}
+{% endfor %}
+G80
+{% elif op.kind in ("face_mill", "pocket_rect", "pocket_circle", "slot") %}
+(2.5D MILLING SKELETON - {{ op.kind | upper }} AT X{{ "%.3f"|format(op.center_x | default(op.start_x | default(0.0))) }} Y{{ "%.3f"|format(op.center_y | default(op.start_y | default(0.0))) }} DEPTH={{ "%.3f"|format(op.depth | default(op.start_z | default(0.0))) }})
+(TODO IN CAM OR MACRO: GENERATE EXACT STEP-OVER TOOLPATH FOR {{ op.title }})
+G00 X{{ "%.3f"|format(op.center_x | default(op.start_x | default(0.0))) }} Y{{ "%.3f"|format(op.center_y | default(op.start_y | default(0.0))) }}
+{% else %}
+(TODO IN CAM: {{ op.feature_id }} - UNSUPPORTED TYPE {{ op.kind }})
+{% endif %}
+G00 Z{{ "%.3f"|format(rapid_z) }} {{ coolant_off }}
+M05
+G91 G28 Z0.
+G90
+{% endif %}
+{% endfor %}
+(----------------------------------------------------------------------)
+(END OF PROGRAM)
+M09
+M05
+G91 G28 Z0.
+G90
+{{ program_end }}
+%

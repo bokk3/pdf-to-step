@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     few_shot_max_examples: int = Field(2, ge=0, le=3)
     few_shot_max_tokens: int = Field(1200, ge=0, le=4000)
     enable_xcaf_cam_colors: bool = Field(True, description="AP214 face colours from data/config/cam_colors.json")
+    # v3.0 CNC bridge, QC & workshop/ERP integrations
+    watchfolder_enabled: bool = Field(True, description="watch data/inbox/incoming for drawings")
+    watchfolder_poll_s: float = Field(1.0, ge=0.05, description="watch-folder poll interval (seconds)")
+    watchfolder_stability_s: float = Field(1.5, ge=0.0, description="file size stability wait before move (seconds)")
+    webhook_worker_enabled: bool = Field(True, description="background SQLite webhook outbox dispatcher")
+    webhook_poll_s: float = Field(2.0, ge=0.1, description="webhook outbox poll interval (seconds)")
+    erp_csv_delimiter: Literal[";", ","] = Field(";", description="default delimiter for ERP CSV exports")
 
     @field_validator("host")
     @classmethod

@@ -1,0 +1,195 @@
+BEGIN PGM {{ pgm_name }} MM
+; ======================================================================
+; *** DRAFT SIMULATOR SKELETON — VERIFIEER IN SIMULATOR VOOR GEBRUIK ***
+; NOOIT BLIND OP DE MACHINE STARTEN! CONTROLEER OPSPANNING, TOOL LENGTH,
+; PRESET EN KOELING IN HEIDENHAIN SIMULATOR / CAM VOOR BEWERKING.
+; ======================================================================
+; ONDERDEEL  : {{ part_name }} (REV {{ revision }})
+; MATERIAAL  : {{ material }}
+; OPSPANNING : OP {{ setup_index }} — {{ setup_label }}
+; PRESET     : PRESET {{ preset_number }} ({{ datum_origin }})
+; RUWMAAT    : {{ "%.2f"|format(stock.length_x) }} x {{ "%.2f"|format(stock.width_y) }} x {{ "%.2f"|format(stock.thickness_z) }} MM
+; GEGENEREERD: {{ generated_at }}
+{% if warnings %}
+; --- WAARSCHUWINGEN ---
+{% for w in warnings %}
+; WAARSCHUWING: {{ w }}
+{% endfor %}
+{% endif %}
+; ======================================================================
+BLK FORM 0.1 Z X{{ "%+.3f"|format(blk.x_min) }} Y{{ "%+.3f"|format(blk.y_min) }} Z{{ "%+.3f"|format(blk.z_min) }}
+BLK FORM 0.2 X{{ "%+.3f"|format(blk.x_max) }} Y{{ "%+.3f"|format(blk.y_max) }} Z{{ "%+.3f"|format(blk.z_max) }}
+; --- GLOBALE Q-PARAMETERS ---
+FN 0: Q1 ={{ "%+.3f"|format(setup_clearance) }} ; VEILIGHEIDSAFSTAND
+FN 0: Q2 ={{ "%+.3f"|format(rapid_z) }} ; TERUGTREKHOOGTE Z
+FN 0: Q3 ={{ "%+.3f"|format(rough_allowance) }} ; VOORFREESTOEGIFT WAND/BODEM
+{% if has_tilted_planes %}
+PLANE RESET STAY
+{% endif %}
+{% for op in operations %}
+; ----------------------------------------------------------------------
+; OP {{ loop.index }}: {{ op.title }}
+{% if op.comment %}
+; {{ op.comment }}
+{% endif %}
+{% if op.is_placeholder_tool %}
+; WAARSCHUWING: PLACEHOLDER TOOL T{{ op.tool_number }} — CONTROLEER GEREEDSCHAPSTABEL
+{% endif %}
+{% if op.skipped_complex_3d %}
+; TODO IN CAM: {{ op.feature_id }} — VRIJE VORM VEREIST CAM-TOOLPATH
+{% else %}
+{% if op.tilted_plane %}
+L Z+Q2 R0 FMAX
+PLANE RESET STAY
+PLANE SPATIAL SPA{{ "%+.3f"|format(op.tilted_plane.rot_a) }} SPB{{ "%+.3f"|format(op.tilted_plane.rot_b) }} SPC{{ "%+.3f"|format(op.tilted_plane.rot_c) }} STAY SEQ- TABLE ROT
+{% endif %}
+TOOL CALL {{ op.tool_number }} Z S{{ op.rpm }} F{{ op.feed }} ; {{ op.tool_description }}
+L Z+Q2 R0 FMAX {{ spindle_cw }}
+{% if op.kind == "face_mill" %}
+CYCL DEF 232 VLAKFREZEN ~
+    Q389=+2    ;BEWERKINGSSTRATEGIE ~
+    Q225={{ "%+.3f"|format(op.start_x) }} ;STARTPUNT 1E AS ~
+    Q226={{ "%+.3f"|format(op.start_y) }} ;STARTPUNT 2E AS ~
+    Q227={{ "%+.3f"|format(op.start_z) }} ;STARTPUNT 3E AS ~
+    Q386={{ "%+.3f"|format(op.end_z) }} ;EINDPUNT 3E AS ~
+    Q218={{ "%+.3f"|format(op.length_x) }} ;1E ZIJDELENGTE ~
+    Q219={{ "%+.3f"|format(op.width_y) }} ;2E ZIJDELENGTE ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;MAX. DIEPTEVERPL. ~
+    Q369=+0    ;TOEGIFT BODEM ~
+    Q370=+0.7  ;BAANOVERLAPPING ~
+    Q207={{ "%+.0f"|format(op.feed) }} ;VOEDING FREZEN ~
+    Q385={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING NAFREZEN ~
+    Q253=+750  ;VOEDING VOORPOSITION. ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q357=+2    ;AFSTAND ZIJDE ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND
+CYCL CALL {{ coolant_on }}
+{% elif op.kind == "pocket_rect" %}
+CYCL DEF 251 RECHTH. KAMER ~
+    Q215={{ "%+d"|format(op.machining_op) }} ;BEWERKINGSOMVANG ~
+    Q218={{ "%+.3f"|format(op.length_x) }} ;1E ZIJDELENGTE ~
+    Q219={{ "%+.3f"|format(op.width_y) }} ;2E ZIJDELENGTE ~
+    Q220={{ "%+.3f"|format(op.corner_radius) }} ;HOEKRADIUS ~
+    Q368={{ op.side_allowance_expr }} ;TOEGIFT ZIJDE ~
+    Q224={{ "%+.3f"|format(op.rotation_deg | default(0.0)) }} ;DRAAIHOEK ~
+    Q367=+0    ;KAMERPOSITIE (MIDDEN) ~
+    Q207={{ "%+.0f"|format(op.feed) }} ;VOEDING FREZEN ~
+    Q351=+1    ;FREESRICHTING MEELOPEND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;DIEPTE ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q369={{ op.floor_allowance_expr }} ;TOEGIFT BODEM ~
+    Q206={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q338=+0    ;DIEPTEVERPL. NAFREZEN ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND ~
+    Q370=+0.7  ;BAANOVERLAPPING ~
+    Q366=+1    ;INLOOP HELICAL ~
+    Q385={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING NAFREZEN
+L X{{ "%+.3f"|format(op.center_x) }} Y{{ "%+.3f"|format(op.center_y) }} R0 FMAX {{ coolant_on }}
+CYCL CALL
+{% elif op.kind == "pocket_circle" %}
+CYCL DEF 252 RONDE KAMER ~
+    Q215={{ "%+d"|format(op.machining_op) }} ;BEWERKINGSOMVANG ~
+    Q223={{ "%+.3f"|format(op.diameter) }} ;CIRKELDIAMETER ~
+    Q368={{ op.side_allowance_expr }} ;TOEGIFT ZIJDE ~
+    Q207={{ "%+.0f"|format(op.feed) }} ;VOEDING FREZEN ~
+    Q351=+1    ;FREESRICHTING MEELOPEND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;DIEPTE ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q369={{ op.floor_allowance_expr }} ;TOEGIFT BODEM ~
+    Q206={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q338=+0    ;DIEPTEVERPL. NAFREZEN ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND ~
+    Q370=+0.7  ;BAANOVERLAPPING ~
+    Q366=+1    ;INLOOP HELICAL ~
+    Q385={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING NAFREZEN
+L X{{ "%+.3f"|format(op.center_x) }} Y{{ "%+.3f"|format(op.center_y) }} R0 FMAX {{ coolant_on }}
+CYCL CALL
+{% elif op.kind == "slot" %}
+CYCL DEF 253 SLEUF FREZEN ~
+    Q215={{ "%+d"|format(op.machining_op) }} ;BEWERKINGSOMVANG ~
+    Q218={{ "%+.3f"|format(op.length) }} ;SLEUFLENGTE ~
+    Q219={{ "%+.3f"|format(op.width) }} ;SLEUFBREEDTE ~
+    Q368={{ op.side_allowance_expr }} ;TOEGIFT ZIJDE ~
+    Q374={{ "%+.3f"|format(op.rotation_deg | default(0.0)) }} ;DRAAIHOEK ~
+    Q367=+0    ;SLEUFPOSITIE (MIDDEN) ~
+    Q207={{ "%+.0f"|format(op.feed) }} ;VOEDING FREZEN ~
+    Q351=+1    ;FREESRICHTING MEELOPEND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;DIEPTE ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q369={{ op.floor_allowance_expr }} ;TOEGIFT BODEM ~
+    Q206={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q338=+0    ;DIEPTEVERPL. NAFREZEN ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND ~
+    Q366=+2    ;INLOOP PENDELEND ~
+    Q385={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING NAFREZEN
+L X{{ "%+.3f"|format(op.center_x) }} Y{{ "%+.3f"|format(op.center_y) }} R0 FMAX {{ coolant_on }}
+CYCL CALL
+{% elif op.kind in ("spot_drill", "drill", "ream") %}
+CYCL DEF 200 BOREN ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;DIEPTE ~
+    Q206={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q210=+0    ;STILSTANDSTIJD BOVEN ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND ~
+    Q211={{ "%+.2f"|format(op.dwell_bottom | default(0.0)) }} ;STILSTANDSTIJD ONDER
+L Z+Q2 R0 FMAX {{ coolant_on }}
+CALL LBL {{ op.pattern_lbl }}
+{% elif op.kind == "peck_drill" %}
+CYCL DEF 205 UNIV. DIEPGATBOREN ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;DIEPTE ~
+    Q206={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q202={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND ~
+    Q212=+0    ;AFNAMEBEDRAG ~
+    Q205={{ "%+.3f"|format(op.min_stepdown | default(2.0)) }} ;MIN. DIEPTEVERPL. ~
+    Q258=+0.2  ;BOVENSTE VOORHOUDAFSTAND ~
+    Q259=+0.2  ;ONDERSTE VOORHOUDAFSTAND ~
+    Q257={{ "%+.3f"|format(op.chip_break_depth | default(op.stepdown)) }} ;DIEPTE SPAANBREKEN ~
+    Q256=+0.5  ;TERUGTREKAFST. SPAANBREKEN ~
+    Q211=+0    ;STILSTANDSTIJD ONDER
+L Z+Q2 R0 FMAX {{ coolant_on }}
+CALL LBL {{ op.pattern_lbl }}
+{% elif op.kind == "tap" %}
+CYCL DEF 207 DRAADSN. GS NIEUW ~
+    Q200=+Q1   ;VEILIGHEIDSAFSTAND ~
+    Q201={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;SCHROEFDRAADDIEPTE ~
+    Q239={{ "%+.3f"|format(op.pitch) }} ;SPOED ~
+    Q203={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;OPPERVLAKTECOORDINAAT ~
+    Q204=+Q2   ;2E VEILIGHEIDSAFSTAND
+L Z+Q2 R0 FMAX {{ coolant_on }}
+CALL LBL {{ op.pattern_lbl }}
+{% else %}
+; TODO IN CAM: {{ op.feature_id }} — NIET-ONDERSTEUND TYPE ({{ op.kind }})
+{% endif %}
+L Z+Q2 R0 FMAX {{ coolant_off }}
+{% if op.tilted_plane %}
+PLANE RESET STAY
+{% endif %}
+{% endif %}
+{% endfor %}
+; ----------------------------------------------------------------------
+; EINDE HOOFDPROGRAMMA
+L Z+Q2 R0 FMAX M5 {{ coolant_off }}
+{% if has_tilted_planes %}
+PLANE RESET STAY
+{% endif %}
+{{ program_end }}
+{% for pat in hole_patterns %}
+; --- POSITIE-SUBPROGRAMMA: {{ pat.description }} ---
+LBL {{ pat.lbl }}
+{% for pt in pat.points %}
+L X{{ "%+.3f"|format(pt.x) }} Y{{ "%+.3f"|format(pt.y) }} R0 FMAX M99
+{% endfor %}
+LBL 0
+{% endfor %}
+END PGM {{ pgm_name }} MM

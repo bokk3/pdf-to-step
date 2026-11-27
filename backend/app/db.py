@@ -59,10 +59,73 @@ CREATE TABLE IF NOT EXISTS batches (
     message TEXT,
     groups_json TEXT
 );
+CREATE TABLE IF NOT EXISTS nc_artifacts (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    setup_index INTEGER NOT NULL,
+    machine_profile_id TEXT NOT NULL,
+    dialect TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    warnings_json TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nc_artifacts_job ON nc_artifacts(job_id, created_at);
+CREATE TABLE IF NOT EXISTS qc_sessions (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    batch_id TEXT,
+    serial_number TEXT NOT NULL,
+    inspector TEXT NOT NULL,
+    overall_status TEXT NOT NULL,         -- IN_PROGRESS | PASSED | FAILED
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_qc_sessions_job ON qc_sessions(job_id, created_at);
+CREATE TABLE IF NOT EXISTS qc_measurements (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES qc_sessions(id) ON DELETE CASCADE,
+    balloon_id TEXT NOT NULL,
+    feature_id TEXT,
+    nominal_mm REAL,
+    min_mm REAL,
+    max_mm REAL,
+    measured_mm REAL,
+    bool_result INTEGER,                  -- Voor GO/NO-GO en visuele checks
+    instrument TEXT,
+    status TEXT NOT NULL,                 -- PASS | FAIL | WAIVED
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qc_measurements_session ON qc_measurements(session_id, balloon_id);
+CREATE TABLE IF NOT EXISTS ingested_files (
+    sha256 TEXT PRIMARY KEY,
+    original_filename TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    job_id TEXT,
+    status TEXT NOT NULL,                 -- PROCESSED | DUPLICATE | FAILED
+    error_message TEXT,
+    ingested_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ingested_files_ts ON ingested_files(ingested_at);
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    webhook_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL,                 -- PENDING | DELIVERED | FAILED
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_http_status INTEGER,
+    last_error TEXT,
+    next_retry_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_status ON webhook_deliveries(status, next_retry_at);
 """
-JOB_COLUMNS = {  # v1.5 additions, added to existing databases on start
+JOB_COLUMNS = {  # v1.5 + v3.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
     "part_number": "TEXT", "revision": "TEXT", "prompt_version": "TEXT", "few_shot_ids": "TEXT",
+    "customer": "TEXT", "order_ref": "TEXT",
 }
 
 
@@ -135,6 +198,9 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM qc_measurements WHERE session_id IN (SELECT id FROM qc_sessions WHERE job_id=?)", (job_id,))
+            await db.execute("DELETE FROM qc_sessions WHERE job_id=?", (job_id,))
+            await db.execute("DELETE FROM nc_artifacts WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM events WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
             await db.commit()
@@ -243,6 +309,249 @@ class JobStore:
             db.row_factory = aiosqlite.Row
             rows = await (await db.execute("SELECT * FROM jobs WHERE batch_id=? ORDER BY batch_index", (batch_id,))).fetchall()
         return [_row_to_job(r) for r in rows]
+
+    # -- v3.0 NC artifacts ----------------------------------------------------------------------------------
+    async def add_nc_artifact(
+        self,
+        *,
+        job_id: str,
+        setup_index: int,
+        machine_profile_id: str,
+        dialect: str,
+        filename: str,
+        warnings: list[str],
+        created_by: str,
+        created_at: str,
+        artifact_id: str | None = None,
+    ) -> dict[str, Any]:
+        aid = artifact_id or ("nc_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO nc_artifacts (id, job_id, setup_index, machine_profile_id, dialect, filename, "
+                "warnings_json, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (aid, job_id, setup_index, machine_profile_id, dialect, filename,
+                 json.dumps(warnings, ensure_ascii=False), created_by, created_at),
+            )
+            await db.commit()
+        return await self.get_nc_artifact(aid)  # type: ignore[return-value]
+
+    async def get_nc_artifact(self, artifact_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM nc_artifacts WHERE id=?", (artifact_id,))).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+        return d
+
+    async def list_nc_artifacts(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM nc_artifacts WHERE job_id=? ORDER BY created_at DESC", (job_id,)
+            )).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+            out.append(d)
+        return out
+
+    # -- v3.0 QC sessions & measurements --------------------------------------------------------------------
+    async def create_qc_session(
+        self,
+        *,
+        job_id: str,
+        batch_id: str | None,
+        serial_number: str,
+        inspector: str,
+        notes: str | None,
+        created_at: str,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        sid = session_id or ("qc_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO qc_sessions (id, job_id, batch_id, serial_number, inspector, overall_status, "
+                "notes, created_at, completed_at) VALUES (?,?,?,?,?,'IN_PROGRESS',?,?,NULL)",
+                (sid, job_id, batch_id, serial_number, inspector, notes, created_at),
+            )
+            await db.commit()
+        return await self.get_qc_session(sid)  # type: ignore[return-value]
+
+    async def get_qc_session(self, session_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM qc_sessions WHERE id=?", (session_id,))).fetchone()
+        return dict(row) if row else None
+
+    async def list_qc_sessions(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM qc_sessions WHERE job_id=? ORDER BY created_at DESC", (job_id,)
+            )).fetchall()
+        return [dict(r) for r in rows]
+
+    async def update_qc_session(self, session_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        cols = ", ".join(f"{k}=?" for k in fields)
+        async with self._connect() as db:
+            await db.execute(f"UPDATE qc_sessions SET {cols} WHERE id=?", (*fields.values(), session_id))  # noqa: S608
+            await db.commit()
+
+    async def upsert_qc_measurement(
+        self,
+        *,
+        session_id: str,
+        balloon_id: str,
+        feature_id: str | None,
+        nominal_mm: float | None,
+        min_mm: float | None,
+        max_mm: float | None,
+        measured_mm: float | None,
+        bool_result: bool | None,
+        instrument: str | None,
+        status: str,
+        recorded_at: str,
+    ) -> dict[str, Any]:
+        bool_int = None if bool_result is None else int(bool(bool_result))
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            existing = await (await db.execute(
+                "SELECT id FROM qc_measurements WHERE session_id=? AND balloon_id=?", (session_id, balloon_id)
+            )).fetchone()
+            if existing:
+                mid = existing["id"]
+                await db.execute(
+                    "UPDATE qc_measurements SET feature_id=?, nominal_mm=?, min_mm=?, max_mm=?, measured_mm=?, "
+                    "bool_result=?, instrument=?, status=?, recorded_at=? WHERE id=?",
+                    (feature_id, nominal_mm, min_mm, max_mm, measured_mm, bool_int, instrument, status, recorded_at, mid),
+                )
+            else:
+                mid = "qm_" + uuid.uuid4().hex[:12]
+                await db.execute(
+                    "INSERT INTO qc_measurements (id, session_id, balloon_id, feature_id, nominal_mm, min_mm, max_mm, "
+                    "measured_mm, bool_result, instrument, status, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (mid, session_id, balloon_id, feature_id, nominal_mm, min_mm, max_mm, measured_mm, bool_int,
+                     instrument, status, recorded_at),
+                )
+            await db.commit()
+            row = await (await db.execute("SELECT * FROM qc_measurements WHERE id=?", (mid,))).fetchone()
+        return _row_to_measurement(row)
+
+    async def list_qc_measurements(self, session_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM qc_measurements WHERE session_id=? ORDER BY balloon_id", (session_id,)
+            )).fetchall()
+        return [_row_to_measurement(r) for r in rows]
+
+    # -- v3.0 Watch-folder ingested files -------------------------------------------------------------------
+    async def get_ingested_file(self, sha256: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM ingested_files WHERE sha256=?", (sha256,))).fetchone()
+        return dict(row) if row else None
+
+    async def record_ingested_file(
+        self,
+        *,
+        sha256: str,
+        original_filename: str,
+        source_path: str,
+        job_id: str | None,
+        status: str,
+        error_message: str | None,
+        ingested_at: str,
+    ) -> dict[str, Any]:
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO ingested_files (sha256, original_filename, source_path, job_id, status, "
+                "error_message, ingested_at) VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(sha256) DO UPDATE SET original_filename=excluded.original_filename, "
+                "source_path=excluded.source_path, job_id=COALESCE(excluded.job_id, ingested_files.job_id), "
+                "status=excluded.status, error_message=excluded.error_message, ingested_at=excluded.ingested_at",
+                (sha256, original_filename, source_path, job_id, status, error_message, ingested_at),
+            )
+            await db.commit()
+        return await self.get_ingested_file(sha256)  # type: ignore[return-value]
+
+    async def list_ingested_files(self, limit: int = 20) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM ingested_files ORDER BY ingested_at DESC LIMIT ?", (limit,)
+            )).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- v3.0 Webhook outbox deliveries ---------------------------------------------------------------------
+    async def enqueue_webhook_delivery(
+        self,
+        *,
+        webhook_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+        created_at: str,
+        delivery_id: str | None = None,
+    ) -> dict[str, Any]:
+        did = delivery_id or ("whd_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO webhook_deliveries (id, webhook_id, event_type, payload_json, status, attempts, "
+                "last_http_status, last_error, next_retry_at, created_at) "
+                "VALUES (?,?,?,?,'PENDING',0,NULL,NULL,?,?)",
+                (did, webhook_id, event_type, json.dumps(payload, ensure_ascii=False), created_at, created_at),
+            )
+            await db.commit()
+        return await self.get_webhook_delivery(did)  # type: ignore[return-value]
+
+    async def get_webhook_delivery(self, delivery_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM webhook_deliveries WHERE id=?", (delivery_id,))).fetchone()
+        return _row_to_delivery(row) if row else None
+
+    async def list_webhook_deliveries(self, limit: int = 50) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM webhook_deliveries ORDER BY created_at DESC LIMIT ?", (limit,)
+            )).fetchall()
+        return [_row_to_delivery(r) for r in rows]
+
+    async def due_webhook_deliveries(self, now_iso: str, limit: int = 20) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM webhook_deliveries WHERE status='PENDING' "
+                "AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY created_at ASC LIMIT ?",
+                (now_iso, limit),
+            )).fetchall()
+        return [_row_to_delivery(r) for r in rows]
+
+    async def update_webhook_delivery(self, delivery_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        cols = ", ".join(f"{k}=?" for k in fields)
+        async with self._connect() as db:
+            await db.execute(f"UPDATE webhook_deliveries SET {cols} WHERE id=?", (*fields.values(), delivery_id))  # noqa: S608
+            await db.commit()
+
+
+def _row_to_measurement(row) -> dict[str, Any]:
+    d = dict(row)
+    d["bool_result"] = None if d["bool_result"] is None else bool(d["bool_result"])
+    return d
+
+
+def _row_to_delivery(row) -> dict[str, Any]:
+    d = dict(row)
+    d["payload"] = json.loads(d.pop("payload_json") or "{}")
+    return d
 
 
 def _row_to_job(row) -> dict[str, Any]:
