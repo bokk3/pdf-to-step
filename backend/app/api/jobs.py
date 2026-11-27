@@ -69,6 +69,15 @@ def _summary(pipeline: Pipeline, job: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _read_json_opt(path: Path) -> Any:
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None) -> dict[str, Any]:
     job_id = job["id"]
     out = _summary(pipeline, job)
@@ -76,16 +85,16 @@ def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None)
     v = version or job["current_version"] or (hist[-1]["version"] if hist else 0)
     out["version"] = v
     out["versions"] = hist
-    out["part_spec"] = json.loads(pipeline.spec_path(job_id, v).read_text(encoding="utf-8")) if v else None
+    out["part_spec"] = _read_json_opt(pipeline.spec_path(job_id, v)) if v else None
     rp = pipeline.job_dir(job_id) / "versions" / f"v{v}" / "dfm_report.json"
-    out["dfm_report"] = json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else None
+    out["dfm_report"] = _read_json_opt(rp)
     out["iteration_logs"] = pipeline.iteration_logs(job_id)
     out["critic"] = (job.get("result") or {}).get("critic")
     out["artifacts"] = _artifact_urls(pipeline, job_id, v)
     dp = pipeline.job_dir(job_id) / "versions" / f"v{v}" / "drawing.json"
-    out["drawing"] = json.loads(dp.read_text(encoding="utf-8")) if dp.exists() else None
+    out["drawing"] = _read_json_opt(dp)
     sp = pipeline.job_dir(job_id) / "step_import.json"
-    out["step_import"] = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
+    out["step_import"] = _read_json_opt(sp)
     return out
 
 

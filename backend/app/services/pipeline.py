@@ -27,6 +27,7 @@ import logging
 import shutil
 import time
 import traceback
+import uuid
 from concurrent.futures import Executor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -50,6 +51,21 @@ CURRENT_FILES = ("model.step", "preview.glb", "ortho_check.png", "dfm_report.jso
 # --------------------------------------------------------------------------- #
 # Worker functions (run in the process pool; must be top-level / picklable)
 # --------------------------------------------------------------------------- #
+
+
+def _write_text_atomic(path: Path, content: str) -> None:
+    """Atomic text write via .tmp sibling so concurrent GET /api/jobs/{id} polls never read a truncated 0-byte file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _copy_atomic(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.{uuid.uuid4().hex[:8]}.tmp")
+    shutil.copyfile(src, tmp)
+    tmp.replace(dst)
 
 
 def cad_warmup(render: bool = False) -> float:
@@ -117,7 +133,7 @@ def render_drawing(shape, spec: PartSpec, vdir: Path, job_id: str, version: int,
         section_view=o.get("section_view"), qr_url=_qr(public_url, job_id))
     info = {"version": version, "sheet_size": res.sheet_size, "scale": res.scale, "warnings": res.warnings,
             "balloons": res.balloons, "overrides": o, "duration_s": round(time.monotonic() - t, 3)}
-    (vdir / "drawing.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    _write_text_atomic(vdir / "drawing.json", json.dumps(info, indent=1))
     return info
 
 
@@ -191,9 +207,8 @@ def cad_build(job_dir: str, version: int, spec_json: str, settings_data: dict, r
             color_counts = coloring.counts
             export_colored_step(shape, vdir / "model.step", coloring, schema=s.step_schema,
                                 name=spec.part_name or "part")
-            (vdir / "cam_colors.json").write_text(json.dumps(
-                {"counts": color_counts, "palette": coloring.palette.model_dump(mode="json")}, indent=1),
-                encoding="utf-8")
+            _write_text_atomic(vdir / "cam_colors.json", json.dumps(
+                {"counts": color_counts, "palette": coloring.palette.model_dump(mode="json")}, indent=1))
         else:
             export_step_file(shape, vdir / "model.step", schema=s.step_schema)
         files["model.step"] = "model.step"
@@ -211,7 +226,7 @@ def cad_build(job_dir: str, version: int, spec_json: str, settings_data: dict, r
     t = time.monotonic()
     report = build_report(spec, version, shape, statuses, s, color_counts,
                           callout_texts=drawing_callout_texts(jd))
-    (vdir / "dfm_report.json").write_text(report.model_dump_json(indent=1), encoding="utf-8")
+    _write_text_atomic(vdir / "dfm_report.json", report.model_dump_json(indent=1))
     files["dfm_report.json"] = "dfm_report.json"
     timings["verify"] = time.monotonic() - t
 
@@ -310,7 +325,12 @@ class Pipeline:
 
     def history(self, job_id: str) -> list[dict]:
         p = self.job_dir(job_id) / "specs" / "history.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+        if not p.exists():
+            return []
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
 
     def load_spec(self, job_id: str, version: int) -> PartSpec:
         return PartSpec.model_validate_json(self.spec_path(job_id, version).read_text(encoding="utf-8"))
@@ -319,20 +339,24 @@ class Pipeline:
         hist = self.history(job_id)
         version = max((h["version"] for h in hist), default=0) + 1
         p = self.spec_path(job_id, version)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(spec.model_dump_json(indent=1), encoding="utf-8")
+        _write_text_atomic(p, spec.model_dump_json(indent=1))
         hist.append({"version": version, "source": source, "reason": reason[:2000], "created_at": time.time()})
-        (p.parent / "history.json").write_text(json.dumps(hist, indent=1), encoding="utf-8")
+        _write_text_atomic(p.parent / "history.json", json.dumps(hist, indent=1))
         return version
 
     def iteration_logs(self, job_id: str) -> list[dict]:
         p = self.job_dir(job_id) / "iteration_logs.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+        if not p.exists():
+            return []
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
 
     def _log_iteration(self, job_id: str, entry: dict) -> None:
         logs = self.iteration_logs(job_id)
         logs.append({"ts": time.time(), **entry})
-        (self.job_dir(job_id) / "iteration_logs.json").write_text(json.dumps(logs, indent=1), encoding="utf-8")
+        _write_text_atomic(self.job_dir(job_id) / "iteration_logs.json", json.dumps(logs, indent=1))
 
     def is_running(self, job_id: str) -> bool:
         t = self._tasks.get(job_id)
@@ -754,7 +778,7 @@ class Pipeline:
             return "failed"
         for name in CURRENT_FILES:  # promote this version to the job's current artifacts
             if (vdir / name).exists():
-                shutil.copyfile(vdir / name, jd / name)
+                _copy_atomic(vdir / name, jd / name)
             elif (jd / name).exists():
                 (jd / name).unlink()
         report = DFMReport.model_validate(result["report"])
@@ -861,7 +885,7 @@ class Pipeline:
         vdir = self.job_dir(job_id) / "versions" / f"v{version}"
         for name in names:
             if (vdir / name).exists():
-                shutil.copyfile(vdir / name, self.job_dir(job_id) / name)
+                _copy_atomic(vdir / name, self.job_dir(job_id) / name)
 
     async def _deferred_render(self, job_id: str, version: int, spec: PartSpec) -> None:
         try:
