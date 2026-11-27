@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0",
+  "min_wall_thickness_mm": {
+    "aluminum": {
+      "warning": 2.5,
+      "error": 1.2
+    },
+    "steel": {
+      "warning": 1.8,
+      "error": 0.9
+    },
+    "stainless": {
+      "warning": 2.0,
+      "error": 1.0
+    },
+    "titanium": {
+      "warning": 2.2,
+      "error": 1.2
+    },
+    "plastic": {
+      "warning": 3.0,
+      "error": 1.5
+    },
+    "default": {
+      "warning": 2.0,
+      "error": 1.0
+    }
+  },
+  "tool_reach": {
+    "holder_clearance_margin_mm": 3.0,
+    "max_hole_depth_to_diameter_warning": 6.0,
+    "min_internal_corner_radius_mm": 1.5
+  },
+  "xcaf_color_map_rgb": {
+    "thread": [
+      0.1,
+      0.45,
+      0.95
+    ],
+    "hole_tolerance": [
+      0.9,
+      0.15,
+      0.15
+    ],
+    "linear_tolerance": [
+      0.9,
+      0.15,
+      0.15
+    ],
+    "surface_roughness": [
+      0.95,
+      0.8,
+      0.1
+    ],
+    "gdt": [
+      0.65,
+      0.25,
+      0.85
+    ],
+    "datum": [
+      0.15,
+      0.72,
+      0.35
+    ]
+  },
+  "complexity_gatekeeper": {
+    "block_spline_ratio": 0.35,
+    "warn_spline_ratio": 0.18,
+    "block_min_spline_count": 40,
+    "warn_min_spline_count": 15,
+    "max_section_views_prismatic": 3,
+    "block_keywords": [
+      "3d model is master",
+      "cad model is master",
+      "refer to 3d",
+      "refer to step",
+      "refer to cad",
+      "surface profile",
+      "freeform",
+      "sculpted",
+      "forging blank",
+      "die casting",
+      "investment casting",
+      "etrto",
+      "impeller",
+      "turbine blade"
+    ],
+    "warn_keywords": [
+      "casting",
+      "forging",
+      "variable radius",
+      "r-var",
+      "blend smoothly",
+      "loft",
+      "pcd",
+      "et "
+    ]
+  }
+}

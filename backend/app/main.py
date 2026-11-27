@@ -16,6 +16,7 @@ from app.api import (
     batches,
     cam,
     drawings,
+    dual_input,
     feedback,
     health,
     integrations,
@@ -88,6 +89,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
     app = FastAPI(title="PDF-to-STEP CNC Generator", version="1.0.0", lifespan=lifespan)
     app.include_router(health.router)
     app.include_router(drawings.router)  # before templates (/templates/sketch-a4.pdf) and jobs (/jobs/from-*)
+    app.include_router(dual_input.router)  # before jobs: /jobs/dual-input beats /jobs/{job_id}
     app.include_router(templates.router)  # before jobs: /jobs/blank
     app.include_router(softjaws.router)  # before jobs: /artifacts/softjaws/<file> beats /artifacts/{path}
     app.include_router(jobs.router)

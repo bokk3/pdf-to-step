@@ -65,6 +65,7 @@ def _summary(pipeline: Pipeline, job: dict[str, Any]) -> dict[str, Any]:
     out["revision"] = job.get("revision")
     out["customer"] = job.get("customer")
     out["order_ref"] = job.get("order_ref")
+    out["input_mode"] = job.get("input_mode") or "single"
     res = job.get("result") or {}
     out["dfm"] = ({k: res.get(k) for k in ("passed", "errors", "warnings", "needs_review", "ambiguities")}
                   if res else None)
@@ -97,6 +98,12 @@ def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None)
     out["drawing"] = _read_json_opt(dp)
     sp = pipeline.job_dir(job_id) / "step_import.json"
     out["step_import"] = _read_json_opt(sp)
+    cr = pipeline.job_dir(job_id) / "complexity_report.json"
+    out["complexity_report"] = _read_json_opt(cr)
+    if (pipeline.job_dir(job_id) / "dual_input" / "annotated_model.step").is_file():
+        out["artifacts"]["annotated_model.step"] = f"/api/jobs/{job_id}/artifacts/dual_input/annotated_model.step"
+    if (pipeline.job_dir(job_id) / "dual_input" / "preview_faces.glb").is_file():
+        out["artifacts"]["preview_faces.glb"] = f"/api/jobs/{job_id}/artifacts/dual_input/preview_faces.glb"
     return out
 
 

@@ -40,9 +40,9 @@ from app.services.deepseek_client import ExtractionImage, LLMClient, LLMTrace, M
 
 log = logging.getLogger(__name__)
 
-STAGES = ("queued", "parsing_pdf", "extracting_features", "awaiting_dimensions", "compiling_cad", "verifying",
-          "retrying", "ready", "failed")
-TERMINAL = ("ready", "failed", "awaiting_dimensions")  # awaiting_dimensions: paused until PATCH /spec
+STAGES = ("queued", "parsing_pdf", "extracting_features", "awaiting_dimensions", "awaiting_step",
+          "compiling_cad", "verifying", "retrying", "ready", "failed")
+TERMINAL = ("ready", "failed", "awaiting_dimensions", "awaiting_step")  # paused states: await PATCH /spec or attach-step
 DRAWING_FILES = ("drawing.pdf", "drawing.svg", "drawing.dxf", "drawing.json")
 SHOP_FILES = ("setup_sheet.pdf", "cam_colors.json")  # v1.5
 CURRENT_FILES = ("model.step", "preview.glb", "ortho_check.png", "dfm_report.json") + DRAWING_FILES + SHOP_FILES
@@ -462,6 +462,12 @@ class Pipeline:
     def start_new_job(self, job_id: str, filename: str) -> asyncio.Task:
         return self._spawn(job_id, self._guard(job_id, lambda tr: self._upload_flow(job_id, filename, tr)))
 
+    def start_force_2_5d(self, job_id: str, filename: str) -> asyncio.Task:
+        """Override v4.0 Complexity Gatekeeper pause and force the normal 2.5D pipeline."""
+        return self._spawn(
+            job_id, self._guard(job_id, lambda tr: self._upload_flow(job_id, filename, tr, force_2_5d=True))
+        )
+
     def start_from_spec(self, job_id: str, spec: PartSpec, source: str, reason: str = "") -> asyncio.Task:
         """Deterministic intake (DXF, confirmed sketch): no LLM, straight to compile / verify / drawing."""
         return self._spawn(job_id, self._guard(job_id, lambda tr: self._spec_flow(job_id, spec, source, reason)))
@@ -517,7 +523,10 @@ class Pipeline:
         finally:
             self._save_trace(job_id, trace)
 
-    async def _upload_flow(self, job_id: str, filename: str, trace: LLMTrace) -> None:
+    async def _upload_flow(self, job_id: str, filename: str, trace: LLMTrace, force_2_5d: bool = False) -> None:
+        from app.schemas.dual_input import ComplexityVerdict
+        from app.services.dual_input.complexity_gatekeeper import evaluate_pdf_complexity, load_gatekeeper_rules
+        from app.services.dual_input.pdf_annotator import extract_pdf_vector_metrics
         from app.services.pdf_parser import parse_pdf
 
         jd = self.job_dir(job_id)
@@ -531,6 +540,34 @@ class Pipeline:
                         data={"vector_stats": parsed.vector_stats, "has_text_layer": parsed.has_text_layer})
         if not parsed.has_text_layer:
             await self.emit(job_id, "parsing_pdf", "Geen tekstlaag (gescande PDF?): alleen vision", 0.12, level="warning")
+
+        # v4.0 Complexity Gatekeeper (deterministic vector/spline guard before AI 3D reconstruction)
+        metrics = await asyncio.to_thread(extract_pdf_vector_metrics, jd / "original.pdf")
+        rules = load_gatekeeper_rules(self.s.data_dir / "dfm_3d_rules.json")
+        comp = evaluate_pdf_complexity(metrics, rules)
+        _write_text_atomic(jd / "complexity_report.json", comp.model_dump_json(indent=1))
+
+        if comp.verdict == ComplexityVerdict.BLOCK_REQUIRES_STEP and not force_2_5d:
+            await self.emit(
+                job_id,
+                "awaiting_step",
+                "Complex vrijgevormd 3D-onderdeel gedetecteerd: upload bij voorkeur het .step-bestand (Dual-Input).",
+                0.15,
+                level="warning",
+                data={"complexity": comp.model_dump(mode="json")},
+            )
+            return
+        if comp.verdict == ComplexityVerdict.WARN_COMPLEX:
+            await self.emit(
+                job_id,
+                "parsing_pdf",
+                f"Waarschuwing complexiteit: {'; '.join(comp.reasons[:2])}",
+                0.14,
+                level="warning",
+                set_status=False,
+                data={"complexity": comp.model_dump(mode="json")},
+            )
+
         (jd / "extraction" / "digest.json").write_text(
             json.dumps({"text": parsed.text_digest(), "vector": parsed.vector_digest(), "filename": filename}),
             encoding="utf-8")

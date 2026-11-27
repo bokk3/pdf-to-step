@@ -30,11 +30,39 @@ def _qc_qr_url(request: Request, job_id: str) -> str | None:
     return f"{base}/jobs/{job_id}/qc" if base else None
 
 
-def _plan_for_job(request: Request, job: dict, version: int | None = None) -> QCInspectionPlan:
+async def _plan_for_job(request: Request, job: dict, version: int | None = None) -> QCInspectionPlan:
     pipeline = _pipeline(request)
-    v = version or job["current_version"]
-    if not v or not pipeline.spec_path(job["id"], v).exists():
-        raise HTTPException(409, "Job heeft nog geen geldig PartSpec.")
+    store = _store(request)
+    v = version or job["current_version"] or 1
+
+    if job.get("input_mode") == "dual_input" or not (job.get("current_version") and pipeline.spec_path(job["id"], v).exists()):
+        dual_dir = pipeline.job_dir(job["id"]) / "dual_input"
+        inv_path = dual_dir / "step_inventory.json"
+        ann_path = dual_dir / "pdf_annotations.json"
+        if inv_path.is_file() and ann_path.is_file():
+            from app.schemas.dual_input import FaceAnnotationBinding, PdfAnnotationSet, StepGeometryInventory
+            from app.services.dual_input.qc_bridge import build_qc_plan_from_dual_input
+
+            inv = StepGeometryInventory.model_validate_json(inv_path.read_text(encoding="utf-8"))
+            ann = PdfAnnotationSet.model_validate_json(ann_path.read_text(encoding="utf-8"))
+            rows = await store.list_dual_bindings(job["id"])
+            bindings = [
+                FaceAnnotationBinding.model_validate({
+                    "callout": r["callout"],
+                    "status": r["status"],
+                    "confidence": r["confidence"],
+                    "bound_face_indices": r["bound_face_indices"],
+                    "candidate_face_indices": r["candidate_face_indices"],
+                    "match_reason": r.get("match_reason") or "",
+                    "iso286": r.get("iso286"),
+                })
+                for r in rows
+            ]
+            return build_qc_plan_from_dual_input(
+                job_id=job["id"], version=v, annotations=ann, bindings=bindings, inventory=inv
+            )
+        raise HTTPException(409, "Job heeft nog geen geldig PartSpec of Dual-Input bindings.")
+
     spec = pipeline.load_spec(job["id"], v)
     return build_qc_plan(spec, job_id=job["id"], version=v)
 
@@ -118,7 +146,7 @@ async def iso286_lookup(
 @router.get("/jobs/{job_id}/qc/plan", response_model=QCInspectionPlan)
 async def get_qc_plan(request: Request, job_id: str, version: int | None = None) -> QCInspectionPlan:
     job = await _require_job(request, job_id)
-    return _plan_for_job(request, job, version)
+    return await _plan_for_job(request, job, version)
 
 
 @router.get("/jobs/{job_id}/qc/plan.pdf")
@@ -129,7 +157,7 @@ async def get_qc_plan_pdf(
     download: bool = False,
 ) -> FileResponse:
     job = await _require_job(request, job_id)
-    plan = _plan_for_job(request, job, version)
+    plan = await _plan_for_job(request, job, version)
     out_pdf = _pipeline(request).job_dir(job_id) / "qc" / f"qc_plan_v{plan.version}.pdf"
     generate_qc_pdf(plan, out_pdf, qr_url=_qc_qr_url(request, job_id))
     return FileResponse(
@@ -144,7 +172,7 @@ async def get_qc_plan_pdf(
 @router.get("/jobs/{job_id}/qc/sessions", response_model=list[QCSessionSummary])
 async def list_qc_sessions(request: Request, job_id: str) -> list[QCSessionSummary]:
     job = await _require_job(request, job_id)
-    plan = _plan_for_job(request, job)
+    plan = await _plan_for_job(request, job)
     store = _store(request)
     sessions = await store.list_qc_sessions(job_id)
     out: list[QCSessionSummary] = []
@@ -162,7 +190,7 @@ async def create_qc_session(
     user: TailscaleUser = Depends(get_current_user),
 ) -> QCSessionDetail:
     job = await _require_job(request, job_id)
-    plan = _plan_for_job(request, job)
+    plan = await _plan_for_job(request, job)
     store = _store(request)
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
     sess = await store.create_qc_session(
@@ -184,7 +212,7 @@ async def get_qc_session(request: Request, session_id: str) -> QCSessionDetail:
     if not sess:
         raise HTTPException(404, "QC-sessie niet gevonden.")
     job = await _require_job(request, sess["job_id"])
-    plan = _plan_for_job(request, job)
+    plan = await _plan_for_job(request, job)
     mrows = await store.list_qc_measurements(session_id)
     summary = _session_summary(sess, plan, mrows)
     return QCSessionDetail(**summary.model_dump(), plan=plan, measurements=_merge_measurements(plan, mrows))
@@ -203,7 +231,7 @@ async def patch_qc_measurements(
     if not sess:
         raise HTTPException(404, "QC-sessie niet gevonden.")
     job = await _require_job(request, sess["job_id"])
-    plan = _plan_for_job(request, job)
+    plan = await _plan_for_job(request, job)
     items_by_id = {it.balloon_id: it for it in plan.items}
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
 
@@ -294,7 +322,7 @@ async def get_qc_session_report_pdf(
     if not sess:
         raise HTTPException(404, "QC-sessie niet gevonden.")
     job = await _require_job(request, sess["job_id"])
-    plan = _plan_for_job(request, job)
+    plan = await _plan_for_job(request, job)
     mrows = await store.list_qc_measurements(session_id)
     summary = _session_summary(sess, plan, mrows)
     merged = _merge_measurements(plan, mrows)

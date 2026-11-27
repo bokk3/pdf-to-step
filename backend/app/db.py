@@ -10,7 +10,7 @@ from typing import Any
 
 import aiosqlite
 
-TERMINAL_STATUSES = {"ready", "failed", "awaiting_dimensions"}  # awaiting_dimensions survives restarts
+TERMINAL_STATUSES = {"ready", "failed", "awaiting_dimensions", "awaiting_step"}  # paused states survive restarts
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -152,11 +152,36 @@ CREATE TABLE IF NOT EXISTS worker_heartbeats (
     capabilities_json TEXT NOT NULL DEFAULT '{}',
     last_seen_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dual_input_bindings (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    callout_id TEXT NOT NULL,
+    callout_json TEXT NOT NULL,
+    status TEXT NOT NULL,                  -- AUTO_MATCHED | AMBIGUOUS | UNMATCHED | USER_CONFIRMED | REJECTED
+    confidence REAL NOT NULL,
+    bound_face_indices_json TEXT NOT NULL,
+    candidate_face_indices_json TEXT NOT NULL,
+    match_reason TEXT,
+    iso286_json TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dual_bindings_job ON dual_input_bindings(job_id, callout_id);
+CREATE TABLE IF NOT EXISTS dfm_3d_reports (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    material TEXT,
+    recommended_axes_json TEXT NOT NULL,
+    requires_5_axis INTEGER NOT NULL DEFAULT 0,
+    rotational_hint INTEGER NOT NULL DEFAULT 0,
+    findings_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
-JOB_COLUMNS = {  # v1.5 + v3.0 additions, added to existing databases on start
+JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
     "part_number": "TEXT", "revision": "TEXT", "prompt_version": "TEXT", "few_shot_ids": "TEXT",
-    "customer": "TEXT", "order_ref": "TEXT",
+    "customer": "TEXT", "order_ref": "TEXT", "input_mode": "TEXT",
 }
 
 
@@ -184,7 +209,7 @@ class JobStore:
         async with self._connect() as db:
             cur = await db.execute(
                 "UPDATE jobs SET status='failed', stage='failed', error='server herstart tijdens verwerking', "
-                "updated_at=? WHERE status NOT IN ('ready','failed','awaiting_dimensions')",
+                "updated_at=? WHERE status NOT IN ('ready','failed','awaiting_dimensions','awaiting_step')",
                 (time.time(),),
             )
             await db.commit()
@@ -229,6 +254,8 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM dual_input_bindings WHERE job_id=?", (job_id,))
+            await db.execute("DELETE FROM dfm_3d_reports WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM cam_tasks WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM qc_measurements WHERE session_id IN (SELECT id FROM qc_sessions WHERE job_id=?)", (job_id,))
             await db.execute("DELETE FROM qc_sessions WHERE job_id=?", (job_id,))
@@ -687,11 +714,148 @@ class JobStore:
         d["capabilities"] = json.loads(d.pop("capabilities_json") or "{}")
         return d
 
+    # -- v4.0 Dual-Input bindings & 3D-DFM reports ----------------------------------------------------------
+    async def replace_dual_bindings(
+        self,
+        job_id: str,
+        bindings: list[dict[str, Any]],
+        updated_by: str,
+        updated_at: str,
+    ) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            await db.execute("DELETE FROM dual_input_bindings WHERE job_id=?", (job_id,))
+            for b in bindings:
+                bid = "bind_" + uuid.uuid4().hex[:12]
+                callout = b["callout"]
+                await db.execute(
+                    "INSERT INTO dual_input_bindings (id, job_id, callout_id, callout_json, status, confidence, "
+                    "bound_face_indices_json, candidate_face_indices_json, match_reason, iso286_json, "
+                    "updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        bid,
+                        job_id,
+                        callout["callout_id"],
+                        json.dumps(callout, ensure_ascii=False),
+                        b["status"],
+                        float(b["confidence"]),
+                        json.dumps(b.get("bound_face_indices") or []),
+                        json.dumps(b.get("candidate_face_indices") or []),
+                        b.get("match_reason"),
+                        json.dumps(b["iso286"], ensure_ascii=False) if b.get("iso286") else None,
+                        updated_by,
+                        updated_at,
+                    ),
+                )
+            await db.commit()
+        return await self.list_dual_bindings(job_id)
+
+    async def list_dual_bindings(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM dual_input_bindings WHERE job_id=? ORDER BY rowid ASC", (job_id,)
+            )).fetchall()
+        return [_row_to_dual_binding(r) for r in rows]
+
+    async def get_dual_binding(self, job_id: str, callout_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM dual_input_bindings WHERE job_id=? AND callout_id=?", (job_id, callout_id)
+            )).fetchone()
+        return _row_to_dual_binding(row) if row else None
+
+    async def update_dual_binding(
+        self,
+        job_id: str,
+        callout_id: str,
+        *,
+        status: str,
+        bound_face_indices: list[int],
+        updated_by: str,
+        updated_at: str,
+        match_reason: str | None = None,
+    ) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            if match_reason is not None:
+                await db.execute(
+                    "UPDATE dual_input_bindings SET status=?, bound_face_indices_json=?, confidence=1.0, "
+                    "match_reason=?, updated_by=?, updated_at=? WHERE job_id=? AND callout_id=?",
+                    (status, json.dumps(bound_face_indices), match_reason, updated_by, updated_at, job_id, callout_id),
+                )
+            else:
+                await db.execute(
+                    "UPDATE dual_input_bindings SET status=?, bound_face_indices_json=?, confidence=1.0, "
+                    "updated_by=?, updated_at=? WHERE job_id=? AND callout_id=?",
+                    (status, json.dumps(bound_face_indices), updated_by, updated_at, job_id, callout_id),
+                )
+            await db.commit()
+        return await self.get_dual_binding(job_id, callout_id)
+
+    async def save_dfm_3d_report(
+        self,
+        *,
+        job_id: str,
+        material: str,
+        recommended_axes: list[str],
+        requires_5_axis: bool,
+        rotational_hint: bool,
+        findings: list[dict[str, Any]],
+        summary: dict[str, Any],
+        created_at: str,
+    ) -> dict[str, Any]:
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO dfm_3d_reports (job_id, material, recommended_axes_json, requires_5_axis, "
+                "rotational_hint, findings_json, summary_json, created_at) VALUES (?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(job_id) DO UPDATE SET material=excluded.material, "
+                "recommended_axes_json=excluded.recommended_axes_json, requires_5_axis=excluded.requires_5_axis, "
+                "rotational_hint=excluded.rotational_hint, findings_json=excluded.findings_json, "
+                "summary_json=excluded.summary_json, created_at=excluded.created_at",
+                (
+                    job_id,
+                    material,
+                    json.dumps(recommended_axes),
+                    int(bool(requires_5_axis)),
+                    int(bool(rotational_hint)),
+                    json.dumps(findings, ensure_ascii=False),
+                    json.dumps(summary, ensure_ascii=False),
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_dfm_3d_report(job_id)  # type: ignore[return-value]
+
+    async def get_dfm_3d_report(self, job_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM dfm_3d_reports WHERE job_id=?", (job_id,))).fetchone()
+        return _row_to_dfm_3d(row) if row else None
+
 
 def _row_to_cam_task(row) -> dict[str, Any]:
     d = dict(row)
     d["tools_used"] = json.loads(d.pop("tools_used_json") or "[]")
     d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+    return d
+
+
+def _row_to_dual_binding(row) -> dict[str, Any]:
+    d = dict(row)
+    d["callout"] = json.loads(d.pop("callout_json"))
+    d["bound_face_indices"] = json.loads(d.pop("bound_face_indices_json") or "[]")
+    d["candidate_face_indices"] = json.loads(d.pop("candidate_face_indices_json") or "[]")
+    d["iso286"] = json.loads(d.pop("iso286_json")) if d.get("iso286_json") else None
+    return d
+
+
+def _row_to_dfm_3d(row) -> dict[str, Any]:
+    d = dict(row)
+    d["recommended_axes"] = json.loads(d.pop("recommended_axes_json") or "[]")
+    d["requires_5_axis"] = bool(d["requires_5_axis"])
+    d["rotational_hint"] = bool(d["rotational_hint"])
+    d["findings"] = json.loads(d.pop("findings_json") or "[]")
+    d["summary"] = json.loads(d.pop("summary_json") or "{}")
     return d
 
 
