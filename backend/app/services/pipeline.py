@@ -562,7 +562,9 @@ class Pipeline:
         images = self.drawing_images(job_id)
         model = self.s.deepseek_vision_model if self.llm_is_real else "offline mock"
         await self.emit(job_id, "extracting_features", f"Schets lezen met {model} (alleen geschreven maten tellen)", 0.2)
-        spec = cap_confidence(await self.llm.extract_sketch_spec(images, trace, filename=filename, hint=hint))
+        instructions = await self.prompt_context(job_id, filename, "", "paper_sketch")
+        spec = cap_confidence(await self.llm.extract_sketch_spec(images, trace, filename=filename, hint=hint,
+                                                                 instructions=instructions))
         version = self.save_spec(job_id, spec, source="sketch", reason=hint or "")
         await self.emit(job_id, "extracting_features",
                         f"PartSpec v{version} uit schets: {len(spec.features)} features, alle waarden te controleren "
@@ -587,8 +589,9 @@ class Pipeline:
         model = self.s.deepseek_vision_model if self.llm_is_real else "offline mock"
         await self.emit(job_id, "extracting_features",
                         f"PartSpec extraheren met {model}" + (f" (hint: {hint})" if hint else ""), 0.2)
+        instructions = await self.prompt_context(job_id, filename, d.get("text", ""), "pdf_drawing")
         spec = await self.llm.extract_part_spec(d["text"], d["vector"], images, trace, filename=filename,
-                                                hint=hint, previous=previous)
+                                                hint=hint, previous=previous, instructions=instructions)
         version = self.save_spec(job_id, spec, source="reextract" if (hint or previous) else "extraction",
                                  reason=hint or "")
         await self.emit(job_id, "extracting_features",
@@ -784,6 +787,37 @@ class Pipeline:
             "timings": result.get("timings"),
             "drawing": result.get("drawing"),
         }
+
+    async def prompt_context(self, job_id: str, filename: str, text: str, input_source: str) -> str:
+        """v2.5 §2.1 / §2.2: active prompt version appendix + bounded few-shot pitfalls from the golden dataset.
+        Records ``prompt_version`` and ``few_shot_ids`` on the job (traceability). Never raises."""
+        parts: list[str] = []
+        version, ids = "v2.0", []
+        try:
+            from app.services.prompt_registry import load_prompts
+
+            active = load_prompts(self.s).active
+            version = active.version
+            if active.system_appendix.strip():
+                parts.append("ADDITIONAL INSTRUCTIONS (" + version + "):\n" + active.system_appendix.strip())
+            if self.s.enable_few_shot_hints and self.s.few_shot_max_examples > 0:
+                from app.services.few_shot_retriever import hints_for
+                from app.services.golden_dataset import golden_dir, load_index
+
+                cases = load_index(self.s)
+                if cases:
+                    block, ids, _ = hints_for(golden_dir(self.s), cases, text, input_source,
+                                              self.s.few_shot_max_examples, self.s.few_shot_max_tokens,
+                                              exclude={job_id, Path(filename).stem})
+                    if block:
+                        parts.append(block)
+        except Exception as exc:  # noqa: BLE001 - hints are an optimisation, extraction must still run
+            log.warning("prompt context for %s failed: %s", job_id, exc)
+        await self.store.update_job(job_id, prompt_version=version, few_shot_ids=json.dumps(ids))
+        if ids:
+            await self.emit(job_id, "extracting_features", f"{len(ids)} geverifieerde valkuil(en) uit de gouden "
+                            f"dataset meegegeven (prompt {version})", None, set_status=False, data={"few_shot_ids": ids})
+        return "\n\n".join(parts)
 
     async def _record_lineage(self, job_id: str, version: int) -> None:
         """v2.0 §3.3: index the job by normalized part_number + revision (from the PartSpec / title block)."""

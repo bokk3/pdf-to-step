@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS batches (
 """
 JOB_COLUMNS = {  # v1.5 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
-    "part_number": "TEXT", "revision": "TEXT",
+    "part_number": "TEXT", "revision": "TEXT", "prompt_version": "TEXT", "few_shot_ids": "TEXT",
 }
 
 
@@ -175,6 +175,10 @@ class JobStore:
                  json.dumps(diff["changed_feature_types"]), json.dumps(diff["field_diffs"], default=str)))
             await db.commit()
             return int(cur.lastrowid or 0)
+
+    async def get_correction(self, correction_id: int) -> dict[str, Any] | None:
+        rows = [r for r in await self.list_corrections() if r["id"] == correction_id]
+        return rows[0] if rows else None
 
     async def list_corrections(self, job_id: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT * FROM spec_corrections", ()

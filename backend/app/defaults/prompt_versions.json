@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "versions": [
+    {
+      "version": "v2.0",
+      "created_at": "2026-11-27",
+      "notes": "Built-in prompt: PartSpec 2.0 face frames, tilted planes, ISO callout rules.",
+      "is_active": true,
+      "system_appendix": "",
+      "last_benchmark_score": null
+    },
+    {
+      "version": "v2.1",
+      "created_at": "2026-11-27",
+      "notes": "v2.0 + explicit counterbore / fit reminders (candidate, benchmark before activating).",
+      "is_active": false,
+      "system_appendix": "Counterbore callouts (⌴ / CBORE / DIN 974 / DIN 74) always carry BOTH a diameter and a depth: never drop the depth. A fit class (H7, g6 ...) on a leader or after the diameter belongs in tolerance even when the leader is angled.",
+      "last_benchmark_score": null
+    }
+  ]
+}

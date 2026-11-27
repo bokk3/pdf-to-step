@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = Field(2, ge=1, le=16, description="AI pipelines running at once (batches)")
     batch_part_number_regex: str = Field("", description="extra part-number regexes (group 1), '||'-separated; empty = built-in")
     batch_sheet_regex: str = Field("", description="sheet indicator regex (groups: index, count); empty = built-in")
+    # v2.5 self-learning loop
+    enable_few_shot_hints: bool = Field(True, description="append verified golden-dataset corrections to the extraction prompt")
+    few_shot_max_examples: int = Field(2, ge=0, le=3)
+    few_shot_max_tokens: int = Field(1200, ge=0, le=4000)
     enable_xcaf_cam_colors: bool = Field(True, description="AP214 face colours from data/config/cam_colors.json")
 
     @field_validator("host")
