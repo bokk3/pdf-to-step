@@ -1,0 +1,13 @@
+{
+  "api_base_url": "http://127.0.0.1:8000",
+  "worker_id": "fusion_bridge_default",
+  "poll_interval_sec": 2.0,
+  "heartbeat_interval_sec": 10.0,
+  "request_timeout_sec": 15.0,
+  "post_processors": {
+    "heidenhain_klartext": "heidenhain.cps",
+    "iso_gcode": "haas.cps"
+  },
+  "custom_post_dir": "",
+  "show_status_notifications": false
+}

@@ -121,6 +121,37 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_status ON webhook_deliveries(status, next_retry_at);
+CREATE TABLE IF NOT EXISTS cam_tasks (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    setup_index INTEGER NOT NULL DEFAULT 1,
+    backend TEXT NOT NULL,                 -- cycle_template | freecad_headless | fusion_bridge
+    machine_profile_id TEXT NOT NULL,
+    strategy_preset TEXT NOT NULL DEFAULT 'standard',
+    fusion_template_name TEXT,
+    status TEXT NOT NULL,                  -- QUEUED | RUNNING | COMPLETED | FAILED
+    nc_filename TEXT,
+    project_filename TEXT,                 -- .FCStd of .f3d
+    estimated_cycle_sec REAL,
+    tools_used_json TEXT NOT NULL DEFAULT '[]',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    error_message TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cam_tasks_job ON cam_tasks(job_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_cam_tasks_queue ON cam_tasks(backend, status, created_at);
+CREATE TABLE IF NOT EXISTS worker_heartbeats (
+    worker_id TEXT PRIMARY KEY,
+    backend TEXT NOT NULL,
+    status TEXT NOT NULL,                  -- IDLE | BUSY
+    version TEXT,
+    hostname TEXT,
+    capabilities_json TEXT NOT NULL DEFAULT '{}',
+    last_seen_at TEXT NOT NULL
+);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -198,6 +229,7 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM cam_tasks WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM qc_measurements WHERE session_id IN (SELECT id FROM qc_sessions WHERE job_id=?)", (job_id,))
             await db.execute("DELETE FROM qc_sessions WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM nc_artifacts WHERE job_id=?", (job_id,))
@@ -540,6 +572,127 @@ class JobStore:
         async with self._connect() as db:
             await db.execute(f"UPDATE webhook_deliveries SET {cols} WHERE id=?", (*fields.values(), delivery_id))  # noqa: S608
             await db.commit()
+
+    # -- v3.5 Hybrid CAM tasks & worker heartbeats ----------------------------------------------------------
+    async def create_cam_task(
+        self,
+        *,
+        job_id: str,
+        setup_index: int,
+        backend: str,
+        machine_profile_id: str,
+        strategy_preset: str,
+        fusion_template_name: str | None,
+        status: str,
+        created_by: str,
+        created_at: str,
+        task_id: str | None = None,
+        started_at: str | None = None,
+    ) -> dict[str, Any]:
+        tid = task_id or ("cam_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO cam_tasks (id, job_id, setup_index, backend, machine_profile_id, strategy_preset, "
+                "fusion_template_name, status, tools_used_json, warnings_json, created_by, created_at, started_at) "
+                "VALUES (?,?,?,?,?,?,?,?, '[]', '[]', ?,?,?)",
+                (tid, job_id, setup_index, backend, machine_profile_id, strategy_preset,
+                 fusion_template_name, status, created_by, created_at, started_at),
+            )
+            await db.commit()
+        return await self.get_cam_task(tid)  # type: ignore[return-value]
+
+    async def get_cam_task(self, task_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM cam_tasks WHERE id=?", (task_id,))).fetchone()
+        return _row_to_cam_task(row) if row else None
+
+    async def list_cam_tasks(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM cam_tasks WHERE job_id=? ORDER BY created_at DESC", (job_id,)
+            )).fetchall()
+        return [_row_to_cam_task(r) for r in rows]
+
+    async def update_cam_task(self, task_id: str, **fields: Any) -> dict[str, Any] | None:
+        if not fields:
+            return await self.get_cam_task(task_id)
+        if "tools_used" in fields:
+            fields["tools_used_json"] = json.dumps(fields.pop("tools_used"), ensure_ascii=False)
+        if "warnings" in fields:
+            fields["warnings_json"] = json.dumps(fields.pop("warnings"), ensure_ascii=False)
+        cols = ", ".join(f"{k}=?" for k in fields)
+        async with self._connect() as db:
+            await db.execute(f"UPDATE cam_tasks SET {cols} WHERE id=?", (*fields.values(), task_id))  # noqa: S608
+            await db.commit()
+        return await self.get_cam_task(task_id)
+
+    async def claim_next_cam_task(self, backend: str, started_at: str) -> dict[str, Any] | None:
+        """Atomically transition the oldest QUEUED task for ``backend`` to RUNNING."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
+            row = await (await db.execute(
+                "SELECT id FROM cam_tasks WHERE backend=? AND status='QUEUED' ORDER BY created_at ASC LIMIT 1",
+                (backend,),
+            )).fetchone()
+            if not row:
+                await db.commit()
+                return None
+            tid = row["id"]
+            cur = await db.execute(
+                "UPDATE cam_tasks SET status='RUNNING', started_at=? WHERE id=? AND status='QUEUED'",
+                (started_at, tid),
+            )
+            await db.commit()
+            if cur.rowcount != 1:
+                return None
+            claimed = await (await db.execute("SELECT * FROM cam_tasks WHERE id=?", (tid,))).fetchone()
+        return _row_to_cam_task(claimed) if claimed else None
+
+    async def upsert_worker_heartbeat(
+        self,
+        *,
+        worker_id: str,
+        backend: str,
+        status: str,
+        version: str | None,
+        hostname: str | None,
+        capabilities: dict[str, Any],
+        last_seen_at: str,
+    ) -> dict[str, Any]:
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO worker_heartbeats (worker_id, backend, status, version, hostname, capabilities_json, last_seen_at) "
+                "VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(worker_id) DO UPDATE SET backend=excluded.backend, status=excluded.status, "
+                "version=excluded.version, hostname=excluded.hostname, capabilities_json=excluded.capabilities_json, "
+                "last_seen_at=excluded.last_seen_at",
+                (worker_id, backend, status, version, hostname, json.dumps(capabilities, ensure_ascii=False), last_seen_at),
+            )
+            await db.commit()
+        return await self.get_latest_heartbeat(backend)  # type: ignore[return-value]
+
+    async def get_latest_heartbeat(self, backend: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM worker_heartbeats WHERE backend=? ORDER BY last_seen_at DESC LIMIT 1",
+                (backend,),
+            )).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["capabilities"] = json.loads(d.pop("capabilities_json") or "{}")
+        return d
+
+
+def _row_to_cam_task(row) -> dict[str, Any]:
+    d = dict(row)
+    d["tools_used"] = json.loads(d.pop("tools_used_json") or "[]")
+    d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+    return d
 
 
 def _row_to_measurement(row) -> dict[str, Any]:

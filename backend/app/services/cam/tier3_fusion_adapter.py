@@ -1,0 +1,345 @@
+"""Tier 3 CAM backend: Local Fusion 360 resident Add-In pull-queue & heartbeat bridge (SPEC_V3_5 §5)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from pathlib import Path
+from typing import Any
+
+from app.config import Settings
+from app.db import JobStore
+from app.schemas.part_spec import DFMReport
+from app.services.cam.base import CAMBackend, CAMBackendId, CAMHealthStatus, CAMRequest, CAMResult
+from app.services.cam.cam_router import load_cam_config
+from app.services.cam.safety_header import ensure_safety_header
+from app.services.nc_planner import get_machine_profile
+
+
+def fusion_templates_dir(settings: Settings) -> Path:
+    d = settings.data_dir / "fusion_templates"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def list_fusion_templates(settings: Settings) -> list[str]:
+    d = fusion_templates_dir(settings)
+    return sorted(p.name for p in d.iterdir() if p.is_file() and p.name.lower().endswith(".f3dhsm-template"))
+
+
+class Tier3FusionAdapter(CAMBackend):
+    """Pull-queue CAM backend for the local Fusion 360 Python Add-In."""
+
+    backend_id = CAMBackendId.FUSION_BRIDGE
+
+    def __init__(self, settings: Settings, store: JobStore, pipeline: Any):
+        self.settings = settings
+        self.store = store
+        self.pipeline = pipeline
+
+    async def healthcheck(self) -> CAMHealthStatus:
+        cfg = load_cam_config(self.settings)
+        ttl_s = int(cfg.fusion_heartbeat_ttl_sec or self.settings.fusion_heartbeat_ttl_s)
+        hb = await self.store.get_latest_heartbeat(self.backend_id.value)
+        if not hb:
+            return CAMHealthStatus(
+                backend=self.backend_id,
+                available=False,
+                version=None,
+                detail="Offline — Fusion Add-In niet actief (taken komen in wachtrij).",
+                last_heartbeat_at=None,
+                capabilities={"templates": list_fusion_templates(self.settings)},
+            )
+
+        now = dt.datetime.now(dt.timezone.utc)
+        try:
+            last_dt = dt.datetime.fromisoformat(hb["last_seen_at"])
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=dt.timezone.utc)
+            age_s = (now - last_dt).total_seconds()
+        except Exception:  # noqa: BLE001
+            age_s = 9999.0
+
+        online = age_s <= ttl_s
+        worker_status = hb.get("status", "IDLE")
+        if online:
+            detail = (
+                f"Bezig op {hb.get('hostname') or 'werkstation'}"
+                if worker_status == "BUSY"
+                else f"Online ({hb.get('hostname') or 'werkstation'}, {int(age_s)}s geleden)"
+            )
+        else:
+            detail = f"Offline (laatste heartbeat {int(age_s)}s geleden — taken komen in wachtrij)"
+
+        return CAMHealthStatus(
+            backend=self.backend_id,
+            available=online,
+            version=hb.get("version"),
+            detail=detail,
+            last_heartbeat_at=hb["last_seen_at"],
+            capabilities={
+                **(hb.get("capabilities") or {}),
+                "worker_status": worker_status if online else "OFFLINE",
+                "templates": list_fusion_templates(self.settings),
+            },
+        )
+
+    async def run(self, request: CAMRequest, created_by: str) -> CAMResult:
+        """Enqueue a Tier-3 task in SQLite (works even while Fusion is offline)."""
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        task_id = "cam_" + uuid.uuid4().hex[:12]
+
+        job = await self.store.get_job(request.job_id)
+        if not job or not job.get("current_version"):
+            await self.store.create_cam_task(
+                task_id=task_id,
+                job_id=request.job_id,
+                setup_index=request.setup_index,
+                backend=self.backend_id.value,
+                machine_profile_id=request.machine_profile_id,
+                strategy_preset=request.strategy_preset,
+                fusion_template_name=request.fusion_template_name,
+                status="FAILED",
+                created_by=created_by,
+                created_at=now_iso,
+            )
+            await self.store.update_cam_task(
+                task_id, error_message="Job niet gevonden of heeft nog geen STEP/PartSpec.", completed_at=now_iso
+            )
+            return CAMResult(
+                task_id=task_id,
+                job_id=request.job_id,
+                setup_index=request.setup_index,
+                backend=self.backend_id,
+                status="FAILED",
+                error_message="Job niet gevonden of heeft nog geen STEP/PartSpec.",
+            )
+
+        profile = get_machine_profile(self.settings, request.machine_profile_id)
+        if profile is None:
+            await self.store.create_cam_task(
+                task_id=task_id,
+                job_id=request.job_id,
+                setup_index=request.setup_index,
+                backend=self.backend_id.value,
+                machine_profile_id=request.machine_profile_id,
+                strategy_preset=request.strategy_preset,
+                fusion_template_name=request.fusion_template_name,
+                status="FAILED",
+                created_by=created_by,
+                created_at=now_iso,
+            )
+            await self.store.update_cam_task(
+                task_id, error_message=f"Machineprofiel '{request.machine_profile_id}' niet gevonden.", completed_at=now_iso
+            )
+            return CAMResult(
+                task_id=task_id,
+                job_id=request.job_id,
+                setup_index=request.setup_index,
+                backend=self.backend_id,
+                status="FAILED",
+                error_message=f"Machineprofiel '{request.machine_profile_id}' niet gevonden.",
+            )
+
+        health = await self.healthcheck()
+        warnings: list[str] = []
+        if not health.available:
+            warnings.append("Fusion Bridge is momenteel offline; taak staat in QUEUED totdat Fusion wordt geopend.")
+
+        await self.store.create_cam_task(
+            task_id=task_id,
+            job_id=request.job_id,
+            setup_index=request.setup_index,
+            backend=self.backend_id.value,
+            machine_profile_id=request.machine_profile_id,
+            strategy_preset=request.strategy_preset,
+            fusion_template_name=request.fusion_template_name,
+            status="QUEUED",
+            created_by=created_by,
+            created_at=now_iso,
+        )
+        if warnings:
+            await self.store.update_cam_task(task_id, warnings=warnings)
+
+        return CAMResult(
+            task_id=task_id,
+            job_id=request.job_id,
+            setup_index=request.setup_index,
+            backend=self.backend_id,
+            status="QUEUED",
+            warnings=warnings,
+        )
+
+    async def record_heartbeat(
+        self,
+        *,
+        worker_id: str,
+        status: str,
+        version: str | None = None,
+        hostname: str | None = None,
+        capabilities: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        return await self.store.upsert_worker_heartbeat(
+            worker_id=worker_id,
+            backend=self.backend_id.value,
+            status=status,
+            version=version,
+            hostname=hostname,
+            capabilities=capabilities or {},
+            last_seen_at=now_iso,
+        )
+
+    async def claim_next_task(self) -> dict[str, Any] | None:
+        """Atomically claim the next QUEUED Fusion task and format the payload for ``cam_executor.py``."""
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        row = await self.store.claim_next_cam_task(self.backend_id.value, started_at=now_iso)
+        if not row:
+            return None
+
+        job_id = row["job_id"]
+        job = await self.store.get_job(job_id)
+        v = job["current_version"] if job else 1
+        jd = self.pipeline.job_dir(job_id)
+        spec = self.pipeline.load_spec(job_id, v) if (job and self.pipeline.spec_path(job_id, v).exists()) else None
+        rp = jd / "versions" / f"v{v}" / "dfm_report.json"
+        report = DFMReport.model_validate_json(rp.read_text(encoding="utf-8")) if rp.exists() else None
+        allow = report.stock_recommendation.allowances if (report and report.stock_recommendation) else None
+
+        profile = get_machine_profile(self.settings, row["machine_profile_id"])
+        tmpl_name = row.get("fusion_template_name")
+        tmpl_url = None
+        if tmpl_name and (fusion_templates_dir(self.settings) / tmpl_name).is_file():
+            tmpl_url = f"/api/cam/fusion/templates/{tmpl_name}"
+
+        # Optional Op 2 softjaw fixture STEP if already generated
+        softjaws_url = None
+        if row["setup_index"] >= 2:
+            sj_dir = jd / "versions" / f"v{v}" / "softjaws"
+            if sj_dir.is_dir():
+                step_jaws = sorted(sj_dir.glob("*.step"))
+                if step_jaws:
+                    softjaws_url = f"/api/jobs/{job_id}/artifacts/softjaws/{step_jaws[0].name}?version={v}"
+
+        return {
+            "task_id": row["id"],
+            "job_id": job_id,
+            "setup_index": row["setup_index"],
+            "part_name": (spec.part_name if spec else None) or (job["filename"] if job else job_id),
+            "strategy_preset": row["strategy_preset"],
+            "step_download_url": f"/api/jobs/{job_id}/artifacts/model.step?version={v}",
+            "template_download_url": tmpl_url,
+            "fusion_template_name": tmpl_name,
+            "softjaws_download_url": softjaws_url,
+            "setup_plan": {
+                "stock_allowance_mm": {
+                    "x_each_side": allow.xy_per_side_mm if allow else 1.0,
+                    "y_each_side": allow.xy_per_side_mm if allow else 1.0,
+                    "z_top": allow.z_top_face_mm if allow else 1.0,
+                    "z_bottom": allow.z_clamp_margin_mm if allow else 2.0,
+                }
+            },
+            "machine_profile": profile.model_dump(mode="json") if profile else {
+                "id": row["machine_profile_id"],
+                "dialect": "heidenhain_klartext",
+                "file_extension": ".h",
+            },
+        }
+
+    async def complete_task(
+        self,
+        task_id: str,
+        *,
+        project_bytes: bytes | None = None,
+        project_filename: str | None = None,
+        nc_bytes: bytes | None = None,
+        nc_filename: str | None = None,
+        estimated_cycle_sec: float | None = None,
+        warnings: list[str] | None = None,
+    ) -> CAMResult:
+        row = await self.store.get_cam_task(task_id)
+        if not row:
+            raise KeyError(f"CAM task '{task_id}' niet gevonden.")
+
+        job_id = row["job_id"]
+        jd = self.pipeline.job_dir(job_id)
+        cam_dir = jd / "cam" / task_id
+        cam_dir.mkdir(parents=True, exist_ok=True)
+
+        profile = get_machine_profile(self.settings, row["machine_profile_id"])
+        dialect = profile.dialect if profile else "heidenhain_klartext"
+        ext = profile.file_extension if profile else ".h"
+
+        job = await self.store.get_job(job_id)
+        part_name = job["filename"] if job else job_id
+        if job and job.get("current_version") and self.pipeline.spec_path(job_id, job["current_version"]).exists():
+            spec = self.pipeline.load_spec(job_id, job["current_version"])
+            part_name = spec.part_name or part_name
+
+        final_warnings = list(warnings or [])
+        saved_proj: str | None = None
+        saved_nc: str | None = None
+
+        if project_bytes:
+            safe_proj = Path(project_filename or f"cam_op{row['setup_index']}_fusion.f3d").name
+            (cam_dir / safe_proj).write_bytes(project_bytes)
+            saved_proj = safe_proj
+
+        if nc_bytes:
+            safe_nc_name = Path(nc_filename or f"cam_op{row['setup_index']}_fusion{ext}").name
+            raw_nc = nc_bytes.decode("utf-8", errors="replace")
+            safe_nc = ensure_safety_header(
+                nc_text=raw_nc,
+                dialect=dialect,
+                backend_label="Tier 3 (Fusion 360 Bridge)",
+                part_name=part_name,
+                setup_index=row["setup_index"],
+                machine_profile_id=row["machine_profile_id"],
+                warnings=final_warnings,
+            )
+            (cam_dir / safe_nc_name).write_bytes(safe_nc.encode("utf-8"))
+            saved_nc = safe_nc_name
+
+        done_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        await self.store.update_cam_task(
+            task_id,
+            status="COMPLETED",
+            nc_filename=saved_nc,
+            project_filename=saved_proj,
+            estimated_cycle_sec=estimated_cycle_sec,
+            warnings=final_warnings,
+            error_message=None,
+            completed_at=done_iso,
+        )
+        return CAMResult(
+            task_id=task_id,
+            job_id=job_id,
+            setup_index=row["setup_index"],
+            backend=self.backend_id,
+            status="COMPLETED",
+            nc_filename=saved_nc,
+            project_filename=saved_proj,
+            estimated_cycle_sec=estimated_cycle_sec,
+            warnings=final_warnings,
+        )
+
+    async def fail_task(self, task_id: str, error_message: str, traceback_text: str | None = None) -> CAMResult:
+        row = await self.store.get_cam_task(task_id)
+        if not row:
+            raise KeyError(f"CAM task '{task_id}' niet gevonden.")
+        done_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        msg = error_message if not traceback_text else f"{error_message}\n{traceback_text[:600]}"
+        await self.store.update_cam_task(
+            task_id,
+            status="FAILED",
+            error_message=msg[:1500],
+            completed_at=done_iso,
+        )
+        return CAMResult(
+            task_id=task_id,
+            job_id=row["job_id"],
+            setup_index=row["setup_index"],
+            backend=self.backend_id,
+            status="FAILED",
+            error_message=msg[:1500],
+        )

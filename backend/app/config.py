@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     webhook_worker_enabled: bool = Field(True, description="background SQLite webhook outbox dispatcher")
     webhook_poll_s: float = Field(2.0, ge=0.1, description="webhook outbox poll interval (seconds)")
     erp_csv_delimiter: Literal[";", ","] = Field(";", description="default delimiter for ERP CSV exports")
+    # v3.5 3-Tier Hybrid CAM Engine
+    freecad_cmd: str = Field("", description="Optional path to FreeCADCmd executable (auto-detected if empty)")
+    freecad_timeout_s: int = Field(180, ge=15, le=1800, description="Subprocess timeout for headless FreeCAD CAM")
+    fusion_heartbeat_ttl_s: int = Field(15, ge=5, le=300, description="Seconds before Fusion bridge is considered offline")
 
     @field_validator("host")
     @classmethod

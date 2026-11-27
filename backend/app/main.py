@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import (
     batches,
+    cam,
     drawings,
     feedback,
     health,
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
     app.include_router(qc.router)
     app.include_router(integrations.router)
     app.include_router(kiosk.router)
+    app.include_router(cam.router)  # v3.5 3-Tier Hybrid CAM Engine
 
     if FRONTEND_DIST.exists():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
