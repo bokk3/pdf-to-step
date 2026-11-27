@@ -288,6 +288,7 @@ export interface DFMReport {
   review_items: string[]
   colored_faces: Record<string, number>
   stats: Record<string, number>
+  tool_checks?: { feature_id: string; operation: string; status: 'ok' | 'info' | 'warning'; message: string; suggested_fix?: string | null }[]
 }
 
 // ---- Jobs (§7) --------------------------------------------------------------------
@@ -324,7 +325,7 @@ export interface JobSummary {
 
 export interface SpecVersion {
   version: number
-  source: 'extraction' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch'
+  source: 'extraction' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch' | 'template' | 'manual'
   reason: string
   created_at: number
 }

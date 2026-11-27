@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import SpecPreview2D from './SpecPreview2D'
+import Sketchpad2D from './Sketchpad2D'
+import { useSpecHistory } from '../hooks/useSpecHistory'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { api, validationLines } from '../api/client'
 import type { DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec, TiltedPlane, XY } from '../types/partSpec'
@@ -174,7 +176,9 @@ interface Props {
 }
 
 export default function FeatureEditor({ jobId, spec, version, report, selectedId, onSelect, busy, onRebuilt, onReextract }: Props) {
-  const [draft, setDraft] = useState<PartSpec>(spec)
+  const { draft, setDraft, undo, redo, reset, canUndo, canRedo } = useSpecHistory(spec)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const [mode, setMode] = useState<'table' | 'json'>('table')
   const [jsonText, setJsonText] = useState('')
   const [jsonError, setJsonError] = useState<string | null>(null)
@@ -191,6 +195,30 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
       return true
     }
   })
+  const [sketch, setSketch] = useState<boolean>(() => {
+    if (spec.input_source === 'manual' && spec.features.length === 0) return true
+    try {
+      return localStorage.getItem('pts.sketchpad') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [autoRebuild, setAutoRebuildState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pts.autoRebuild') === '1'
+    } catch {
+      return false
+    }
+  })
+  const remember = (k: string, v: boolean) => {
+    try {
+      localStorage.setItem(k, v ? '1' : '0')
+    } catch {
+      /* private mode */
+    }
+  }
+  const toggleSketch = () => setSketch((s) => { remember('pts.sketchpad', !s); return !s })
+  const setAutoRebuild = (v: boolean) => { remember('pts.autoRebuild', v); setAutoRebuildState(v) }
   const togglePreview = () => {
     setPreview((p) => {
       try {
@@ -204,9 +232,33 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   useEffect(() => {
-    setDraft(spec)
+    reset(spec)
     setErrors([])
-  }, [spec, version])
+    if (spec.input_source === 'manual' && spec.features.length === 0) setSketch(true)
+  }, [jobId, spec, version, reset])
+
+  // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) on the shared PartSpec history; text fields keep their own undo
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      const k = e.key.toLowerCase()
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() }
+      else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo])
+
+  // v2.5 §2.4: auto-rebuild 600 ms after the last sketchpad edit (pointer-up)
+  const rebuildTimer = useRef<number | undefined>(undefined)
+  const onSketchCommit = () => {
+    if (!autoRebuild) return
+    window.clearTimeout(rebuildTimer.current)
+    rebuildTimer.current = window.setTimeout(() => void rebuild(), 600)
+  }
+  useEffect(() => () => window.clearTimeout(rebuildTimer.current), [])
 
   useEffect(() => {
     if (selectedId) rowRefs.current[selectedId]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -222,9 +274,9 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
     (needsReview(draft.outer_profile.confidence) ? 1 : 0)
 
   const updFeature = (idx: number, path: string, value: unknown) =>
-    setDraft((d) => ({ ...d, features: d.features.map((f, i) => (i === idx ? setPath(f, path, value) : f)) }))
+    setDraft((d) => ({ ...d, features: d.features.map((f, i) => (i === idx ? setPath(f, path, value) : f)) }), { group: `f${idx}:${path}` })
   const updEdge = (idx: number, path: string, value: unknown) =>
-    setDraft((d) => ({ ...d, edge_treatments: d.edge_treatments.map((e, i) => (i === idx ? setPath(e, path, value) : e)) }))
+    setDraft((d) => ({ ...d, edge_treatments: d.edge_treatments.map((e, i) => (i === idx ? setPath(e, path, value) : e)) }), { group: `e${idx}:${path}` })
 
   function nextId(prefix: string) {
     const used = new Set([...draft.features.map((f) => f.id), ...draft.edge_treatments.map((e) => e.id)])
@@ -276,7 +328,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
     setErrors([])
     try {
       const t0 = performance.now()
-      const detail = await api.patchSpec(jobId, draft)
+      const detail = await api.patchSpec(jobId, draftRef.current)
       setLastBuild(`v${detail.version} · ${((performance.now() - t0) / 1000).toFixed(1)} s`)
       onRebuilt(detail)
     } catch (e) {
@@ -327,6 +379,10 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
           )}
         </span>
         <div className="flex gap-1 normal-case tracking-normal">
+          <button className="btn" disabled={!canUndo} onClick={undo} title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken">↶</button>
+          <button className="btn" disabled={!canRedo} onClick={redo} title="Opnieuw (Ctrl+Shift+Z)" aria-label="Opnieuw">↷</button>
+          <button className={`btn ${sketch ? 'btn-primary' : ''}`} onClick={toggleSketch} aria-pressed={sketch}
+            title="Interactief 2D-schetsblok: tekenen, slepen, snappen per vlak">Schets</button>
           <button className={`btn ${preview ? 'btn-primary' : ''}`} onClick={togglePreview} aria-pressed={preview}
             title="Live 2D-voorbeeld (voor- en bovenaanzicht)">2D</button>
           <button className={`btn ${mode === 'table' ? 'btn-primary' : ''}`} onClick={() => switchMode('table')}>Formulier</button>
@@ -334,7 +390,14 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
         </div>
       </div>
 
-      {preview && mode === 'table' && (
+      {sketch && mode === 'table' && (
+        <div className="shrink-0 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
+          <Sketchpad2D spec={draft} setDraft={setDraft} selectedId={selectedId} onSelect={onSelect} report={report}
+            onCommit={onSketchCommit} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
+            autoRebuild={autoRebuild} setAutoRebuild={setAutoRebuild} height={narrow ? 320 : 420} />
+        </div>
+      )}
+      {preview && !sketch && mode === 'table' && (
         <div className="shrink-0 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
           <SpecPreview2D spec={draft} selectedId={selectedId} onSelect={onSelect} height={narrow ? 170 : 260} />
         </div>

@@ -131,6 +131,29 @@ export const api = {
     request<QuoteBreakdown>(`/api/jobs/${id}/quote`, { method: 'POST', body: JSON.stringify(req) }),
   getRates: () => request<ShopRates>('/api/config/shop-rates'),
   putRates: (r: ShopRates) => request<ShopRates>('/api/config/shop-rates', { method: 'PUT', body: JSON.stringify(r) }),
+  // ---- v2.5 ---------------------------------------------------------------------------------
+  listTemplates: () => request<TemplateSummary[]>('/api/templates'),
+  getTemplate: (id: string) => request<TemplateDefinition>(`/api/templates/${id}`),
+  previewTemplate: (id: string, params: Record<string, unknown>) =>
+    request<TemplatePreview>(`/api/templates/${id}/preview`, { method: 'POST', body: JSON.stringify({ params }) }),
+  instantiateTemplate: (id: string, params: Record<string, unknown>) =>
+    request<{ job_id: string }>(`/api/templates/${id}/instantiate`, { method: 'POST', body: JSON.stringify({ params }) }),
+  templateFromJob: (jobId: string, body: { template_id: string; name: string; category?: string; description?: string;
+    parameters: { path: string; key: string; label?: string }[] }) =>
+    request<{ template_id: string }>(`/api/templates/from-job/${jobId}`, { method: 'POST', body: JSON.stringify(body) }),
+  blankJob: (stock?: { length_x: number; width_y: number; thickness_z: number }) =>
+    request<{ job_id: string }>('/api/jobs/blank', { method: 'POST', body: JSON.stringify(stock ?? {}) }),
+  dashboard: (days: number, promptVersion?: string) =>
+    request<AccuracyDashboard>(`/api/feedback/dashboard?days=${days}${promptVersion ? `&prompt_version=${encodeURIComponent(promptVersion)}` : ''}`),
+  corrections: (limit = 50, offset = 0) =>
+    request<{ total: number; items: CorrectionRow[] }>(`/api/feedback/corrections?limit=${limit}&offset=${offset}`),
+  promote: (correctionId: number, operator_lesson: string, tags: string[]) =>
+    request<{ case_id: string }>(`/api/feedback/${correctionId}/promote`, { method: 'POST', body: JSON.stringify({ operator_lesson, tags }) }),
+  prompts: () => request<{ versions: PromptVersion[] }>('/api/prompts'),
+  activatePrompt: (v: string) => request<{ versions: PromptVersion[] }>(`/api/prompts/${encodeURIComponent(v)}/activate`, { method: 'POST' }),
+  runGoldenBench: (few_shot: string[]) =>
+    request<{ run_id: string; status: string }>('/api/benchmarks/run-golden', { method: 'POST', body: JSON.stringify({ few_shot }) }),
+  benchStatus: (runId: string) => request<{ run_id: string; status: string; report?: unknown }>(`/api/benchmarks/${runId}`),
   reextract: (id: string, hint: string) =>
     request<{ job_id: string; status: string }>(`/api/jobs/${id}/reextract`, {
       method: 'POST',
@@ -414,3 +437,27 @@ export interface ShopRates {
   margin_pct_default: number
   fine_finish_factor: number
 }
+// ---- v2.5 templates / feedback --------------------------------------------------------------------------
+export interface TemplateSummary { template_id: string; name: string; name_nl: string | null; category: string; description: string; origin: string; parameter_count: number }
+export interface TemplateParameter {
+  key: string; label: string; label_nl: string | null; type: 'number' | 'integer' | 'enum' | 'boolean'
+  default: unknown; min: number | null; max: number | null; step: number | null; unit: string | null; options: unknown[] | null
+}
+export interface TemplateDefinition extends Omit<TemplateSummary, 'parameter_count'> { parameters: TemplateParameter[] }
+export interface TemplateError { key: string | null; message_en: string; message_nl: string }
+export interface TemplatePreview { template_id: string; ok: boolean; params: Record<string, unknown>; errors: TemplateError[]; part_spec: PartSpec | null }
+export interface FeatureTypeMetric { feature_type: string; verified_count: number; ai_count: number; matched: number;
+  exact_match_rate: number | null; precision: number | null; recall: number | null; mae_mm: number | null }
+export interface FailureMode { tag: string; feature_type: string; field: string | null; kind: string; occurrences: number; jobs: number;
+  rate: number | null; message: string; promoted_to_golden: number }
+export interface AccuracyDashboard {
+  window_days: number; prompt_version: string | null; active_prompt_version: string; total_verified_jobs: number
+  untouched_verified_jobs: number; untouched_pass_rate: number | null; golden_cases_count: number
+  by_feature_type: FeatureTypeMetric[]; top_failure_modes: FailureMode[]; by_prompt_version: Record<string, { verified: number; untouched_pass_rate: number | null }>
+}
+export interface CorrectionRow {
+  id: number; job_id: string; version: number; action: string; created_at: number; was_modified: boolean
+  changed_feature_types: string[]; field_diffs: { path: string; before: unknown; after: unknown; change?: string }[]
+  filename: string | null; prompt_version: string | null; has_ai_reading: boolean; golden_case_id: string | null
+}
+export interface PromptVersion { version: string; created_at: string; notes: string; is_active: boolean; system_appendix: string; last_benchmark_score: Record<string, unknown> | null }
