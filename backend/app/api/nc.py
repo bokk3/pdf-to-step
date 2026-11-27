@@ -53,14 +53,20 @@ async def generate_nc(
     store = _store(request)
 
     v = body.version or job["current_version"]
-    if not v or not pipeline.spec_path(job_id, v).exists():
+    op2_tm_path = pipeline.job_dir(job_id) / "turn_mill" / "op2_part_spec.json"
+    if v and pipeline.spec_path(job_id, v).exists():
+        spec = pipeline.load_spec(job_id, v)
+    elif op2_tm_path.is_file():
+        from app.schemas.part_spec import PartSpec
+
+        spec = PartSpec.model_validate_json(op2_tm_path.read_text(encoding="utf-8"))
+    else:
         raise HTTPException(409, "Job heeft nog geen geldig PartSpec.")
 
     profile = get_machine_profile(pipeline.s, body.machine_profile_id)
     if profile is None:
         raise HTTPException(404, f"Machineprofiel '{body.machine_profile_id}' niet gevonden.")
 
-    spec = pipeline.load_spec(job_id, v)
     rp = pipeline.job_dir(job_id) / "versions" / f"v{v}" / "dfm_report.json"
     report = DFMReport.model_validate_json(rp.read_text(encoding="utf-8")) if rp.exists() else None
 

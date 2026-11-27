@@ -1,0 +1,100 @@
+{
+  "schema_version": "1.0",
+  "profiles": [
+    {
+      "id": "lathe_fanuc_2ax",
+      "name": "CNC Draaibank 2-Assig (Fanuc / ISO)",
+      "dialect": "iso_turning",
+      "file_extension": ".nc",
+      "has_live_tooling": false,
+      "has_c_axis": false,
+      "has_y_axis": false,
+      "has_sub_spindle": false,
+      "max_rpm": 4000,
+      "chuck_max_rpm": 3200,
+      "max_swing_mm": 320.0,
+      "max_turning_length_mm": 600.0,
+      "bar_feeder_max_od_mm": 65.0,
+      "default_chuck_grip_mm": 25.0,
+      "default_face_allowance_mm": 1.0,
+      "default_parting_blade_mm": 3.0,
+      "default_work_offset": "G54",
+      "safe_tool_change_code": "G28 U0. W0.",
+      "coolant_on": "M08",
+      "coolant_off": "M09",
+      "spindle_cw": "M03",
+      "spindle_stop": "M05",
+      "program_end": "M30"
+    },
+    {
+      "id": "turnmill_cy_5ax",
+      "name": "Turn-Mill Centrum met C/Y-As (ISO)",
+      "dialect": "iso_turning",
+      "file_extension": ".nc",
+      "has_live_tooling": true,
+      "has_c_axis": true,
+      "has_y_axis": true,
+      "has_sub_spindle": true,
+      "max_rpm": 5000,
+      "chuck_max_rpm": 4000,
+      "max_swing_mm": 420.0,
+      "max_turning_length_mm": 800.0,
+      "bar_feeder_max_od_mm": 80.0,
+      "default_chuck_grip_mm": 25.0,
+      "default_face_allowance_mm": 1.0,
+      "default_parting_blade_mm": 3.0,
+      "default_work_offset": "G54",
+      "safe_tool_change_code": "G28 U0. W0.",
+      "coolant_on": "M08",
+      "coolant_off": "M09",
+      "spindle_cw": "M03",
+      "spindle_stop": "M05",
+      "program_end": "M30"
+    }
+  ],
+  "default_lathe_tools": [
+    {
+      "station": "0101",
+      "kind": "od_rough",
+      "description": "CNMG 120408 R0.8 OD RUW",
+      "nose_radius_mm": 0.8
+    },
+    {
+      "station": "0202",
+      "kind": "od_finish",
+      "description": "DNMG 110404 R0.4 OD NA",
+      "nose_radius_mm": 0.4
+    },
+    {
+      "station": "0303",
+      "kind": "center_drill",
+      "description": "VHM BOOR / U-BOOR",
+      "nose_radius_mm": 0.0
+    },
+    {
+      "station": "0404",
+      "kind": "id_rough_finish",
+      "description": "S16Q-SCLCR09 R0.4 ID BEITEL",
+      "min_bore_mm": 20.0,
+      "nose_radius_mm": 0.4
+    },
+    {
+      "station": "0505",
+      "kind": "groove",
+      "description": "STEEKBEITEL B=3.0 MM",
+      "width_mm": 3.0
+    },
+    {
+      "station": "0606",
+      "kind": "thread_od",
+      "description": "DRAADBEITEL 60 DEG ISO UITW.",
+      "angle_deg": 60
+    },
+    {
+      "station": "0707",
+      "kind": "parting",
+      "description": "AFSTEEKBEITEL B=3.0 MM",
+      "width_mm": 3.0
+    }
+  ]
+}

@@ -104,6 +104,8 @@ def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None)
         out["artifacts"]["annotated_model.step"] = f"/api/jobs/{job_id}/artifacts/dual_input/annotated_model.step"
     if (pipeline.job_dir(job_id) / "dual_input" / "preview_faces.glb").is_file():
         out["artifacts"]["preview_faces.glb"] = f"/api/jobs/{job_id}/artifacts/dual_input/preview_faces.glb"
+    tm_v3 = pipeline.job_dir(job_id) / "turn_mill" / "part_spec_v3.json"
+    out["part_spec_v3"] = _read_json_opt(tm_v3)
     return out
 
 

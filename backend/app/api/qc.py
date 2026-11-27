@@ -35,6 +35,18 @@ async def _plan_for_job(request: Request, job: dict, version: int | None = None)
     store = _store(request)
     v = version or job["current_version"] or 1
 
+    # v4.5 Turn-Mill rotational QC plan (PartSpecV3)
+    tm_spec_path = pipeline.job_dir(job["id"]) / "turn_mill" / "part_spec_v3.json"
+    if job.get("input_mode") == "turn_mill" or (
+        tm_spec_path.is_file() and not (job.get("current_version") and pipeline.spec_path(job["id"], v).exists())
+    ):
+        if tm_spec_path.is_file():
+            from app.schemas.part_spec_v3 import PartSpecV3
+            from app.services.turn_mill.rotational_qc import build_rotational_qc_plan
+
+            tm_spec = PartSpecV3.model_validate_json(tm_spec_path.read_text(encoding="utf-8"))
+            return build_rotational_qc_plan(tm_spec, job_id=job["id"], version=v)
+
     if job.get("input_mode") == "dual_input" or not (job.get("current_version") and pipeline.spec_path(job["id"], v).exists()):
         dual_dir = pipeline.job_dir(job["id"]) / "dual_input"
         inv_path = dual_dir / "step_inventory.json"

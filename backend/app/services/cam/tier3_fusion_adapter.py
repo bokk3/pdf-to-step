@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from pathlib import Path
 from typing import Any
@@ -221,6 +222,34 @@ class Tier3FusionAdapter(CAMBackend):
                 if step_jaws:
                     softjaws_url = f"/api/jobs/{job_id}/artifacts/softjaws/{step_jaws[0].name}?version={v}"
 
+        # v4.5 Turn-Mill setup metadata (if rotational job)
+        tm_plan_path = jd / "turn_mill" / "setup_plan.json"
+        tm_plan = json.loads(tm_plan_path.read_text(encoding="utf-8")) if tm_plan_path.is_file() else None
+        if tm_plan and row["setup_index"] == 1:
+            bar = tm_plan.get("bar_stock") or {}
+            step0 = (tm_plan.get("steps") or [{}])[0]
+            tm_allow = step0.get("stock_allowance_mm") or {}
+            setup_plan_payload: dict[str, Any] = {
+                "process": "turning",
+                "followup_milling": bool(tm_plan.get("requires_milling_ops")),
+                "route": tm_plan.get("route"),
+                "stock_allowance_mm": {
+                    "radial_mm": float(tm_allow.get("radial_mm", 2.0)),
+                    "z_front_mm": float(tm_allow.get("z_front_mm", bar.get("face_allowance_mm", 1.0))),
+                    "chuck_grip_mm": float(tm_allow.get("chuck_grip_mm", bar.get("chuck_grip_mm", 25.0))),
+                },
+            }
+        else:
+            setup_plan_payload = {
+                "process": "milling",
+                "stock_allowance_mm": {
+                    "x_each_side": allow.xy_per_side_mm if allow else 1.0,
+                    "y_each_side": allow.xy_per_side_mm if allow else 1.0,
+                    "z_top": allow.z_top_face_mm if allow else 1.0,
+                    "z_bottom": allow.z_clamp_margin_mm if allow else 2.0,
+                },
+            }
+
         return {
             "task_id": row["id"],
             "job_id": job_id,
@@ -231,14 +260,7 @@ class Tier3FusionAdapter(CAMBackend):
             "template_download_url": tmpl_url,
             "fusion_template_name": tmpl_name,
             "softjaws_download_url": softjaws_url,
-            "setup_plan": {
-                "stock_allowance_mm": {
-                    "x_each_side": allow.xy_per_side_mm if allow else 1.0,
-                    "y_each_side": allow.xy_per_side_mm if allow else 1.0,
-                    "z_top": allow.z_top_face_mm if allow else 1.0,
-                    "z_bottom": allow.z_clamp_margin_mm if allow else 2.0,
-                }
-            },
+            "setup_plan": setup_plan_payload,
             "machine_profile": profile.model_dump(mode="json") if profile else {
                 "id": row["machine_profile_id"],
                 "dialect": "heidenhain_klartext",

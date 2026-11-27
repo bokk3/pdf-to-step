@@ -100,6 +100,21 @@ async def recommend_cam(
         dfm_3d = await _store(request).get_dfm_3d_report(job_id)
         return await _cam(request).recommend_for_dual_input(inv, dfm_3d, setup_index=setup_index)
 
+    tm_plan_path = pipeline.job_dir(job_id) / "turn_mill" / "setup_plan.json"
+    if tm_plan_path.is_file():
+        tm_plan = json.loads(tm_plan_path.read_text(encoding="utf-8"))
+        op2_tm_path = pipeline.job_dir(job_id) / "turn_mill" / "op2_part_spec.json"
+        if setup_index >= 2 and op2_tm_path.is_file():
+            from app.schemas.part_spec import PartSpec
+
+            op2_spec = PartSpec.model_validate_json(op2_tm_path.read_text(encoding="utf-8"))
+            return await _cam(request).recommend(op2_spec, setup_index=1)
+        return await _cam(request).recommend_for_dual_input(
+            {"rotational_hint": True, "faces": []},
+            {"rotational_hint": True, "requires_5_axis": False, "findings": []},
+            setup_index=setup_index,
+        )
+
     raise HTTPException(409, "Job heeft nog geen geldig PartSpec of Dual-Input STEP-inventaris.")
 
 

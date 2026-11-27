@@ -1,0 +1,138 @@
+%
+O{{ pgm_number | default("2001") }} ({{ pgm_name }})
+(======================================================================)
+(*** DRAFT SIMULATOR SKELETON - VERIFIEER IN SIMULATOR VOOR GEBRUIK ***)
+(NOOIT BLIND OP DE DRAAIBANK STARTEN! CONTROLEER KLAUWPLAAT, G50 MAX   )
+(TOERENTAL, GEREEDSCHAPSOFFSETS, UITSTEEKLENGTE EN Z0 VOOR BEWERKING.  )
+(======================================================================)
+(ONDERDEEL  : {{ part_name }} REV {{ revision }})
+(MATERIAAL  : {{ material }})
+(MACHINE    : {{ machine_profile_id }} - DIAMETER PROGRAMMERING X=2*R)
+(RUWSTAF    : D{{ "%.1f"|format(raw_od_mm) }} x L{{ "%.1f"|format(saw_length_mm) }} MM)
+(NULPUNT    : {{ work_offset }} Z0.0 = AFGEWERKT KOPVLAK, KLAUWPLAAT Z-{{ "%.1f"|format(total_length_mm) }})
+(GEGENEREERD: {{ generated_at }})
+{% if warnings %}
+(--- WAARSCHUWINGEN ---)
+{% for w in warnings %}
+(WAARSCHUWING: {{ w }})
+{% endfor %}
+{% endif %}
+(======================================================================)
+G21 G40 G99 G18 G80
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{{ work_offset | default("G54") }}
+{% if facing %}
+
+(----------------------------------------------------------------------)
+(OP 1: KOPVLAKKEN VAN Z{{ "%+.3f"|format(facing.z_start_mm) }} NAAR Z0.000)
+T{{ facing.tool_station }} ({{ facing.tool_description }})
+G50 S{{ max_css_rpm }}
+G96 S{{ facing.vc_m_min }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(raw_od_mm + 2.0) }} Z{{ "%.3f"|format(facing.z_start_mm + 2.0) }} {{ coolant_on }}
+{% for z_pass in facing.z_passes %}
+G00 Z{{ "%.3f"|format(z_pass) }}
+G01 X-1.600 F{{ "%.3f"|format(facing.feed_mm_rev) }}
+G00 Z{{ "%.3f"|format(z_pass + 1.0) }}
+G00 X{{ "%.3f"|format(raw_od_mm + 2.0) }}
+{% endfor %}
+{{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endif %}
+{% if od_profile %}
+
+(----------------------------------------------------------------------)
+(OP 2: OD RUWDRAAIEN G71 - DIAMETER X = 2 * R)
+T{{ od_rough.tool_station }} ({{ od_rough.tool_description }})
+G50 S{{ max_css_rpm }}
+G96 S{{ od_rough.vc_m_min }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(raw_od_mm + 2.0) }} Z2.000 {{ coolant_on }}
+G71 U{{ "%.3f"|format(od_rough.doc_radial_mm) }} R{{ "%.3f"|format(od_rough.retract_mm | default(1.0)) }}
+G71 P100 Q200 U{{ "%.3f"|format(od_rough.finish_allow_x_diam_mm) }} W{{ "%.3f"|format(od_rough.finish_allow_z_mm) }} F{{ "%.3f"|format(od_rough.feed_mm_rev) }}
+N100 G00 X{{ "%.3f"|format(od_profile[0].x_diam_mm) }}
+G01 Z{{ "%.3f"|format(od_profile[0].z_mm) }} F{{ "%.3f"|format(od_finish.feed_mm_rev) }}
+{% for pt in od_profile[1:-1] %}
+{% if pt.g_code == "G02" or pt.g_code == "G03" %}
+{{ pt.g_code }} X{{ "%.3f"|format(pt.x_diam_mm) }} Z{{ "%.3f"|format(pt.z_mm) }} R{{ "%.3f"|format(pt.arc_radius_mm) }}
+{% else %}
+G01 X{{ "%.3f"|format(pt.x_diam_mm) }} Z{{ "%.3f"|format(pt.z_mm) }}
+{% endif %}
+{% endfor %}
+N200 G01 X{{ "%.3f"|format(od_profile[-1].x_diam_mm) }} Z{{ "%.3f"|format(od_profile[-1].z_mm) }}
+G00 X{{ "%.3f"|format(raw_od_mm + 4.0) }} Z5.000 {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+
+(----------------------------------------------------------------------)
+(OP 3: OD NADRAAIEN G70)
+T{{ od_finish.tool_station }} ({{ od_finish.tool_description }})
+G50 S{{ max_css_rpm }}
+G96 S{{ od_finish.vc_m_min }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(raw_od_mm + 2.0) }} Z2.000 {{ coolant_on }}
+G70 P100 Q200 F{{ "%.3f"|format(od_finish.feed_mm_rev) }}
+G00 X{{ "%.3f"|format(raw_od_mm + 4.0) }} Z5.000 {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endif %}
+{% if center_drill %}
+
+(----------------------------------------------------------------------)
+(OP 4: CENTRAAL VOORBOREN G74 - VAST TOERENTAL G97)
+T{{ center_drill.tool_station }} ({{ center_drill.tool_description }})
+G97 S{{ center_drill.rpm }} {{ spindle_cw }}
+G00 X0.000 Z3.000 {{ coolant_on }}
+G74 R1.000
+G74 Z{{ "%.3f"|format(-1 * (center_drill.depth_mm | abs)) }} Q{{ "%d"|format((center_drill.peck_mm * 1000) | round | int) }} F{{ "%.3f"|format(center_drill.feed_mm_rev) }}
+G00 Z10.000 {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endif %}
+{% if id_profile %}
+
+(----------------------------------------------------------------------)
+(OP 5: ID UITDRAAIEN G71/G70 - LET OP NEGATIEVE U BIJ BINNENDRAAIEN)
+T{{ id_turn.tool_station }} ({{ id_turn.tool_description }})
+G50 S{{ max_css_rpm }}
+G96 S{{ id_turn.vc_m_min }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(id_turn.start_x_diam_mm) }} Z2.000 {{ coolant_on }}
+G71 U{{ "%.3f"|format(id_turn.doc_radial_mm) }} R0.500
+G71 P300 Q400 U{{ "%.3f"|format(-1 * (id_turn.finish_allow_x_diam_mm | abs)) }} W{{ "%.3f"|format(id_turn.finish_allow_z_mm) }} F{{ "%.3f"|format(id_turn.rough_feed_mm_rev) }}
+N300 G00 X{{ "%.3f"|format(id_profile[0].x_diam_mm) }}
+G01 Z{{ "%.3f"|format(id_profile[0].z_mm) }} F{{ "%.3f"|format(id_turn.finish_feed_mm_rev) }}
+{% for pt in id_profile[1:-1] %}
+G01 X{{ "%.3f"|format(pt.x_diam_mm) }} Z{{ "%.3f"|format(pt.z_mm) }}
+{% endfor %}
+N400 G01 X{{ "%.3f"|format(id_profile[-1].x_diam_mm) }} Z{{ "%.3f"|format(id_profile[-1].z_mm) }}
+G70 P300 Q400 F{{ "%.3f"|format(id_turn.finish_feed_mm_rev) }}
+G00 Z10.000 {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endif %}
+{% for grv in grooves %}
+
+(----------------------------------------------------------------------)
+(STEEKGROEF {{ grv.id }}: G75 OP Z{{ "%.3f"|format(grv.z_start_mm) }} BREEDTE {{ "%.2f"|format(grv.width_mm) }} MM)
+T{{ grv.tool_station }} ({{ grv.tool_description }})
+G50 S{{ max_css_rpm }}
+G96 S{{ grv.vc_m_min }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(grv.approach_x_diam_mm) }} Z{{ "%.3f"|format(grv.z_start_mm) }} {{ coolant_on }}
+G75 R0.500
+G75 X{{ "%.3f"|format(grv.bottom_x_diam_mm) }} Z{{ "%.3f"|format(grv.z_end_mm) }} P{{ "%d"|format((grv.peck_radial_mm * 1000) | round | int) }} Q{{ "%d"|format((grv.step_z_mm * 1000) | round | int) }} F{{ "%.3f"|format(grv.feed_mm_rev) }}
+G00 X{{ "%.3f"|format(raw_od_mm + 4.0) }} {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endfor %}
+{% for thr in threads %}
+
+(----------------------------------------------------------------------)
+(SCHROEFDRAAD {{ thr.id }}: {{ thr.thread_spec }} - G76 ONDER VAST TOERENTAL G97)
+T{{ thr.tool_station }} ({{ thr.tool_description }})
+G97 S{{ thr.rpm }} {{ spindle_cw }}
+G00 X{{ "%.3f"|format(thr.approach_x_diam_mm) }} Z{{ "%.3f"|format(thr.z_start_mm + 4.0) }} {{ coolant_on }}
+G76 P020060 Q{{ "%d"|format(thr.min_doc_um) }} R{{ "%.3f"|format(thr.finish_allow_mm | default(0.05)) }}
+G76 X{{ "%.3f"|format(thr.final_x_diam_mm) }} Z{{ "%.3f"|format(thr.z_end_mm) }} P{{ "%d"|format(thr.thread_height_um) }} Q{{ "%d"|format(thr.first_doc_um) }} F{{ "%.3f"|format(thr.pitch_mm) }}
+G00 X{{ "%.3f"|format(raw_od_mm + 4.0) }} Z10.000 {{ coolant_off }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{% endfor %}
+
+(----------------------------------------------------------------------)
+(EINDE DRAAIPROGRAMMA)
+{{ coolant_off }}
+{{ spindle_stop | default("M05") }}
+{{ safe_tool_change_code | default("G28 U0. W0.") }}
+{{ program_end | default("M30") }}
+%

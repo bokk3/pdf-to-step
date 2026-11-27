@@ -184,28 +184,50 @@ def execute_cam_task_on_main_thread(
         if cam is None:
             raise RuntimeError("Could not initialize Fusion CAMProductType.")
 
-        # 4. Create Setup
-        setup_input = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
-        setup_input.name = f"OP{setup_index}_{task.get('part_name', 'PART')}"
+        # 4. Create Setup (MillingOperation or v4.5 TurningOperation)
+        setup_plan = task.get("setup_plan", {}) or {}
+        process_kind = str(setup_plan.get("process", "milling")).lower()
+        is_turning = process_kind in ("turning", "turn_mill")
+
+        op_type = (
+            adsk.cam.OperationTypes.TurningOperation
+            if is_turning
+            else adsk.cam.OperationTypes.MillingOperation
+        )
+        setup_input = cam.setups.createInput(op_type)
+        setup_input.name = f"OP{setup_index}_{'TURN' if is_turning else 'MILL'}_{task.get('part_name', 'PART')}"
         if fixture_bodies.count > 0:
             setup_input.fixtureEnabled = True
             setup_input.fixtures = fixture_bodies
         setup = cam.setups.add(setup_input)
 
         # Apply relative stock allowances from SetupPlan (Fusion internal units = cm!)
-        stock_cfg = task.get("setup_plan", {}).get("stock_allowance_mm", {})
+        stock_cfg = setup_plan.get("stock_allowance_mm", {}) or {}
         params = setup.parameters
-        if params.itemByName("job_stockMode"):
-            params.itemByName("job_stockMode").expression = "'relativebox'"
-        if params.itemByName("job_stockOffsetSides"):
-            side_mm = float(stock_cfg.get("x_each_side", 1.0))
-            params.itemByName("job_stockOffsetSides").expression = f"{side_mm} mm"
-        if params.itemByName("job_stockOffsetTop"):
-            top_mm = float(stock_cfg.get("z_top", 1.0))
-            params.itemByName("job_stockOffsetTop").expression = f"{top_mm} mm"
-        if params.itemByName("job_stockOffsetBottom"):
-            bot_mm = float(stock_cfg.get("z_bottom", 2.0))
-            params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
+        if is_turning:
+            if params.itemByName("job_stockMode"):
+                params.itemByName("job_stockMode").expression = "'relativecylinder'"
+            if params.itemByName("job_stockOffsetRadial"):
+                rad_mm = float(stock_cfg.get("radial_mm", stock_cfg.get("x_each_side", 2.0)))
+                params.itemByName("job_stockOffsetRadial").expression = f"{rad_mm} mm"
+            if params.itemByName("job_stockOffsetFront"):
+                front_mm = float(stock_cfg.get("z_front_mm", stock_cfg.get("z_top", 1.0)))
+                params.itemByName("job_stockOffsetFront").expression = f"{front_mm} mm"
+            if params.itemByName("job_stockOffsetBack"):
+                back_mm = float(stock_cfg.get("chuck_grip_mm", stock_cfg.get("z_bottom", 25.0)))
+                params.itemByName("job_stockOffsetBack").expression = f"{back_mm} mm"
+        else:
+            if params.itemByName("job_stockMode"):
+                params.itemByName("job_stockMode").expression = "'relativebox'"
+            if params.itemByName("job_stockOffsetSides"):
+                side_mm = float(stock_cfg.get("x_each_side", 1.0))
+                params.itemByName("job_stockOffsetSides").expression = f"{side_mm} mm"
+            if params.itemByName("job_stockOffsetTop"):
+                top_mm = float(stock_cfg.get("z_top", 1.0))
+                params.itemByName("job_stockOffsetTop").expression = f"{top_mm} mm"
+            if params.itemByName("job_stockOffsetBottom"):
+                bot_mm = float(stock_cfg.get("z_bottom", 2.0))
+                params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
 
         # 5. Apply .f3dhsm-template if provided
         if local_template and local_template.exists():
@@ -214,6 +236,15 @@ def execute_cam_task_on_main_thread(
             warnings.append(
                 "Geen .f3dhsm-template gekoppeld; lege CAM-setup met stock/opspanning opgeslagen in .f3d."
             )
+
+        # 5b. v4.5 Multi-Process chaining: add Op 2 MillingOperation with 'fromprecedingsetup' stock
+        if is_turning and bool(setup_plan.get("followup_milling")):
+            mill_input = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
+            mill_input.name = f"OP{setup_index + 1}_MILL_{task.get('part_name', 'PART')}"
+            mill_setup = cam.setups.add(mill_input)
+            m_params = mill_setup.parameters
+            if m_params.itemByName("job_stockMode"):
+                m_params.itemByName("job_stockMode").expression = "'fromprecedingsetup'"
 
         # 6. Generate toolpaths synchronously
         estimated_cycle_sec: Optional[float] = None

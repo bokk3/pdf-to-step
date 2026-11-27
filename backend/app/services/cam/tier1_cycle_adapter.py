@@ -61,13 +61,19 @@ class Tier1CycleAdapter(CAMBackend):
             return await self._fail(task_id, request, f"Machineprofiel '{request.machine_profile_id}' niet gevonden.")
 
         v = job["current_version"]
-        if not self.pipeline.spec_path(request.job_id, v).exists():
+        op2_tm_path = self.pipeline.job_dir(request.job_id) / "turn_mill" / "op2_part_spec.json"
+        if self.pipeline.spec_path(request.job_id, v).exists():
+            spec = self.pipeline.load_spec(request.job_id, v)
+        elif op2_tm_path.is_file():
+            from app.schemas.part_spec import PartSpec
+
+            spec = PartSpec.model_validate_json(op2_tm_path.read_text(encoding="utf-8"))
+        else:
             return await self._fail(
                 task_id,
                 request,
                 "Tier 1 (Cyclus-Templates) vereist een PartSpec; gebruik voor Dual-Input (.STEP + .PDF) Tier 2 (FreeCAD) of Tier 3 (Fusion Bridge).",
             )
-        spec = self.pipeline.load_spec(request.job_id, v)
         rp = self.pipeline.job_dir(request.job_id) / "versions" / f"v{v}" / "dfm_report.json"
         report = DFMReport.model_validate_json(rp.read_text(encoding="utf-8")) if rp.exists() else None
 
