@@ -54,6 +54,18 @@ async def make_quote(request: Request, job_id: str, body: QuoteRequest | None = 
     q = await _quote(request, job_id, body or QuoteRequest(), version)
     out = q.model_dump(mode="json")
     out["exports"] = {fmt: f"/api/jobs/{job_id}/quote/export.{fmt}?version={q.version}" for fmt in ("pdf", "csv")}
+    try:  # v3.0 webhook outbox: quote.calculated
+        from app.api.jobs import _store
+        from app.services.webhooks import emit_webhook_event
+
+        await emit_webhook_event(
+            _pipeline(request).s,
+            _store(request),
+            "quote.calculated",
+            {"job_id": job_id, "version": q.version, "currency": q.currency, "c_mat": q.c_mat},
+        )
+    except Exception:  # noqa: BLE001
+        pass
     return out
 
 

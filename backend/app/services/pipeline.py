@@ -792,6 +792,14 @@ class Pipeline:
         else:
             msg = f"v{version} faalt de geometriecontrole: " + "; ".join(i.message for i in report.errors)[:500]
         await self.emit(job_id, status, msg, 1.0, level="info" if status == "ready" else "error", data=summary)
+        if status == "ready":
+            try:  # v3.0 webhook outbox (best effort, never blocks the pipeline)
+                from app.services.webhooks import emit_webhook_event
+
+                await emit_webhook_event(self.s, self.store, "job.ready",
+                                         {"job_id": job_id, "version": version, "warnings": n_warn})
+            except Exception as exc:  # noqa: BLE001
+                log.debug("job.ready webhook enqueue failed: %s", exc)
         return status
 
     def _summary(self, job_id: str, version: int, result: dict[str, Any], critic) -> dict[str, Any]:

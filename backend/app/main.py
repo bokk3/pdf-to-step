@@ -12,7 +12,23 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import batches, drawings, feedback, health, jobs, quotes, revisions, shopfloor, softjaws, templates, tools
+from app.api import (
+    batches,
+    drawings,
+    feedback,
+    health,
+    integrations,
+    jobs,
+    kiosk,
+    nc,
+    qc,
+    quotes,
+    revisions,
+    shopfloor,
+    softjaws,
+    templates,
+    tools,
+)
 from app.config import PROJECT_ROOT, Settings, get_settings
 from app.db import JobStore
 from app.services.deepseek_client import LLMClient, make_client
@@ -49,11 +65,23 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
         from app.services.template_engine import ensure_builtins
 
         ensure_builtins(settings)
+        # v3.0: webhook outbox dispatcher + watch-folder daemon (local asyncio tasks, no broker)
+        from app.services.watchfolder import WatchfolderService
+        from app.services.webhooks import WebhookDispatcher
+
+        app.state.watchfolder = WatchfolderService(settings, store, app.state.pipeline)
+        app.state.webhook_dispatcher = WebhookDispatcher(settings, store)
+        if settings.watchfolder_enabled:
+            app.state.watchfolder.start()
+        if settings.webhook_worker_enabled:
+            app.state.webhook_dispatcher.start()
         log.info("DeepSeek: %s | data dir: %s", "enabled" if settings.llm_enabled else "MOCK (no API key)",
                  settings.data_dir)
         try:
             yield
         finally:
+            await app.state.watchfolder.stop()
+            await app.state.webhook_dispatcher.stop()
             await app.state.pipeline.shutdown()
 
     app = FastAPI(title="PDF-to-STEP CNC Generator", version="1.0.0", lifespan=lifespan)
@@ -68,6 +96,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
     app.include_router(revisions.router)
     app.include_router(quotes.router)
     app.include_router(feedback.router)
+    app.include_router(nc.router)  # v3.0
+    app.include_router(qc.router)
+    app.include_router(integrations.router)
+    app.include_router(kiosk.router)
 
     if FRONTEND_DIST.exists():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

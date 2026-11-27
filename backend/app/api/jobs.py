@@ -236,6 +236,15 @@ async def verify(request: Request, job_id: str) -> dict:
     import time
 
     await _store(request).update_job(job_id, verified_at=time.time())
+    try:  # v3.0 webhook outbox: job.approved
+        from app.auth_tailscale import resolve_user
+        from app.services.webhooks import emit_webhook_event
+
+        user = resolve_user(request.headers, pipeline.s)
+        await emit_webhook_event(pipeline.s, _store(request), "job.approved",
+                                 {"job_id": job_id, "version": v, "approved_by": user.login})
+    except Exception:  # noqa: BLE001
+        pass
     return {"job_id": job_id, "version": v, "verified": True, "diff": diff}
 
 
