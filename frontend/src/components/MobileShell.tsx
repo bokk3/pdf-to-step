@@ -27,6 +27,7 @@ function readHashTab(): Tab {
 const SOURCE_LABEL: Record<string, string> = {
   extraction: 'AI-extractie', reextract: 'AI-herextractie', self_heal: 'zelfherstel', critic: 'visuele correctie',
   complex_code: 'fallbackcode', user_edit: 'operator', dxf: 'DXF-import', step: 'STEP-import', sketch: 'schets',
+  template: 'sjabloon', manual: '2D-schetsbord',
 }
 
 interface Props {

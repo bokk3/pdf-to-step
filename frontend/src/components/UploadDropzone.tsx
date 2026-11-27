@@ -43,6 +43,24 @@ export default function UploadDropzone({ onUploaded }: Props) {
     }
   }
 
+  async function createBlank() {
+    setError(null)
+    setBusy('leeg onderdeel (2D-schetsbord)')
+    try {
+      const r = await api.blankJob()
+      try {
+        localStorage.setItem('pts.sketchpad', '1')
+      } catch {
+        /* private mode */
+      }
+      onUploaded(r.job_id)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <div className="space-y-2">
       <div
@@ -105,6 +123,11 @@ export default function UploadDropzone({ onUploaded }: Props) {
         <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden"
           onChange={(e) => void upload(e.target.files)} />
       </div>
+      <button type="button" className={`btn w-full justify-center border-sky-800/80 text-sky-200 ${touch ? 'min-h-11' : ''}`}
+        disabled={!!busy} onClick={() => void createBlank()}
+        title="Start vanaf een lege plaat van 150 × 80 × 20 mm in het 2D-schetsbord (geen AI)">
+        + Nieuw leeg onderdeel (2D Schetsbord)
+      </button>
     </div>
   )
 }

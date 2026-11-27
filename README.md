@@ -58,6 +58,15 @@ STEP ──► your own B-Rep, moved to the datum, features recognised for DFM +
   plus a classified feature diff (`BREAKING_CAM`, `GEOMETRY_CHANGE`, `METADATA_ONLY`) and a 1-page PDF.
 - **Quoting**: deterministic cycle time and cost with quantity price breaks, 3-axis vs 5-axis, every euro traced to
   a volume, area, hole, setup and rate (`/settings/rates`); PDF / CSV export.
+- **Parametric templates** (`/templates`): recurring parts (adapter plate, bolt-circle flange, pillow block, spacer
+  bushing, fixture subplate, or any job saved as a template) from 4-12 values, with live constraint checks; formulas
+  run in a whitelist-only AST evaluator, never `eval`. Zero AI, STEP + ISO drawing in about a second.
+- **2D sketchpad** in the spec editor ("Schets"): draw on any face or tilted plane with snapping, drag / resize
+  handles, bolt-circle tool, hidden outlines of the opposite face, live DFM / confidence markers, shared undo / redo
+  with the form and optional auto-rebuild. "+ Leeg onderdeel" starts a part from scratch.
+- **Self-learning loop** (`/accuracy`): per-feature AI accuracy, recurring mistakes, one-click promotion of a
+  corrected job into a golden dataset, verified pitfalls fed back into the extraction prompt (few-shot, <= 1200
+  tokens), versioned prompts and an A/B golden benchmark (`roundtrip_bench --include-golden --few-shot on,off`).
 - **Correction telemetry**: every operator edit and "Markeer gecontroleerd" is diffed against the AI reading
   (`GET /api/metrics/accuracy`), the raw data for the planned self-learning loop.
 - **EN ISO 2D drawings**: first-angle views + isometric, baseline dimensions from the datum, ISO callouts,
@@ -123,6 +132,7 @@ All settings live in `.env` (see [.env.example](.env.example)). The most importa
 | `PUBLIC_TAILSCALE_URL` | – | base URL for the shopfloor QR codes (e.g. your tailnet URL); empty = no QR |
 | `MAX_CONCURRENT_JOBS` | `2` | batch children running at once (RAM / CPU guard) |
 | `BATCH_PART_NUMBER_REGEX` / `BATCH_SHEET_REGEX` | built-in | extra title-block patterns for the batch splitter |
+| `ENABLE_FEW_SHOT_HINTS` / `FEW_SHOT_MAX_EXAMPLES` / `FEW_SHOT_MAX_TOKENS` | `true` / `2` / `1200` | golden-dataset pitfalls in the extraction prompt |
 
 ## API
 
@@ -147,6 +157,10 @@ All settings live in `.env` (see [.env.example](.env.example)). The most importa
 | `GET` | `/api/parts/{part_number}/revisions` | all jobs of a drawing number, oldest first |
 | `POST` | `/api/revisions/diff` | `{job_old_id, job_new_id}` -> B-Rep + semantic diff, GLB and PDF URLs |
 | `POST` | `/api/jobs/{id}/quote` | price breaks; `GET /api/jobs/{id}/quote/export.pdf` · `.csv`; `GET`·`PUT /api/config/shop-rates` |
+| `GET` | `/api/templates` · `/api/templates/{id}` | template gallery; `POST …/preview`, `POST …/instantiate`, `POST /api/templates/from-job/{job}` |
+| `POST` | `/api/jobs/blank` | empty PartSpec 2.0 job to draft in the sketchpad |
+| `GET` | `/api/feedback/dashboard` · `/corrections` | accuracy per feature type, failure modes; `POST /api/feedback/{id}/promote` |
+| `GET` · `POST` | `/api/prompts` · `/api/prompts/{v}/activate` | prompt registry; `POST /api/benchmarks/run-golden` A/B run |
 | `GET` | `/api/metrics/accuracy` | verified jobs, untouched-pass rate, corrections per feature type |
 | `GET` | `/api/health?deep=true` | OCCT + DeepSeek connectivity |
 
@@ -167,7 +181,7 @@ upload the STEP itself.
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest        # ~180 tests, offline (DeepSeek mocked), ~8 min
+cd backend && .venv/bin/python -m pytest        # ~240 tests, offline (DeepSeek mocked), ~13 min
 python tests/fixtures/make_fixtures.py         # regenerate the sample drawing + expected specs
 
 # round-trip extraction benchmark (DRAWING_SPEC phase 2): synthetic ISO drawings + fixtures -> pipeline -> diff
@@ -225,8 +239,8 @@ scripts/                    service.ps1, start_tailscale.{sh,ps1}, dev.{sh,ps1}
 
 Working end to end on 2.5D prismatic milling parts: PDF, DXF, STEP and paper-sketch intake, EN ISO 2D drawings and a
 round-trip extraction benchmark, a live 2D preview in the spec editor, the v1.5 CAM / shopfloor package (coloured
-STEP, tool-library DFM, stock advice, setup sheets, QR tablet view, batch intake, correction telemetry) and v2.0
-(multi-sided and 3+2 parts, setup plans, softjaws, revision diff, quoting). Next (see [ROADMAP.md](ROADMAP.md)):
-v2.5, the learning loop on the correction telemetry.
+STEP, tool-library DFM, stock advice, setup sheets, QR tablet view, batch intake, correction telemetry) v2.0
+(multi-sided and 3+2 parts, setup plans, softjaws, revision diff, quoting) and v2.5 (self-learning loop,
+parametric templates, 2D sketchpad). See [ROADMAP.md](ROADMAP.md).
 
 No license has been chosen yet; until then all rights are reserved by the author.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { navigate } from '../router'
 import type { JobDetail } from '../types/partSpec'
+import SaveTemplateModal from './SaveTemplateModal'
 import SoftjawModal from './SoftjawModal'
 
 /** v2.0 job actions: Op 2 softjaws, quote calculator and "compare with previous rev" (same part number). */
@@ -13,6 +14,7 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
   full?: boolean
 }) {
   const [previous, setPrevious] = useState<{ id: string; rev: string | null } | null>(null)
+  const [saveTpl, setSaveTpl] = useState(false)
   const built = !!job.artifacts['model.step'] && job.status === 'ready'
 
   useEffect(() => {
@@ -44,6 +46,8 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
           Vergelijk met rev {previous.rev ?? 'vorige'}
         </a>
       )}
+      <button className={cls} onClick={() => setSaveTpl(true)} title="Deze job als herbruikbaar sjabloon met parameters">Als sjabloon</button>
+      {saveTpl && job.part_spec && <SaveTemplateModal job={job} onClose={() => setSaveTpl(false)} />}
       {softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
     </>
   )

@@ -16,6 +16,7 @@ import VerifyButton from './components/VerifyButton'
 import SetupPlanPanel from './components/SetupPlanPanel'
 import V2Actions from './components/V2Actions'
 import { MOBILE_QUERY, useMediaQuery } from './hooks/useMediaQuery'
+import { navigate } from './router'
 import type { JobDetail, JobSummary, PipelineEvent } from './types/partSpec'
 import { TERMINAL } from './types/partSpec'
 
@@ -29,6 +30,8 @@ const SOURCE_LABEL: Record<string, string> = {
   dxf: 'DXF-import',
   step: 'STEP-import',
   sketch: 'schets',
+  template: 'sjabloon',
+  manual: '2D-schetsbord',
 }
 
 function readHashJob(): string | null {
@@ -199,13 +202,26 @@ export default function App() {
 
         <main className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
           {!job ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-500">
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-slate-500">
               <p className="text-lg text-slate-300">Upload een 2D-werktekening om te beginnen</p>
               <p className="max-w-lg text-sm">
                 Tekstlaag, vectoren en 300 DPI-tegels gaan naar het vision-model, dat een getypeerde PartSpec invult. Een
                 deterministische build123d-compiler maakt daar een native B-Rep STEP van; de verifier controleert geometrie en
                 maakbaarheid.
               </p>
+              <div className="mt-1 flex flex-wrap justify-center gap-2">
+                <button className="btn btn-primary" onClick={() => {
+                  void api.blankJob().then((r) => {
+                    try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
+                    onUploaded(r.job_id)
+                  })
+                }}>
+                  Nieuw leeg onderdeel (2D Schetsbord)
+                </button>
+                <a className="btn" href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates') }}>
+                  Parametrische sjablonen
+                </a>
+              </div>
             </div>
           ) : (
             <>

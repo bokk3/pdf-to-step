@@ -7,6 +7,8 @@ import ToolLibraryPage from './components/ToolLibraryPage'
 import QuoteCalculatorPage from './pages/QuoteCalculatorPage'
 import RevisionDiffPage from './pages/RevisionDiffPage'
 import SettingsPage from './pages/SettingsPage'
+import TemplatesPage from './pages/TemplatesPage'
+import AccuracyDashboardPage from './pages/AccuracyDashboardPage'
 import { usePath } from './router'
 import './index.css'
 
@@ -21,6 +23,9 @@ function Root() {
   if (cmp) return <RevisionDiffPage oldId={cmp[1]} newId={cmp[2]} />
   const quote = path.match(/^\/quote\/([a-f0-9]+)\/?$/)
   if (quote) return <QuoteCalculatorPage jobId={quote[1]} />
+  const tpl = path.match(/^\/templates(?:\/([a-z0-9_-]+))?\/?$/)
+  if (tpl) return <TemplatesPage templateId={tpl[1] ?? null} />
+  if (/^\/accuracy\/?$/.test(path)) return <AccuracyDashboardPage />
   const settings = path.match(/^\/settings(?:\/(vises|rates))?\/?$/)
   if (settings) return <SettingsPage tab={(settings[1] as 'vises' | 'rates') ?? 'vises'} />
   return <App />
