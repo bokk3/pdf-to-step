@@ -4,11 +4,14 @@ import DfmWarningsPanel from './components/DfmWarningsPanel'
 import FeatureEditor from './components/FeatureEditor'
 import IsoDrawing, { DrawingSourceToggle, withTick, type DrawingSource } from './components/IsoDrawing'
 import JobList from './components/JobList'
+import Accessibility5AxPanel from './components/Accessibility5AxPanel'
 import CamOrchestratorPanel from './components/CamOrchestratorPanel'
 import Dfm3DOverlayPanel, { type DfmHighlightMap } from './components/Dfm3DOverlayPanel'
 import DualInputUpload, { ComplexityGatekeeperBanner } from './components/DualInputUpload'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
+import MultiSetupHandoffCard from './components/MultiSetupHandoffCard'
 import QcReportPanel from './components/QcReportPanel'
+import QuoteV2Panel from './components/QuoteV2Panel'
 import StepFaceBinder from './components/StepFaceBinder'
 import StepImportNote from './components/StepImportNote'
 import TurnMillSetupPanel, { TurnMillUploadCard } from './components/TurnMillSetupPanel'
@@ -58,7 +61,9 @@ export default function App() {
   const [drawingSource, setDrawingSource] = useState<DrawingSource>('original')
   const [softjawsOpen, setSoftjawsOpen] = useState(false)
   const [dfmHighlights, setDfmHighlights] = useState<DfmHighlightMap>({})
+  const [accFaceColors, setAccFaceColors] = useState<Record<number, string>>({})
   const [qcTick, setQcTick] = useState(0)
+  const [quoteTick, setQuoteTick] = useState(0)
   const refreshTimer = useRef<number | undefined>(undefined)
 
   const loadJobs = useCallback(() => api.listJobs().then(setJobs).catch(() => undefined), [])
@@ -86,6 +91,7 @@ export default function App() {
     window.location.hash = jobId ? `job=${jobId}` : ''
     setSelectedFeature(null)
     setDfmHighlights({})
+    setAccFaceColors({})
   }, [jobId])
 
   useEffect(() => { // shared links / back button: #job=<id> selects that job without a reload
@@ -312,6 +318,7 @@ export default function App() {
                   <StepFaceBinder
                     job={job}
                     dfmHighlights={dfmHighlights}
+                    extraFaceColors={accFaceColors}
                     onBindingsUpdated={() => void loadJob()}
                     onXcafExported={() => {
                       setQcTick((t) => t + 1)
@@ -387,10 +394,23 @@ export default function App() {
               )}
 
               {job.current_version > 0 && job.status === 'ready' && (
-                <div className="grid gap-3 xl:grid-cols-2">
-                  <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
-                  <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
-                </div>
+                <>
+                  <div className="grid gap-3 xl:grid-cols-2">
+                    <Accessibility5AxPanel
+                      jobId={job.job_id}
+                      onFaceColorsChange={job.input_mode === 'dual_input' ? setAccFaceColors : undefined}
+                    />
+                    <MultiSetupHandoffCard
+                      jobId={job.job_id}
+                      onHandoffChanged={() => setQuoteTick((t) => t + 1)}
+                    />
+                  </div>
+                  <QuoteV2Panel jobId={job.job_id} refreshKey={quoteTick} />
+                  <div className="grid gap-3 xl:grid-cols-2">
+                    <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
+                    <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
+                  </div>
+                </>
               )}
             </>
           )}

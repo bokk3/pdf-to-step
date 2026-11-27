@@ -292,6 +292,38 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  // ---- v4.8 5-Axis Accessibility, Multi-Setup Fusion Handoff & Quoting v2 ---------------------------
+  runAccessibility: (jobId: string, kinematics?: Partial<KinematicConfig>) =>
+    request<AccessibilityReport>(`/api/jobs/${jobId}/accessibility`, {
+      method: 'POST',
+      body: JSON.stringify(kinematics ? { kinematics } : {}),
+    }),
+  getAccessibility: (jobId: string) => request<AccessibilityReport>(`/api/jobs/${jobId}/accessibility`),
+  planMultiSetup: (jobId: string, body: { prefer_turnmill_cy?: boolean } = {}) =>
+    request<MultiSetupPlan>(`/api/jobs/${jobId}/multi-setup/plan`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getMultiSetup: (jobId: string) => request<MultiSetupState>(`/api/jobs/${jobId}/multi-setup`),
+  sendMultiSetupToFusion: (
+    jobId: string,
+    body: { machine_profile_id?: string; prefer_turnmill_cy?: boolean; plan?: MultiSetupPlan } = {},
+  ) =>
+    request<MultiSetupHandoffStatus>(`/api/jobs/${jobId}/multi-setup/send-to-fusion`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  approveMultiSetupHandoff: (jobId: string, handoffId: string, checked_item_ids: string[] = []) =>
+    request<MultiSetupHandoffStatus>(`/api/jobs/${jobId}/multi-setup/${encodeURIComponent(handoffId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ checked_item_ids }),
+    }),
+  computeQuoteV2: (jobId: string, body: { material?: string; prefer_turnmill_cy?: boolean } = {}) =>
+    request<MultiMachineQuoteResult>(`/api/jobs/${jobId}/quote-v2`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getQuoteV2: (jobId: string) => request<MultiMachineQuoteResult>(`/api/jobs/${jobId}/quote-v2`),
 }
 
 /**
@@ -1033,4 +1065,142 @@ export interface TurnMillState {
   setup_plan: TurnMillSetupPlan | null
   has_op2_milling_spec: boolean
   nc_files: { filename: string; download_url: string }[]
+}
+
+// ---- v4.8 5-Axis Accessibility, Multi-Setup Fusion Handoff & Quoting v2 ---------------------------
+export type MachineClassV2 = 'lathe_2ax' | 'mill_3ax' | 'mill_5ax' | 'turnmill_cy'
+export type RecommendedMachineRoute =
+  | '3_axis'
+  | '3plus2_5axis'
+  | '5axis_simultaneous'
+  | 'lathe_plus_3axis'
+  | 'lathe_plus_5axis'
+export interface KinematicConfig {
+  profile_id: string
+  a_min_deg: number
+  a_max_deg: number
+  c_continuous: boolean
+  angle_cluster_deg: number
+  max_accessible_dot_angle_deg: number
+}
+export interface IndexedOrientation {
+  orientation_id: string
+  label: string
+  approach_vector: [number, number, number]
+  a_deg: number
+  c_deg: number
+  spa_deg: number
+  spb_deg: number
+  spc_deg: number
+  within_machine_limits: boolean
+  requires_reclamp_setup: boolean
+  covered_face_indices: number[]
+  covered_area_mm2: number
+}
+export interface AccessibilityReport {
+  job_id: string
+  kinematic_profile_id: string
+  recommended_route: RecommendedMachineRoute
+  setup_count_3ax: number
+  setup_count_5ax: number
+  requires_5ax_simultaneous: boolean
+  rotational_hint: boolean
+  orientations: IndexedOrientation[]
+  simultaneous_5ax_face_indices: number[]
+  unreachable_face_indices: number[]
+  notes: string[]
+}
+export interface LinkedSetupSpec {
+  setup_index: number
+  name: string
+  process: 'turning' | 'milling_3ax' | 'milling_3plus2' | 'milling_5ax'
+  machine_class: MachineClassV2
+  stock_from_preceding_setup: boolean
+  fixture_artifact: string | null
+  fusion_template_name: string | null
+  indexed_orientations: IndexedOrientation[]
+  estimated_tool_count: number
+  stock_removal_share: number
+  complexity_mode: 'prismatic_2_5d' | 'indexed_3plus2' | 'simultaneous_5ax'
+}
+export interface MultiSetupPlan {
+  job_id: string
+  part_name: string
+  material: string
+  setups: LinkedSetupSpec[]
+  requires_cam_human_review: boolean
+  review_reasons: string[]
+}
+export interface HolderCollisionFinding {
+  setup_index: number
+  operation_name: string
+  severity: 'WARNING' | 'ERROR'
+  kind: 'holder_collision' | 'shaft_rub' | 'excessive_stickout' | 'toolpath_error'
+  tool_number: number | null
+  tool_diameter_mm: number | null
+  stickout_mm: number | null
+  ld_ratio: number | null
+  message: string
+}
+export interface HandoffChecklistItem {
+  item_id: string
+  severity: 'INFO' | 'WARNING' | 'ERROR'
+  category: 'fixture' | 'collision' | 'simultaneous_5ax' | 'thin_wall' | 'simulation'
+  description: string
+  checked: boolean
+}
+export interface MultiSetupHandoffStatus {
+  handoff_id?: string
+  id?: string
+  job_id: string
+  cam_task_id?: string | null
+  status: 'PLANNED' | 'RUNNING' | 'READY_FOR_CAM_REVIEW' | 'APPROVED' | 'FAILED'
+  can_auto_release_nc: boolean
+  f3d_filename: string | null
+  f3d_download_url?: string | null
+  collisions: HolderCollisionFinding[]
+  checklist: HandoffChecklistItem[]
+  setup_cycle_times?: Record<string, number>
+  approved_by: string | null
+  approved_at: string | null
+}
+export interface MultiSetupState {
+  job_id: string
+  plan: MultiSetupPlan | null
+  latest_handoff: MultiSetupHandoffStatus | null
+  handoffs: MultiSetupHandoffStatus[]
+}
+export interface SetupCostLine {
+  setup_index: number
+  name: string
+  machine_class: MachineClassV2
+  hourly_rate_eur: number
+  setup_minutes: number
+  programming_minutes: number
+  cycle_minutes_per_part: number
+  cycle_time_source: 'mrr_estimated' | 'cam_verified'
+  one_time_cost_eur: number
+  recurring_cost_per_part_eur: number
+}
+export interface QuantityBreakPrice {
+  quantity: number
+  unit_price_eur: number
+  total_price_eur: number
+  lead_hours_total: number
+}
+export interface MultiMachineQuoteResult {
+  job_id: string
+  material: string
+  matched_material_key: string
+  source: 'mrr_estimated' | 'cam_verified'
+  currency: string
+  raw_weight_kg: number
+  finished_weight_kg: number
+  chip_weight_kg: number
+  material_cost_per_part_eur: number
+  qc_cost_per_part_eur: number
+  total_one_time_setup_prog_eur: number
+  total_cycle_minutes_per_part: number
+  setup_lines: SetupCostLine[]
+  quantity_breaks: QuantityBreakPrice[]
 }

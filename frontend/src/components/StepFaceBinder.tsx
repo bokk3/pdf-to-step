@@ -18,6 +18,8 @@ THREE.Object3D.DEFAULT_UP.set(0, 0, 1)
 interface Props {
   job: JobDetail
   dfmHighlights?: DfmHighlightMap
+  /** v4.8: per-face hex colors for 3+2 indexed orientations & 5-axis simultaneous magenta zones */
+  extraFaceColors?: Record<number, string>
   onBindingsUpdated?: () => void
   onXcafExported?: () => void
 }
@@ -35,7 +37,13 @@ const COLOR_CANDIDATE = '#f59e0b'
 const COLOR_OTHER_BOUND = '#0d9488'
 const COLOR_DEFAULT = '#94a3b8'
 
-export default function StepFaceBinder({ job, dfmHighlights = {}, onBindingsUpdated, onXcafExported }: Props) {
+export default function StepFaceBinder({
+  job,
+  dfmHighlights = {},
+  extraFaceColors = {},
+  onBindingsUpdated,
+  onXcafExported,
+}: Props) {
   const [bindingResult, setBindingResult] = useState<DualInputBindingResult | null>(null)
   const [inventory, setInventory] = useState<StepGeometryInventory | null>(null)
   const [selectedCalloutId, setSelectedCalloutId] = useState<string | null>(null)
@@ -457,6 +465,7 @@ export default function StepFaceBinder({ job, dfmHighlights = {}, onBindingsUpda
                     candidateFaces={candidateFaces}
                     otherBoundFaces={otherBoundFaces}
                     dfmHighlights={dfmHighlights}
+                    extraFaceColors={extraFaceColors}
                     hoveredFace={hoveredFace}
                     onFaceClick={handleFaceClick}
                     onFaceHover={setHoveredFace}
@@ -521,6 +530,7 @@ interface ModelProps {
   candidateFaces: Set<number>
   otherBoundFaces: Set<number>
   dfmHighlights: DfmHighlightMap
+  extraFaceColors: Record<number, string>
   hoveredFace: number | null
   onFaceClick: (faceIdx: number) => void
   onFaceHover: (faceIdx: number | null) => void
@@ -535,6 +545,7 @@ function FaceSelectableModel({
   candidateFaces,
   otherBoundFaces,
   dfmHighlights,
+  extraFaceColors,
   hoveredFace,
   onFaceClick,
   onFaceHover,
@@ -591,6 +602,10 @@ function FaceSelectableModel({
         hex = COLOR_CANDIDATE
         emissive = '#78350f'
         emissiveIntensity = 0.25
+      } else if (extraFaceColors[faceIdx]) {
+        hex = extraFaceColors[faceIdx]
+        emissive = hex
+        emissiveIntensity = 0.25
       } else if (dfmHighlights[faceIdx]) {
         const cat = dfmHighlights[faceIdx]
         hex = DFM3D_CATEGORY_META[cat]?.colorHex ?? '#ef4444'
@@ -620,6 +635,7 @@ function FaceSelectableModel({
     candidateFaces,
     otherBoundFaces,
     dfmHighlights,
+    extraFaceColors,
     hoveredFace,
     wireframe,
     edges,
