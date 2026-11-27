@@ -186,14 +186,62 @@ class Tier2FreeCADAdapter(CAMBackend):
         jd = self.pipeline.job_dir(request.job_id)
         step_path = jd / "versions" / f"v{v}" / "model.step"
         if not step_path.is_file():
+            step_path = jd / "dual_input" / "annotated_model.step"
+        if not step_path.is_file():
+            step_path = jd / "original.step"
+        if not step_path.is_file():
             step_path = jd / "model.step"
         if not step_path.is_file():
             return await self._fail(task_id, request, "Geen model.step gevonden voor deze job.")
 
-        spec = self.pipeline.load_spec(request.job_id, v)
+        if self.pipeline.spec_path(request.job_id, v).exists():
+            spec = self.pipeline.load_spec(request.job_id, v)
+            part_spec_payload: dict[str, Any] = spec.model_dump(mode="json")
+            part_name = spec.part_name or request.job_id
+            mat_raw = spec.material
+        else:
+            # Dual-Input (.STEP + .PDF) fallback: synthesize minimal manifest from B-Rep inventory + PDF annotations
+            inv_path = jd / "dual_input" / "step_inventory.json"
+            ann_path = jd / "dual_input" / "pdf_annotations.json"
+            inv_data = json.loads(inv_path.read_text(encoding="utf-8")) if inv_path.is_file() else {}
+            ann_data = json.loads(ann_path.read_text(encoding="utf-8")) if ann_path.is_file() else {}
+            bmin = inv_data.get("bbox_min") or [0.0, 0.0, 0.0]
+            bmax = inv_data.get("bbox_max") or [100.0, 100.0, 20.0]
+            synth_features: list[dict[str, Any]] = []
+            for grp in inv_data.get("cylinder_groups") or []:
+                ax = grp.get("axis") or [0.0, 0.0, 1.0]
+                if grp.get("is_internal") and abs(float(ax[2])) > 0.99:
+                    for c_idx, ctr in enumerate(grp.get("centers") or [], start=1):
+                        synth_features.append({
+                            "id": f"STEP_{grp.get('group_id', 'H')}_{c_idx}",
+                            "type": "hole",
+                            "center_x": float(ctr[0]),
+                            "center_y": float(ctr[1]),
+                            "diameter": float(grp.get("diameter_mm", 0.0)),
+                            "depth": grp.get("depth_mm"),
+                        })
+            has_freeform = any(
+                f.get("surface_type") in ("bspline", "sphere", "torus")
+                for f in (inv_data.get("faces") or [])
+            )
+            part_name = ann_data.get("part_name") or ann_data.get("part_number") or Path(job["filename"]).stem
+            mat_raw = ann_data.get("material") or "Aluminum"
+            part_spec_payload = {
+                "part_name": part_name,
+                "material": mat_raw,
+                "stock": {
+                    "length_x": round(float(bmax[0]) - float(bmin[0]), 3),
+                    "width_y": round(float(bmax[1]) - float(bmin[1]), 3),
+                    "thickness_z": round(float(bmax[2]) - float(bmin[2]), 3),
+                },
+                "features": synth_features,
+                "requires_complex_3d_fallback": has_freeform,
+                "source_mode": "dual_input",
+            }
+
         rp = jd / "versions" / f"v{v}" / "dfm_report.json"
         report = DFMReport.model_validate_json(rp.read_text(encoding="utf-8")) if rp.exists() else None
-        mat_grp = material_group(spec.material)
+        mat_grp = material_group(mat_raw)
 
         # Keep FreeCAD ToolBits synced with tools.json
         tb_dir = freecad_toolbits_dir(self.settings)
@@ -227,7 +275,7 @@ class Tier2FreeCADAdapter(CAMBackend):
             "job_id": request.job_id,
             "setup_index": request.setup_index,
             "step_path": str(step_path.resolve()),
-            "part_spec": spec.model_dump(mode="json"),
+            "part_spec": part_spec_payload,
             "setup_plan": setup_plan_payload,
             "tools": tools_for_freecad_worker(self.settings, mat_grp, profile),
             "toolbits_dir": str(tb_dir.resolve()),
@@ -289,7 +337,7 @@ class Tier2FreeCADAdapter(CAMBackend):
                 nc_text=raw_nc,
                 dialect=profile.dialect,
                 backend_label=f"Tier 2 (FreeCAD {out_data.get('freecad_version') or '1.1'} Headless)",
-                part_name=spec.part_name or request.job_id,
+                part_name=part_name,
                 setup_index=request.setup_index,
                 machine_profile_id=profile.id,
                 warnings=warnings,

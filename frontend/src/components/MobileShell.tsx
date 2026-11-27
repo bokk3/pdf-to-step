@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Health } from '../api/client'
 import type { JobDetail, JobSummary, PipelineEvent } from '../types/partSpec'
+import CamOrchestratorPanel from './CamOrchestratorPanel'
+import Dfm3DOverlayPanel, { type DfmHighlightMap } from './Dfm3DOverlayPanel'
 import DfmWarningsPanel from './DfmWarningsPanel'
+import DualInputUpload, { ComplexityGatekeeperBanner } from './DualInputUpload'
 import FeatureEditor from './FeatureEditor'
 import IsoDrawing from './IsoDrawing'
 import VerifyButton from './VerifyButton'
+import QcReportPanel from './QcReportPanel'
 import SetupPlanPanel from './SetupPlanPanel'
+import StepFaceBinder from './StepFaceBinder'
 import V2Actions from './V2Actions'
 import MissingDimensionsModal from './MissingDimensionsModal'
 import StepImportNote from './StepImportNote'
@@ -62,6 +67,8 @@ export default function MobileShell(p: Props) {
   const [tab, setTab] = useState<Tab>(readHashTab)
   const [jobsOpen, setJobsOpen] = useState(false)
   const [softjawsOpen, setSoftjawsOpen] = useState(false)
+  const [dfmHighlights, setDfmHighlights] = useState<DfmHighlightMap>({})
+  const [qcTick, setQcTick] = useState(0)
   const firstJob = useRef(job?.job_id ?? window.location.hash.match(/job=([a-f0-9]+)/)?.[1])
 
   // a different job starts on the status tab (the initial one keeps a deep-linked #…&tab=)
@@ -69,6 +76,7 @@ export default function MobileShell(p: Props) {
     if (job?.job_id && job.job_id !== firstJob.current) {
       firstJob.current = job.job_id
       setTab('status')
+      setDfmHighlights({})
     }
   }, [job?.job_id])
 
@@ -184,14 +192,15 @@ export default function MobileShell(p: Props) {
             {job.status === 'failed' && job.error && (
               <div className="rounded-lg border border-rose-800 bg-rose-500/10 p-3 text-sm text-rose-200">{job.error}</div>
             )}
+            <ComplexityGatekeeperBanner job={job} onReload={p.onReload} />
             <MissingDimensionsModal job={job} onRebuilt={p.onRebuilt} touch />
             {job.step_import && <StepImportNote complete={job.step_import.complete} />}
 
-            {(art['model.step'] || art['drawing.pdf']) && (
+            {job.input_mode !== 'dual_input' && (art['model.step'] || art['drawing.pdf']) && (
               <IsoDrawing variant="card" job={job} running={p.running} tick={p.renderTick} onGenerated={p.onDrawing} />
             )}
 
-            {art['model.step'] && (
+            {job.input_mode !== 'dual_input' && art['model.step'] && (
               <div className="grid grid-cols-2 gap-2">
                 {art['setup_sheet.pdf'] && <a className="btn" href={art['setup_sheet.pdf']} target="_blank" rel="noreferrer">Instelblad</a>}
                 <a className="btn" href={`/shopfloor/${job.job_id}`}>Werkplaatsweergave</a>
@@ -199,7 +208,7 @@ export default function MobileShell(p: Props) {
                 <V2Actions job={job} running={p.running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} full />
               </div>
             )}
-            {job.current_version > 0 && job.status === 'ready' && (
+            {job.input_mode !== 'dual_input' && job.current_version > 0 && job.status === 'ready' && (
               <SetupPlanPanel jobId={job.job_id} version={job.version} tick={p.renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />
             )}
 
@@ -215,13 +224,27 @@ export default function MobileShell(p: Props) {
           </div>
         )}
         {tab === 'model' && (
-          <div className="h-full p-2">
-            <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={p.orthoUrl} bboxMax={p.bboxMax} floorZ={p.floorZ} />
+          <div className="scroll-thin h-full overflow-y-auto p-2">
+            {job.input_mode === 'dual_input' ? (
+              <StepFaceBinder
+                job={job}
+                dfmHighlights={dfmHighlights}
+                onBindingsUpdated={p.onReload}
+                onXcafExported={() => {
+                  setQcTick((t) => t + 1)
+                  p.onReload()
+                }}
+              />
+            ) : (
+              <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={p.orthoUrl} bboxMax={p.bboxMax} floorZ={p.floorZ} />
+            )}
           </div>
         )}
         {tab === 'spec' && (
-          <div className="h-full p-2">
-            {spec ? (
+          <div className="scroll-thin h-full overflow-y-auto p-2">
+            {job.input_mode === 'dual_input' ? (
+              <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+            ) : spec ? (
               <FeatureEditor jobId={job.job_id} spec={spec} version={job.version} report={report}
                 selectedId={p.selectedFeature} onSelect={p.setSelectedFeature} busy={p.running}
                 onRebuilt={p.onRebuilt} onReextract={() => { setTab('status'); p.onReextract() }} />
@@ -231,9 +254,19 @@ export default function MobileShell(p: Props) {
           </div>
         )}
         {tab === 'check' && (
-          <div className="h-full p-2">
-            <DfmWarningsPanel report={report} ambiguities={spec?.ambiguities ?? []} critic={p.viewVersion === null ? job.critic : null}
-              selectedFeature={p.selectedFeature} onSelectFeature={openFeature} />
+          <div className="scroll-thin h-full space-y-3 overflow-y-auto p-2">
+            {job.input_mode === 'dual_input' ? (
+              <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+            ) : (
+              <DfmWarningsPanel report={report} ambiguities={spec?.ambiguities ?? []} critic={p.viewVersion === null ? job.critic : null}
+                selectedFeature={p.selectedFeature} onSelectFeature={openFeature} />
+            )}
+            {job.current_version > 0 && job.status === 'ready' && (
+              <>
+                <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
+                <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
+              </>
+            )}
           </div>
         )}
       </main>
@@ -282,6 +315,7 @@ function HomeScreen(p: Props & { onClose?: () => void; onPick: (id: string) => v
       </header>
       <div className="scroll-thin pb-safe min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-3">
         <UploadDropzone onUploaded={p.onUploaded} />
+        <DualInputUpload onUploaded={p.onUploaded} />
         <section>
           <h2 className="field-label px-1">Recente jobs</h2>
           <JobList jobs={p.jobs} selectedId={p.job?.job_id ?? null} onSelect={p.onPick} large />
@@ -348,13 +382,13 @@ function Tile({ label, sub, value, tone, onClick }: { label: string; sub?: strin
 
 function StatusDot({ status, running }: { status: string; running: boolean }) {
   const cls = running ? 'animate-pulse bg-sky-400' : status === 'ready' ? 'bg-emerald-400' : status === 'failed' ? 'bg-rose-500'
-    : status === 'awaiting_dimensions' ? 'bg-amber-400' : 'bg-slate-500'
+    : (status === 'awaiting_dimensions' || status === 'awaiting_step') ? 'bg-amber-400' : 'bg-slate-500'
   return <span className={`h-2 w-2 shrink-0 rounded-full ${cls}`} />
 }
 
 function StatusBadge({ status, running }: { status: string; running: boolean }) {
   const cls = running ? 'bg-sky-500/15 text-sky-200' : status === 'ready' ? 'bg-emerald-500/15 text-emerald-300'
-    : status === 'awaiting_dimensions' ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'
+    : (status === 'awaiting_dimensions' || status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'
   return <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-medium ${cls}`}>{STATUS_LABEL[status] ?? status}</span>
 }
 

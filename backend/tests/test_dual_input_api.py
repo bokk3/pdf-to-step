@@ -144,3 +144,91 @@ def test_complexity_gatekeeper_pauses_single_pdf_and_attaches_step(client_factor
         assert att_body["input_mode"] == "dual_input"
         assert att_body["status"] == "ready"
         assert att_body["bindings"]["auto_matched_count"] >= 1
+
+
+def test_dual_input_cam_recommend_and_tier2_without_partspec(client_factory, tmp_path: Path, monkeypatch):
+    """Dual-Input jobs (without PartSpec) must support CAM recommendation, Tier 1 clean failure & Tier 2 FreeCAD."""
+    from types import SimpleNamespace
+
+    from app.services.cam import tier2_freecad_adapter as t2
+
+    step_bytes = build_wheel_hub_step(tmp_path / "hub.step").read_bytes()
+    pdf_bytes = _make_drawing_pdf(
+        tmp_path / "hub.pdf",
+        ["WHEEL HUB", "Material: AlMgSi1 (6082-T6)", "Centerbore: Ø66.6 H7", "5x M14x1.5 PCD 112"],
+    )
+
+    captured_manifest: dict = {}
+
+    def fake_run(cmd, env=None, capture_output=True, text=True, timeout=180):
+        in_path = Path(env["FC_CAM_JOB_JSON"])
+        data = json.loads(in_path.read_text(encoding="utf-8"))
+        captured_manifest.update(data)
+        Path(data["out_nc_path"]).write_text("0 BEGIN PGM HUB MM\n1 END PGM HUB MM\n", encoding="utf-8")
+        Path(data["out_fcstd_path"]).write_bytes(b"PK\x03\x04FAKE_FCSTD")
+        Path(data["out_manifest_path"]).write_text(
+            json.dumps({
+                "status": "ok",
+                "task_id": data["task_id"],
+                "freecad_version": "1.1.0",
+                "ocl_available": True,
+                "out_fcstd_path": data["out_fcstd_path"],
+                "out_nc_path": data["out_nc_path"],
+                "estimated_cycle_sec": 240.0,
+                "tools_used": [{"tool_number": 10, "id": "T10", "diameter_mm": 50.0, "type": "facemill"}],
+                "warnings": [],
+            }),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(t2, "detect_freecad_cmd", lambda _cfg="": "C:/FakeFreeCAD/bin/FreeCADCmd.exe")
+    monkeypatch.setattr(t2.subprocess, "run", fake_run)
+
+    with client_factory() as c:
+        up = c.post(
+            "/api/jobs/dual-input",
+            files={
+                "step_file": ("hub.step", step_bytes, "application/step"),
+                "pdf_file": ("hub.pdf", pdf_bytes, "application/pdf"),
+            },
+        )
+        assert up.status_code == 201
+        job_id = up.json()["job_id"]
+
+        # 1. CAM recommendation succeeds (HTTP 200, not 409) and recommends Tier 3 for rotational wheel hub
+        rec = c.get(f"/api/jobs/{job_id}/cam/recommend")
+        assert rec.status_code == 200, rec.text
+        rec_body = rec.json()
+        assert rec_body["ideal_backend"] == "fusion_bridge"
+        assert rec_body["recommended_backend"] in ("fusion_bridge", "freecad_headless")
+
+        # 2. Tier 1 fails cleanly (no unhandled 500 FileNotFoundError)
+        t1 = c.post(
+            f"/api/jobs/{job_id}/cam/run",
+            json={"setup_index": 1, "backend": "cycle_template", "machine_profile_id": "hh_tnc640_5ax"},
+        )
+        assert t1.status_code == 200
+        assert t1.json()["status"] == "FAILED"
+        assert "Dual-Input" in (t1.json()["error_message"] or "")
+
+        # 3. Tier 2 FreeCAD succeeds WITHOUT PartSpec using synthesized inventory + material
+        t2_res = c.post(
+            f"/api/jobs/{job_id}/cam/run",
+            json={
+                "setup_index": 1,
+                "backend": "freecad_headless",
+                "machine_profile_id": "hh_tnc640_5ax",
+                "strategy_preset": "adaptive_rough_finish",
+            },
+        )
+        assert t2_res.status_code == 200, t2_res.text
+        t2_body = t2_res.json()
+        assert t2_body["status"] == "COMPLETED"
+        assert captured_manifest["part_spec"]["source_mode"] == "dual_input"
+        assert captured_manifest["part_spec"]["stock"]["length_x"] > 150.0
+        # Internal Z-axis holes (centerbore + 5 bolt holes) synthesized for FreeCAD drilling ops
+        assert len(captured_manifest["part_spec"]["features"]) >= 6
+        nc_dl = c.get(f"/api/jobs/{job_id}/cam/tasks/{t2_body['task_id']}/artifact/nc")
+        assert nc_dl.status_code == 200
+        assert "SIMULATOR" in nc_dl.text.upper() or "WAARSCHUWING" in nc_dl.text.upper()

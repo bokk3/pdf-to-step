@@ -134,6 +134,61 @@ def recommend_cam_tier(
     )
 
 
+def recommend_cam_tier_for_dual_input(
+    inventory: dict[str, Any],
+    dfm_3d: dict[str, Any] | None,
+    health: dict[CAMBackendId, CAMHealthStatus],
+    *,
+    setup_index: int = 1,
+) -> CAMRecommendation:
+    """Deterministic Tier 2/3 CAM routing for Dual-Input (.STEP + .PDF) jobs without a PartSpec."""
+    faces = inventory.get("faces") or []
+    has_freeform = any(f.get("surface_type") in ("bspline", "sphere", "torus") for f in faces)
+    requires_5axis = bool((dfm_3d or {}).get("requires_5_axis"))
+    rotational_hint = bool(inventory.get("rotational_hint") or (dfm_3d or {}).get("rotational_hint"))
+    has_undercut = any(
+        f.get("category") == "undercut" for f in ((dfm_3d or {}).get("findings") or [])
+    )
+
+    if requires_5axis or has_undercut or rotational_hint or setup_index >= 2:
+        ideal = CAMBackendId.FUSION_BRIDGE
+        preset = "surface_3d" if has_freeform else "adaptive_rough_finish"
+        if requires_5axis or has_undercut:
+            reason = "Dual-Input STEP vereist 3+2/5-assig of heeft ondersnijdingen: Tier 3 (Fusion Bridge) aanbevolen."
+        elif rotational_hint:
+            reason = "Dual-Input rotatiedeel gedetecteerd: Tier 3 (Fusion Bridge / draai-frees template) aanbevolen."
+        else:
+            reason = "Dual-Input vervolgopspanning (Op 2+): Tier 3 (Fusion Bridge) aanbevolen."
+        fallback_order = [CAMBackendId.FUSION_BRIDGE, CAMBackendId.FREECAD_HEADLESS]
+    else:
+        ideal = CAMBackendId.FREECAD_HEADLESS
+        preset = "surface_3d" if has_freeform else "adaptive_rough_finish"
+        reason = (
+            "Dual-Input STEP met 3D-vrije vlakken: Tier 2 (FreeCAD + OpenCAMLib) of Tier 3 (Fusion Bridge) aanbevolen."
+            if has_freeform
+            else "Dual-Input 3-assige STEP: Tier 2 (FreeCAD Headless) of Tier 3 (Fusion Bridge) aanbevolen."
+        )
+        fallback_order = [CAMBackendId.FREECAD_HEADLESS, CAMBackendId.FUSION_BRIDGE]
+
+    available = [bid for bid, st in health.items() if st.available]
+    # Tier 3 Fusion Bridge supports offline SQLite queueing even when Desktop Fusion is not currently online.
+    chosen = next((b for b in fallback_order if health.get(b) and health[b].available), CAMBackendId.FUSION_BRIDGE)
+    fallback_applied = chosen != ideal
+    if fallback_applied:
+        reason = f"{reason} ({ideal.value} offline -> fallback naar {chosen.value}.)"
+    elif not (health.get(chosen) and health[chosen].available):
+        reason = f"{reason} (Wordt in de Fusion Bridge wachtrij geplaatst zodra de werkplek online komt.)"
+
+    return CAMRecommendation(
+        recommended_backend=chosen,
+        ideal_backend=ideal,
+        fallback_applied=fallback_applied,
+        strategy_preset=preset,
+        reason=reason,
+        available_backends=available,
+    )
+
+
 class CAMOrchestrator:
     """Unified dispatcher owning Tier 1, Tier 2, and Tier 3 ``CAMBackend`` instances."""
 
@@ -160,6 +215,16 @@ class CAMOrchestrator:
     async def recommend(self, spec: PartSpec, *, setup_index: int = 1) -> CAMRecommendation:
         health = await self.health_all()
         return recommend_cam_tier(spec, health, setup_index=setup_index)
+
+    async def recommend_for_dual_input(
+        self,
+        inventory: dict[str, Any],
+        dfm_3d: dict[str, Any] | None = None,
+        *,
+        setup_index: int = 1,
+    ) -> CAMRecommendation:
+        health = await self.health_all()
+        return recommend_cam_tier_for_dual_input(inventory, dfm_3d, health, setup_index=setup_index)
 
     async def run(self, request: CAMRequest, created_by: str) -> CAMResult:
         return await self.backends[request.backend].run(request, created_by=created_by)

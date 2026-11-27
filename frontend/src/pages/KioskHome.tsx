@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type KioskJobItem, type TailscaleUser } from '../api/client'
+import CamOrchestratorPanel from '../components/CamOrchestratorPanel'
 import NcSkeletonPanel from '../components/NcSkeletonPanel'
 import PdfViewer from '../components/PdfViewer'
 import QcReportPanel from '../components/QcReportPanel'
 import Step3DViewer from '../components/Step3DViewer'
 import { navigate } from '../router'
 import type { JobDetail } from '../types/partSpec'
+
+interface BarcodeDetectorLike {
+  detect: (source: HTMLVideoElement) => Promise<{ rawValue?: string }[]>
+}
+type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => BarcodeDetectorLike
 
 type KioskTab = '3d' | 'docs' | 'nc' | 'qc'
 
@@ -25,11 +31,96 @@ export default function KioskHome() {
   const [query, setQuery] = useState('')
   const [qrInput, setQrInput] = useState('')
   const [showQrModal, setShowQrModal] = useState(false)
+  const [cameraActive, setCameraActive] = useState(false)
+  const [cameraErr, setCameraErr] = useState<string | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const [jobs, setJobs] = useState<KioskJobItem[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<JobDetail | null>(null)
   const [tab, setTab] = useState<KioskTab>('3d')
   const [docSource, setDocSource] = useState<'setup' | 'drawing'>('setup')
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
+    if (videoRef.current) videoRef.current.srcObject = null
+    setCameraActive(false)
+  }, [])
+
+  useEffect(() => {
+    if (!showQrModal) {
+      stopCamera()
+      setCameraErr(null)
+    }
+  }, [showQrModal, stopCamera])
+
+  useEffect(() => {
+    if (!cameraActive) return
+    let cancelled = false
+    let timer: number | undefined
+
+    const start = async () => {
+      setCameraErr(null)
+      const BarcodeDetectorApi = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraErr('Camera niet beschikbaar (vereist HTTPS/Tailscale). Gebruik de USB/Bluetooth scanner of plak een Job-ID.')
+        setCameraActive(false)
+        return
+      }
+      if (!BarcodeDetectorApi) {
+        setCameraErr('Live QR-herkenning wordt door deze browser niet ondersteund. Gebruik Chrome/Edge of een USB/Bluetooth scanner.')
+        setCameraActive(false)
+        return
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          await videoRef.current.play().catch(() => undefined)
+        }
+        const detector = new BarcodeDetectorApi({ formats: ['qr_code'] })
+        timer = window.setInterval(() => {
+          const vid = videoRef.current
+          if (!vid || vid.readyState < 2) return
+          void detector
+            .detect(vid)
+            .then((codes) => {
+              for (const c of codes) {
+                if (!c.rawValue) continue
+                const foundId = extractJobIdFromScan(c.rawValue)
+                if (foundId) {
+                  setSelectedId(foundId)
+                  setShowQrModal(false)
+                  setQrInput('')
+                  stopCamera()
+                  break
+                }
+              }
+            })
+            .catch(() => undefined)
+        }, 250)
+      } catch (e) {
+        if (!cancelled) {
+          setCameraErr(`Camera starten mislukt: ${e instanceof Error ? e.message : String(e)}`)
+          setCameraActive(false)
+        }
+      }
+    }
+
+    void start()
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearInterval(timer)
+      streamRef.current?.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
+  }, [cameraActive, stopCamera])
 
   const loadJobs = useCallback((q: string) => {
     api.kioskJobs(q).then((list) => {
@@ -119,27 +210,46 @@ export default function KioskHome() {
       </header>
 
       {showQrModal && (
-        <form
-          onSubmit={onQrSubmit}
-          className="flex flex-wrap items-center gap-2 border-b border-sky-700 bg-sky-950/60 px-4 py-3"
-        >
-          <span className="text-sm font-semibold text-sky-200">
-            Scan QR-code met scanner/camera of plak URL/Job-ID:
-          </span>
-          <input
-            autoFocus
-            className="txt-input min-h-[48px] min-w-[260px] flex-1 font-mono text-base"
-            placeholder="https://.../shopfloor/abc123def456 of abc123def456"
-            value={qrInput}
-            onChange={(e) => setQrInput(e.target.value)}
-          />
-          <button className="btn btn-primary min-h-[48px] px-4 text-base font-bold" type="submit">
-            Open job
-          </button>
-          <button className="btn min-h-[48px] px-3 text-base" type="button" onClick={() => setShowQrModal(false)}>
-            Sluiten
-          </button>
-        </form>
+        <div className="space-y-2 border-b border-sky-700 bg-sky-950/60 px-4 py-3">
+          <form onSubmit={onQrSubmit} className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-sky-200">
+              Scan QR-code met camera/scanner of plak URL/Job-ID:
+            </span>
+            <input
+              autoFocus
+              className="txt-input min-h-[48px] min-w-[240px] flex-1 font-mono text-base"
+              placeholder="https://.../shopfloor/abc123def456 of abc123def456"
+              value={qrInput}
+              onChange={(e) => setQrInput(e.target.value)}
+            />
+            <button
+              className={`btn min-h-[48px] px-4 text-base font-bold ${cameraActive ? 'border-rose-600 text-rose-200' : 'border-sky-500 text-sky-200'}`}
+              type="button"
+              onClick={() => (cameraActive ? stopCamera() : setCameraActive(true))}
+            >
+              {cameraActive ? 'Stop camera' : 'Camera QR'}
+            </button>
+            <button className="btn btn-primary min-h-[48px] px-4 text-base font-bold" type="submit">
+              Open job
+            </button>
+            <button className="btn min-h-[48px] px-3 text-base" type="button" onClick={() => setShowQrModal(false)}>
+              Sluiten
+            </button>
+          </form>
+          {cameraErr && <div className="text-xs text-amber-300">{cameraErr}</div>}
+          {cameraActive && (
+            <div className="flex items-center gap-3">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                autoPlay
+                className="h-44 w-64 rounded-lg border-2 border-sky-500 bg-black object-cover"
+              />
+              <p className="text-xs text-sky-200">Richt de tabletcamera op de QR-code van het instelblad of meetrapport…</p>
+            </div>
+          )}
+        </div>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -241,7 +351,13 @@ export default function KioskHome() {
                     </div>
                     <div className="h-[58vh] min-h-[360px]">
                       <Step3DViewer
-                        glbUrl={typeof art['preview.glb'] === 'string' ? art['preview.glb'] : undefined}
+                        glbUrl={
+                          typeof art['preview.glb'] === 'string'
+                            ? art['preview.glb']
+                            : typeof art['preview_faces.glb'] === 'string'
+                              ? art['preview_faces.glb']
+                              : undefined
+                        }
                         orthoUrl={typeof art['ortho_check.png'] === 'string' ? art['ortho_check.png'] : undefined}
                         bboxMax={bboxMax}
                         floorZ={g?.bbox_min_mm[2] ?? 0}
@@ -278,7 +394,12 @@ export default function KioskHome() {
                   </div>
                 )}
 
-                {tab === 'nc' && <NcSkeletonPanel jobId={detail.job_id} version={detail.version} kiosk />}
+                {tab === 'nc' &&
+                  (detail.input_mode === 'dual_input' ? (
+                    <CamOrchestratorPanel jobId={detail.job_id} version={detail.version} />
+                  ) : (
+                    <NcSkeletonPanel jobId={detail.job_id} version={detail.version} kiosk />
+                  ))}
                 {tab === 'qc' && <QcReportPanel jobId={detail.job_id} version={detail.version} kiosk />}
               </div>
             </>

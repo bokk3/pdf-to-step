@@ -90,10 +90,17 @@ async def recommend_cam(
     job = await _require_job(request, job_id)
     pipeline = _pipeline(request)
     v = job["current_version"]
-    if not v or not pipeline.spec_path(job_id, v).exists():
-        raise HTTPException(409, "Job heeft nog geen geldig PartSpec.")
-    spec = pipeline.load_spec(job_id, v)
-    return await _cam(request).recommend(spec, setup_index=setup_index)
+    if v and pipeline.spec_path(job_id, v).exists():
+        spec = pipeline.load_spec(job_id, v)
+        return await _cam(request).recommend(spec, setup_index=setup_index)
+
+    inv_path = pipeline.job_dir(job_id) / "dual_input" / "step_inventory.json"
+    if inv_path.is_file():
+        inv = json.loads(inv_path.read_text(encoding="utf-8"))
+        dfm_3d = await _store(request).get_dfm_3d_report(job_id)
+        return await _cam(request).recommend_for_dual_input(inv, dfm_3d, setup_index=setup_index)
+
+    raise HTTPException(409, "Job heeft nog geen geldig PartSpec of Dual-Input STEP-inventaris.")
 
 
 # --------------------------------------------------------------------------- #
