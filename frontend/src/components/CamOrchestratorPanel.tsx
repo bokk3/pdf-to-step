@@ -8,6 +8,7 @@ import {
   type MachineProfile,
 } from '../api/client'
 import { navigate } from '../router'
+import CamSopPanel from './CamSopPanel'
 
 const TIER_META: Record<CAMBackendId, { label: string; short: string; desc: string }> = {
   cycle_template: {
@@ -52,6 +53,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
   const [templates, setTemplates] = useState<string[]>([])
   const [tasks, setTasks] = useState<CAMTaskRecord[]>([])
 
+  const [tab, setTab] = useState<'sop' | 'studio'>('sop')
   const [backend, setBackend] = useState<CAMBackendId>('cycle_template')
   const [profileId, setProfileId] = useState<string>('')
   const [setupIndex, setSetupIndex] = useState<number>(1)
@@ -200,6 +202,38 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
         of CAM-verifier voordat je op de spil start.
       </div>
 
+      {/* Mode Tabs: v5.5 7-Step CAM SOP vs. v3.5 Free 3-Tier Studio */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'sop'}
+          className={`btn text-xs ${tab === 'sop' ? 'btn-primary' : ''}`}
+          onClick={() => setTab('sop')}
+        >
+          7-Staps CAM SOP (v5.5)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'studio'}
+          className={`btn text-xs ${tab === 'studio' ? 'btn-primary' : ''}`}
+          onClick={() => setTab('studio')}
+        >
+          3-Laags CAM Studio (v3.5)
+        </button>
+      </div>
+
+      {tab === 'sop' ? (
+        <CamSopPanel
+          jobId={jobId}
+          version={version}
+          profiles={profiles}
+          health={health}
+          onRunFinished={loadTasks}
+        />
+      ) : (
+        <>
       {/* Auto-Recommendation Banner */}
       {rec && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-700/70 bg-sky-950/35 px-3 py-2 text-xs">
@@ -429,6 +463,8 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
             ))}
           </pre>
         </div>
+      )}
+        </>
       )}
     </section>
   )

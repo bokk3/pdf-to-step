@@ -357,6 +357,38 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getFemPrecheck: (jobId: string) => request<FemPrecheckResponse>(`/api/jobs/${jobId}/fem-precheck`),
+  // v5.5 Standardized 7-Step CAM SOP Engine
+  listCamSops: () => request<{ sops_dir: string; recipes: SOPRecipe[] }>('/api/cam/sops'),
+  previewCamSop: (
+    jobId: string,
+    body: {
+      sop_id?: string | null
+      setup_index?: number
+      clamp_bite_mm?: number | null
+      machine_profile_id?: string | null
+      step_overrides?: Record<string, unknown>
+    } = {},
+  ) =>
+    request<SOPPreviewResponse>(`/api/jobs/${jobId}/cam/sop/preview`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  runCamSop: (
+    jobId: string,
+    body: {
+      backend: 'freecad_headless' | 'fusion_bridge'
+      sop_id?: string | null
+      setup_index?: number
+      clamp_bite_mm?: number | null
+      machine_profile_id?: string | null
+      step_overrides?: Record<string, unknown>
+    },
+  ) =>
+    request<SOPRunResponse>(`/api/jobs/${jobId}/cam/sop/run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listCamSopRuns: (jobId: string) => request<SOPRunHistoryItem[]>(`/api/jobs/${jobId}/cam/sop/runs`),
 }
 
 /**
@@ -1370,4 +1402,89 @@ export interface FemPrecheckResponse {
   report: FemPrecheckReport
   stress_glb_url: string | null
   fem_engines: FemEngineStatus
+}
+
+// ---- v5.5 Standardized 7-Step CAM SOP Engine -------------------------------------------------------
+export interface SOPRecipe {
+  schema_version: string
+  sop_id: string
+  name: string
+  material_group: 'aluminum' | 'steel' | 'stainless' | 'plastic'
+  description: string
+  default_clamp_bite_mm: number
+  steps: Record<string, Record<string, unknown>>
+}
+
+export interface SOPOperation {
+  op_index: number
+  sop_step: number
+  sub_phase: string
+  op_name: string
+  feature_ids: string[]
+  tool_number: number
+  tool_id: string
+  tool_type: string
+  tool_diameter_mm: number
+  is_placeholder_tool: boolean
+  rpm: number
+  feed_mm_min: number
+  plunge_feed_mm_min: number
+  z_top_mm: number
+  z_bottom_mm: number
+  stepdown_mm: number
+  radial_stock_mm: number
+  axial_stock_mm: number
+  params: Record<string, unknown>
+}
+
+export interface SOPExecutionPlan {
+  job_id: string
+  part_name: string
+  material: string
+  sop_id: string
+  setup_index: number
+  clamp_bite_mm: number
+  max_safe_perimeter_z_mm: number
+  operations: SOPOperation[]
+  warnings: string[]
+  skipped_steps: string[]
+}
+
+export interface SOPPreviewResponse {
+  plan: SOPExecutionPlan
+  recipe: SOPRecipe
+  machine_profile_id: string
+  dialect: string
+  freecad_op_count: number
+  fusion_op_count: number
+}
+
+export interface SOPRunResponse {
+  sop_run_id: string
+  cam_task_id: string
+  cam_result: CAMTaskRecord
+  execution_plan: SOPExecutionPlan
+  warnings: string[]
+  nc_download_url: string | null
+  project_download_url: string | null
+}
+
+export interface SOPRunHistoryItem {
+  id: string
+  job_id: string
+  cam_task_id: string | null
+  sop_id: string
+  backend: 'freecad_headless' | 'fusion_bridge'
+  setup_index: number
+  clamp_bite_mm: number
+  status: string
+  nc_filename: string | null
+  project_filename: string | null
+  estimated_cycle_sec: number | null
+  error_message: string | null
+  nc_download_url: string | null
+  project_download_url: string | null
+  warnings: string[]
+  created_by: string
+  created_at: string
 }
