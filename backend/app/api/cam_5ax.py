@@ -94,6 +94,11 @@ def _resolve_part_meta(request: Request, job: dict[str, Any]) -> tuple[str, str,
         crit = sum(1 for f in spec.features if getattr(f, "tolerance", None) or getattr(f, "thread", None))
         return spec.part_name or job["filename"], spec.material or "AlMgSi1 (6082-T6)", max(2, crit)
 
+    fam_p = jd / "family" / "family_meta.json"
+    if fam_p.is_file():
+        fm = json.loads(fam_p.read_text(encoding="utf-8"))
+        return fm.get("part_name") or job["filename"], fm.get("material") or "AlMgSi1 (6082-T6)", 5
+
     tm_p = jd / "turn_mill" / "part_spec_v3.json"
     if tm_p.is_file():
         tm = json.loads(tm_p.read_text(encoding="utf-8"))

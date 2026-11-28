@@ -220,6 +220,37 @@ CREATE TABLE IF NOT EXISTS quotes_v2 (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_quotes_v2_job ON quotes_v2(job_id, created_at);
+CREATE TABLE IF NOT EXISTS family_builds (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    family_id TEXT NOT NULL,
+    params_json TEXT NOT NULL,
+    invariants_json TEXT NOT NULL,
+    step_filename TEXT NOT NULL,
+    glb_filename TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_family_builds_job ON family_builds(job_id, created_at);
+CREATE TABLE IF NOT EXISTS fem_reports (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    family_id TEXT,
+    method TEXT NOT NULL,                  -- calculix_fem | analytical_precheck
+    material TEXT NOT NULL,
+    load_case_json TEXT NOT NULL,
+    max_von_mises_mpa REAL NOT NULL,
+    yield_strength_mpa REAL NOT NULL,
+    min_safety_factor REAL NOT NULL,
+    required_safety_factor REAL NOT NULL DEFAULT 2.0,
+    max_displacement_mm REAL NOT NULL,
+    verdict TEXT NOT NULL,                 -- PASS | WARN | FAIL
+    stress_glb_filename TEXT,
+    recommendations_json TEXT NOT NULL DEFAULT '[]',
+    disclaimer TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fem_reports_job ON fem_reports(job_id, created_at);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -297,6 +328,8 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM fem_reports WHERE job_id=?", (job_id,))
+            await db.execute("DELETE FROM family_builds WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM quotes_v2 WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM multi_setup_handoffs WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM accessibility_reports WHERE job_id=?", (job_id,))
@@ -1052,6 +1085,105 @@ class JobStore:
             )).fetchone()
         return _row_to_quote_v2(row) if row else None
 
+    # ---- v5.0 Parametric Product Families & Local FEM Pre-Check -------------
+
+    async def save_family_build(
+        self,
+        *,
+        build_id: str,
+        job_id: str,
+        family_id: str,
+        params: dict[str, Any],
+        invariants: dict[str, Any],
+        step_filename: str,
+        glb_filename: str | None,
+        created_by: str,
+        created_at: str,
+    ) -> dict[str, Any]:
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO family_builds (id, job_id, family_id, params_json, invariants_json, "
+                "step_filename, glb_filename, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    build_id,
+                    job_id,
+                    family_id,
+                    json.dumps(params, ensure_ascii=False),
+                    json.dumps(invariants, ensure_ascii=False),
+                    step_filename,
+                    glb_filename,
+                    created_by,
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_latest_family_build(job_id)  # type: ignore[return-value]
+
+    async def get_latest_family_build(self, job_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM family_builds WHERE job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", (job_id,)
+            )).fetchone()
+        return _row_to_family_build(row) if row else None
+
+    async def save_fem_report(
+        self,
+        *,
+        job_id: str,
+        family_id: str | None,
+        method: str,
+        material: str,
+        load_case: dict[str, Any],
+        max_von_mises_mpa: float,
+        yield_strength_mpa: float,
+        min_safety_factor: float,
+        required_safety_factor: float,
+        max_displacement_mm: float,
+        verdict: str,
+        stress_glb_filename: str | None,
+        recommendations: list[str],
+        disclaimer: str,
+        created_at: str,
+        report_id: str | None = None,
+    ) -> dict[str, Any]:
+        rid = report_id or ("fem_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO fem_reports (id, job_id, family_id, method, material, load_case_json, "
+                "max_von_mises_mpa, yield_strength_mpa, min_safety_factor, required_safety_factor, "
+                "max_displacement_mm, verdict, stress_glb_filename, recommendations_json, disclaimer, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    rid,
+                    job_id,
+                    family_id,
+                    method,
+                    material,
+                    json.dumps(load_case, ensure_ascii=False),
+                    max_von_mises_mpa,
+                    yield_strength_mpa,
+                    min_safety_factor,
+                    required_safety_factor,
+                    max_displacement_mm,
+                    verdict,
+                    stress_glb_filename,
+                    json.dumps(recommendations, ensure_ascii=False),
+                    disclaimer,
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_latest_fem_report(job_id)  # type: ignore[return-value]
+
+    async def get_latest_fem_report(self, job_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                "SELECT * FROM fem_reports WHERE job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", (job_id,)
+            )).fetchone()
+        return _row_to_fem_report(row) if row else None
+
 
 def _row_to_accessibility(row) -> dict[str, Any]:
     d = dict(row)
@@ -1078,6 +1210,20 @@ def _row_to_quote_v2(row) -> dict[str, Any]:
     d = dict(row)
     d["breakdown"] = json.loads(d.pop("breakdown_json") or "{}")
     d["quantity_breaks"] = json.loads(d.pop("quantity_breaks_json") or "[]")
+    return d
+
+
+def _row_to_family_build(row) -> dict[str, Any]:
+    d = dict(row)
+    d["params"] = json.loads(d.pop("params_json") or "{}")
+    d["invariants"] = json.loads(d.pop("invariants_json") or "{}")
+    return d
+
+
+def _row_to_fem_report(row) -> dict[str, Any]:
+    d = dict(row)
+    d["load_case"] = json.loads(d.pop("load_case_json") or "{}")
+    d["recommendations"] = json.loads(d.pop("recommendations_json") or "[]")
     return d
 
 

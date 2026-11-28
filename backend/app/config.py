@@ -89,6 +89,11 @@ class Settings(BaseSettings):
     freecad_cmd: str = Field("", description="Optional path to FreeCADCmd executable (auto-detected if empty)")
     freecad_timeout_s: int = Field(180, ge=15, le=1800, description="Subprocess timeout for headless FreeCAD CAM")
     fusion_heartbeat_ttl_s: int = Field(15, ge=5, le=300, description="Seconds before Fusion bridge is considered offline")
+    # v5.0 Local Headless FEM Pre-Check (optional; falls back cleanly to analytical pre-check)
+    gmsh_cmd: str = Field("", description="Optional path to gmsh CLI executable (auto-detected if empty)")
+    ccx_cmd: str = Field("", description="Optional path to CalculiX ccx executable (auto-detected if empty)")
+    fem_gmsh_timeout_s: int = Field(30, ge=5, le=300, description="Subprocess timeout for Gmsh 3D meshing")
+    fem_ccx_timeout_s: int = Field(120, ge=10, le=600, description="Subprocess timeout for CalculiX ccx solver")
 
     @field_validator("host")
     @classmethod

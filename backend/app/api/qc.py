@@ -35,6 +35,14 @@ async def _plan_for_job(request: Request, job: dict, version: int | None = None)
     store = _store(request)
     v = version or job["current_version"] or 1
 
+    # v5.0 Parametric Product Family QC plan
+    fam_qc_path = pipeline.job_dir(job["id"]) / "family" / "family_qc_plan.json"
+    if job.get("input_mode") == "parametric_family" or (
+        fam_qc_path.is_file() and not (job.get("current_version") and pipeline.spec_path(job["id"], v).exists())
+    ):
+        if fam_qc_path.is_file():
+            return QCInspectionPlan.model_validate_json(fam_qc_path.read_text(encoding="utf-8"))
+
     # v4.5 Turn-Mill rotational QC plan (PartSpecV3)
     tm_spec_path = pipeline.job_dir(job["id"]) / "turn_mill" / "part_spec_v3.json"
     if job.get("input_mode") == "turn_mill" or (

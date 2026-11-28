@@ -45,12 +45,14 @@ async def build_erp_payload(
         inv_path = jd / "dual_input" / "step_inventory.json"
         ann_path = jd / "dual_input" / "pdf_annotations.json"
         tm_spec_path = jd / "turn_mill" / "part_spec_v3.json"
-        if not inv_path.is_file() and not tm_spec_path.is_file():
+        fam_meta_path = jd / "family" / "family_meta.json"
+        if not inv_path.is_file() and not tm_spec_path.is_file() and not fam_meta_path.is_file():
             raise ValueError("Job heeft nog geen geldig PartSpec.")
 
         inv_data = json.loads(inv_path.read_text(encoding="utf-8")) if inv_path.is_file() else {}
         ann_data = json.loads(ann_path.read_text(encoding="utf-8")) if ann_path.is_file() else {}
         tm_data = json.loads(tm_spec_path.read_text(encoding="utf-8")) if tm_spec_path.is_file() else {}
+        fam_data = json.loads(fam_meta_path.read_text(encoding="utf-8")) if fam_meta_path.is_file() else {}
 
         bmin = inv_data.get("bbox_min") or [0.0, 0.0, 0.0]
         bmax = inv_data.get("bbox_max") or [100.0, 100.0, 20.0]
@@ -61,6 +63,7 @@ async def build_erp_payload(
         )
         material_name = (
             (latest_q2["material"] if latest_q2 else None)
+            or fam_data.get("material")
             or tm_data.get("material")
             or ann_data.get("material")
             or "AlMgSi1 (6082-T6)"

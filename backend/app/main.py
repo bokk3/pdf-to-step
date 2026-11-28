@@ -18,6 +18,7 @@ from app.api import (
     cam_5ax,
     drawings,
     dual_input,
+    families,
     feedback,
     health,
     integrations,
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
     app.include_router(kiosk.router)
     app.include_router(cam.router)  # v3.5 3-Tier Hybrid CAM Engine
     app.include_router(cam_5ax.router)  # v4.8 5-Axis Accessibility, Multi-Setup Handoff & Quoting v2
+    app.include_router(families.router)  # v5.0 Parametric Product Families & Local FEM Pre-Check
 
     if FRONTEND_DIST.exists():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
