@@ -31,7 +31,7 @@ export default function IntegrationsSettings() {
   const refresh = () => {
     api.watchfolderStatus().then(setWf).catch(() => undefined)
     api.getCamConfig().then(setCamCfg).catch(() => undefined)
-    api.getMachines().then((l) => setMachines(l.profiles)).catch(() => undefined)
+    api.getMachines().then((l) => setMachines(l.profiles)).catch((e: Error) => setMsg({ ok: false, text: `Machineprofielen laden mislukt: ${e.message}` }))
     api.getWebhooks().then((c) => setWebhooks(c.webhooks)).catch(() => undefined)
     api.listWebhookDeliveries().then(setDeliveries).catch(() => undefined)
   }

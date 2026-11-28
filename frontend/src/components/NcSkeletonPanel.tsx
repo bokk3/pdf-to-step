@@ -46,8 +46,10 @@ export default function NcSkeletonPanel({
   useEffect(() => {
     api.getMachines().then((lib) => {
       setProfiles(lib.profiles)
-      if (lib.profiles.length && !profileId) setProfileId(lib.profiles[0].id)
-    }).catch(() => undefined)
+      if (lib.profiles.length) {
+        setProfileId((cur) => cur || lib.profiles[0].id)
+      }
+    }).catch((e: Error) => setErrors([`Machineprofielen laden mislukt: ${e.message}`]))
   }, [])
 
   useEffect(() => {

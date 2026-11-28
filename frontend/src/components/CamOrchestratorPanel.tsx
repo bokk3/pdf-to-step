@@ -76,8 +76,10 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
     loadHealth()
     api.getMachines().then((lib) => {
       setProfiles(lib.profiles)
-      if (lib.profiles.length && !profileId) setProfileId(lib.profiles[0].id)
-    }).catch(() => undefined)
+      if (lib.profiles.length) {
+        setProfileId((cur) => cur || lib.profiles[0].id)
+      }
+    }).catch((e: Error) => setErr(`Machineprofielen laden mislukt: ${e.message}`))
     api.getFusionTemplates().then((r) => setTemplates(r.templates)).catch(() => undefined)
     const id = window.setInterval(loadHealth, 10000)
     return () => window.clearInterval(id)
