@@ -73,11 +73,32 @@ def build_freecad_command(freecad_cmd: str, workers_dir: Path = WORKERS_DIR) -> 
     ]
 
 
-def probe_freecad_sync(freecad_cmd: str, timeout_s: float = 5.0) -> tuple[bool, str | None, bool, str]:
-    """Quick 5-second probe returning ``(ok, version, ocl_available, detail)``."""
+def _resolve_freecad_exec(freecad_cmd: str, python_code: str) -> tuple[list[str], str | None]:
+    """Resolve real FreeCAD 1.1 execution without hitting the `-c` (`--console`) interactive REPL hang.
+
+    - In FreeCAD 1.1 on Windows, ``FreeCADCmd.exe -c`` starts interactive console mode (`--console`)
+      rather than Python's `-c` flag. Using sibling ``bin/python.exe -c <code>`` runs directly, cleanly,
+      and propagates exact exit codes.
+    - On systems with a real ``FreeCADCmd`` binary without sibling ``python``, pipe ``python_code`` via stdin
+      into ``[freecad_cmd, "-c"]``.
+    - When ``freecad_cmd`` is a synthetic/mock path in unit tests (not an existing file), preserve the exact
+      ``[freecad_cmd, "-c", python_code]`` list expected by mocked subprocess tests.
+    """
+    cmd_path = Path(freecad_cmd)
+    if cmd_path.is_file():
+        for py_name in ("python.exe", "python3", "python"):
+            sibling_py = cmd_path.with_name(py_name)
+            if sibling_py.is_file():
+                return [str(sibling_py), "-c", python_code], None
+        return [freecad_cmd, "-c"], python_code + "\n"
+    return [freecad_cmd, "-c", python_code], None
+
+
+def probe_freecad_sync(freecad_cmd: str, timeout_s: float = 15.0) -> tuple[bool, str | None, bool, str]:
+    """Probe FreeCAD headless availability returning ``(ok, version, ocl_available, detail)``."""
     probe_code = (
-        "import json, FreeCAD; "
-        "ver = '.'.join(str(x) for x in FreeCAD.Version()[:3]); "
+        "import json, FreeCAD\n"
+        "ver = '.'.join(str(x) for x in FreeCAD.Version()[:3])\n"
         "has_cam = True\n"
         "try:\n"
         "    import Path.Main.Job\n"
@@ -88,15 +109,14 @@ def probe_freecad_sync(freecad_cmd: str, timeout_s: float = 5.0) -> tuple[bool, 
         "    import ocl\n"
         "except Exception:\n"
         "    has_ocl = False\n"
-        "print('__FC_PROBE__' + json.dumps({'version': ver, 'cam': has_cam, 'ocl': has_ocl}))"
+        "print('__FC_PROBE__' + json.dumps({'version': ver, 'cam': has_cam, 'ocl': has_ocl}))\n"
     )
+    exec_cmd, stdin_text = _resolve_freecad_exec(freecad_cmd, probe_code)
     try:
-        proc = subprocess.run(
-            [freecad_cmd, "-c", probe_code],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
+        run_kwargs: dict[str, Any] = {"capture_output": True, "text": True, "timeout": timeout_s}
+        if stdin_text is not None:
+            run_kwargs["input"] = stdin_text
+        proc = subprocess.run(exec_cmd, **run_kwargs)
     except Exception as exc:  # noqa: BLE001
         return False, None, False, f"FreeCADCmd probe mislukt: {exc}"
 
@@ -140,7 +160,7 @@ class Tier2FreeCADAdapter(CAMBackend):
                 detail="FreeCADCmd niet gevonden. Installeer FreeCAD 1.1 of stel FREECAD_CMD in.",
                 capabilities={"ocl": False},
             )
-        ok, ver, has_ocl, detail = await asyncio.to_thread(probe_freecad_sync, cmd, 5.0)
+        ok, ver, has_ocl, detail = await asyncio.to_thread(probe_freecad_sync, cmd, 15.0)
         return CAMHealthStatus(
             backend=self.backend_id,
             available=ok,
@@ -291,16 +311,22 @@ class Tier2FreeCADAdapter(CAMBackend):
         env = os.environ.copy()
         env["FC_CAM_JOB_JSON"] = str(manifest_in_path.resolve())
         cmd = build_freecad_command(freecad_cmd, WORKERS_DIR)
+        exec_cmd, stdin_text = _resolve_freecad_exec(freecad_cmd, cmd[2])
         timeout_s = int(cfg.freecad_timeout_sec or self.settings.freecad_timeout_s)
 
         try:
+            run_kwargs: dict[str, Any] = {
+                "env": env,
+                "capture_output": True,
+                "text": True,
+                "timeout": timeout_s,
+            }
+            if stdin_text is not None:
+                run_kwargs["input"] = stdin_text
             proc = await asyncio.to_thread(
                 subprocess.run,
-                cmd,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
+                exec_cmd,
+                **run_kwargs,
             )
         except subprocess.TimeoutExpired:
             return await self._fail(task_id, request, f"FreeCADCmd timeout na {timeout_s} seconden.")

@@ -167,20 +167,62 @@ def _ensure_tool_controller(
     from Path.Tool import Controller as PathToolController  # type: ignore
 
     fctb_path = toolbits_dir / f"T{t_num:02d}.fctb"
-    if fctb_path.exists():
-        tool_bit = PathToolBit.Factory.CreateFrom(str(fctb_path), name=f"ToolBit_T{t_num:02d}")
+    diam_mm = float(tool_spec.get("diameter_mm", 10.0))
+    flute_len_mm = float(tool_spec.get("flute_length_mm") or max(15.0, diam_mm * 2.5))
+    ttype = str(tool_spec.get("type", "endmill")).lower()
+    shape_id_map = {
+        "endmill": "endmill",
+        "facemill": "endmill",
+        "ballend": "ballend",
+        "drill": "drill",
+        "spotdrill": "drill",
+        "tap": "drill",
+        "reamer": "drill",
+        "chamfer": "chamfer",
+        "countersink": "chamfer",
+    }
+    shape_id = shape_id_map.get(ttype, "endmill")
+    bit_label = f"ToolBit_T{t_num:02d}_{tool_spec.get('id', shape_id)}"
+
+    if hasattr(PathToolBit, "Factory"):
+        # FreeCAD 0.22 / 1.0 legacy ToolBit Factory API
+        if fctb_path.exists():
+            tool_bit = PathToolBit.Factory.CreateFrom(str(fctb_path), name=f"ToolBit_T{t_num:02d}")
+        else:
+            warnings.append(
+                f"ToolBit {fctb_path.name} ontbreekt; fallback op standaard FreeCAD ToolBit voor T{t_num}."
+            )
+            tool_bit = PathToolBit.Factory.Create(name=f"ToolBit_T{t_num:02d}")
+            if hasattr(tool_bit, "Diameter"):
+                tool_bit.Diameter = f"{diam_mm} mm"
     else:
-        warnings.append(
-            f"ToolBit {fctb_path.name} ontbreekt; fallback op standaard FreeCAD ToolBit voor T{t_num}."
-        )
-        tool_bit = PathToolBit.Factory.Create(name=f"ToolBit_T{t_num:02d}")
-        if hasattr(tool_bit, "Diameter"):
-            tool_bit.Diameter = f"{float(tool_spec.get('diameter_mm', 10.0))} mm"
+        # FreeCAD 1.1+ ToolBit model API (`ToolBit.from_file` / `from_shape_id` + `attach_to_doc`)
+        tb = None
+        if fctb_path.exists():
+            try:
+                tb = PathToolBit.ToolBit.from_file(fctb_path)
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(
+                    f"ToolBit {fctb_path.name} fallback op ingebouwde vorm '{shape_id}' ({exc})."
+                )
+        if tb is None:
+            tb = PathToolBit.ToolBit.from_shape_id(shape_id, label=bit_label)
+        try:
+            tb.set_property("Diameter", f"{diam_mm} mm")
+        except Exception:  # noqa: BLE001
+            pass
+        for len_prop in ("CuttingEdgeHeight", "Length"):
+            try:
+                tb.set_property(len_prop, f"{flute_len_mm} mm")
+            except Exception:  # noqa: BLE001
+                pass
+        tool_bit = tb.attach_to_doc(doc, label=bit_label)
 
     tc = PathToolController.Create(
         name=f"TC_T{t_num:02d}_{tool_spec.get('id', 'tool')}",
         tool=tool_bit,
         toolNumber=t_num,
+        assignViewProvider=False,
     )
     tc.SpindleSpeed = float(tool_spec.get("default_rpm", 6000))
     tc.HorizFeed = f"{float(tool_spec.get('default_feed_mm_min', 800))} mm/min"
@@ -189,6 +231,149 @@ def _ensure_tool_controller(
     doc.recompute()
     tc_cache[t_num] = tc
     return tc
+
+
+def _has_motion_blocks(nc_text: str) -> bool:
+    """Return True if an exported NC file contains actual cutting/positioning blocks."""
+    for raw in nc_text.splitlines():
+        s = raw.strip().upper()
+        if any(tok in s for tok in ("TOOL CALL", " L X", " L Y", " L Z", " C X", "G0 ", "G1 ", "G00 ", "G01 ")):
+            return True
+    return False
+
+
+def _export_heidenhain_klartext_from_job(job: Any, postlist: list[Any], part_name: str) -> str:
+    """Deterministic FreeCAD Path -> Heidenhain Klartext (.h) exporter.
+
+    Used as an automatic safeguard when upstream FreeCAD 1.1 `heidenhain_post.py`
+    emits 0 motion blocks due to its `SOLVE_COMPENSATION_ACTIVE` loop-skip bug.
+    """
+    from PathScripts import PathUtils  # type: ignore
+
+    pgm = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in (part_name or "FC_CAM").upper())[:24] or "FC_CAM"
+    raw_lines: list[str] = [f"BEGIN PGM {pgm} MM"]
+
+    # Stock BLK FORM from FreeCAD Job.Stock bounding box
+    try:
+        bb = job.Stock.Shape.BoundBox
+        raw_lines.append(f"BLK FORM 0.1 Z X{bb.XMin:+.3f} Y{bb.YMin:+.3f} Z{bb.ZMin:+.3f}")
+        raw_lines.append(f"BLK FORM 0.2 X{bb.XMax:+.3f} Y{bb.YMax:+.3f} Z{bb.ZMax:+.3f}")
+    except Exception:  # noqa: BLE001
+        pass
+
+    cur_x, cur_y, cur_z = 0.0, 0.0, 50.0
+    spindle_on = False
+
+    for obj in postlist:
+        proxy_name = type(getattr(obj, "Proxy", None)).__name__
+        if "ToolController" in proxy_name:
+            if spindle_on:
+                raw_lines.append("M5")
+                spindle_on = False
+            t_num = int(getattr(obj, "ToolNumber", 1))
+            rpm = int(round(float(getattr(obj, "SpindleSpeed", 6000))))
+            label = str(getattr(obj, "Label", f"T{t_num}"))
+            raw_lines.append(f"TOOL CALL {t_num} Z S{rpm} ; {label}")
+            raw_lines.append("L Z+100.000 R0 FMAX M91")
+            continue
+
+        if not hasattr(obj, "Path"):
+            continue
+
+        op_label = str(getattr(obj, "Label", "OP"))
+        raw_lines.append(f"; --- {op_label} ---")
+        try:
+            commands = PathUtils.getPathWithPlacement(obj).Commands
+        except Exception:  # noqa: BLE001
+            commands = getattr(obj.Path, "Commands", [])
+
+        for cmd in commands:
+            name = str(cmd.Name).upper().strip()
+            p = dict(cmd.Parameters)
+
+            if name in ("G0", "G00"):
+                coords: list[str] = []
+                if "X" in p:
+                    cur_x = float(p["X"])
+                    coords.append(f"X{cur_x:+.3f}")
+                if "Y" in p:
+                    cur_y = float(p["Y"])
+                    coords.append(f"Y{cur_y:+.3f}")
+                if "Z" in p:
+                    cur_z = float(p["Z"])
+                    coords.append(f"Z{cur_z:+.3f}")
+                if coords:
+                    m_suffix = ""
+                    if not spindle_on:
+                        m_suffix = " M3"
+                        spindle_on = True
+                    raw_lines.append(f"L {' '.join(coords)} R0 FMAX{m_suffix}")
+            elif name in ("G1", "G01"):
+                coords = []
+                if "X" in p:
+                    cur_x = float(p["X"])
+                    coords.append(f"X{cur_x:+.3f}")
+                if "Y" in p:
+                    cur_y = float(p["Y"])
+                    coords.append(f"Y{cur_y:+.3f}")
+                if "Z" in p:
+                    cur_z = float(p["Z"])
+                    coords.append(f"Z{cur_z:+.3f}")
+                if coords:
+                    # FreeCAD stores internal Path feedrates in mm/s -> convert to mm/min
+                    f_mm_min = max(10, int(round(float(p.get("F", 10.0)) * 60.0))) if "F" in p else None
+                    f_part = f" F{f_mm_min}" if f_mm_min is not None else ""
+                    raw_lines.append(f"L {' '.join(coords)} R0{f_part}")
+            elif name in ("G2", "G02", "G3", "G03"):
+                cx = cur_x + float(p.get("I", 0.0))
+                cy = cur_y + float(p.get("J", 0.0))
+                if "X" in p:
+                    cur_x = float(p["X"])
+                if "Y" in p:
+                    cur_y = float(p["Y"])
+                dr = "DR-" if name in ("G2", "G02") else "DR+"
+                f_mm_min = max(10, int(round(float(p.get("F", 10.0)) * 60.0))) if "F" in p else None
+                f_part = f" F{f_mm_min}" if f_mm_min is not None else ""
+                raw_lines.append(f"CC X{cx:+.3f} Y{cy:+.3f}")
+                raw_lines.append(f"C X{cur_x:+.3f} Y{cur_y:+.3f} {dr} R0{f_part}")
+            elif name in ("G81", "G82", "G83"):
+                if "X" in p:
+                    cur_x = float(p["X"])
+                if "Y" in p:
+                    cur_y = float(p["Y"])
+                z_bot = float(p.get("Z", cur_z - 5.0))
+                r_safe = float(p.get("R", 2.0))
+                q_peck = float(p.get("Q", max(2.0, abs(r_safe - z_bot))))
+                f_mm_min = max(20, int(round(float(p.get("F", 3.0)) * 60.0)))
+                raw_lines.append("CYCL DEF 200 DRILLING ~")
+                raw_lines.append("    Q200=+2.000 ;SET-UP CLEARANCE ~")
+                raw_lines.append(f"    Q201={-(abs(r_safe - z_bot)):+.3f} ;DEPTH ~")
+                raw_lines.append(f"    Q206={f_mm_min} ;FEED RATE FOR PLUNGING ~")
+                raw_lines.append(f"    Q202={q_peck:+.3f} ;PLUNGING DEPTH ~")
+                raw_lines.append("    Q210=+0.000 ;DWELL TIME AT TOP ~")
+                raw_lines.append(f"    Q203={r_safe:+.3f} ;SURFACE COORDINATE ~")
+                raw_lines.append("    Q204=+50.000 ;2ND SET-UP CLEARANCE ~")
+                raw_lines.append("    Q211=+0.000 ;DWELL TIME AT DEPTH")
+                raw_lines.append(f"L X{cur_x:+.3f} Y{cur_y:+.3f} R0 FMAX M99")
+
+    if spindle_on:
+        raw_lines.append("M5")
+    raw_lines.append("L Z+100.000 R0 FMAX M91")
+    raw_lines.append("M30")
+    raw_lines.append(f"END PGM {pgm} MM")
+
+    # Apply strict Heidenhain block numbering (continuation lines after `~` get NO block number)
+    numbered: list[str] = []
+    blk = 0
+    prev_ended_tilde = False
+    for ln in raw_lines:
+        if prev_ended_tilde:
+            numbered.append(ln)
+        else:
+            numbered.append(f"{blk} {ln}")
+            blk += 1
+        prev_ended_tilde = ln.rstrip().endswith("~")
+    return "\n".join(numbered) + "\n"
 
 
 def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -239,6 +424,8 @@ def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
         job = PathJob.Create("CamJob", [model_obj], None)
         job.PostProcessor = post_name
         job.PostProcessorOutputFile = str(out_nc)
+        if not (getattr(job, "PostProcessorArgs", None) or "").strip():
+            job.PostProcessorArgs = "--no-show-editor --no-warns" if post_name == "heidenhain" else "--no-show-editor"
 
         # Configure Stock from SetupPlan over-allowances (defaults: +2mm XY, +1mm Z top)
         stock_cfg = setup_plan.get("stock_allowance_mm", {})
@@ -391,12 +578,61 @@ def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
         # Save editable .FCStd project
         doc.saveAs(str(out_fcstd))
 
-        # Post-process job operations to NC file
-        processor = PathPostProcessor.PostProcessor.load(post_name)
-        postlist = [op for op in job.Operations.Group if getattr(op, "Active", True)]
-        gcode = processor.export(postlist, str(out_nc), job.PostProcessorArgs or "")
-        if not out_nc.exists() and isinstance(gcode, str) and gcode.strip():
-            out_nc.write_text(gcode, encoding="utf-8")
+        # FreeCAD 1.1 compatibility shim: upstream `heidenhain_post.py` still references `Path.Op.ProfileEdges` & `Path.Op.Helix`
+        import Path.Op as _PathOp  # type: ignore
+
+        if not hasattr(_PathOp, "ProfileEdges"):
+            _PathOp.ProfileEdges = PathProfile
+        if not hasattr(_PathOp, "Helix"):
+            try:
+                from Path.Op import Helix as _PathHelix  # type: ignore
+
+                _PathOp.Helix = _PathHelix
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Post-process job operations to NC file (supports both FreeCAD 1.1+ PostProcessorFactory & legacy API)
+        postlist: list[Any] = []
+        last_tc = None
+        for op in job.Operations.Group:
+            if not getattr(op, "Active", True):
+                continue
+            tc_obj = getattr(op, "ToolController", None)
+            if tc_obj is not None and tc_obj is not last_tc:
+                postlist.append(tc_obj)
+                last_tc = tc_obj
+            postlist.append(op)
+
+        if hasattr(PathPostProcessor, "PostProcessorFactory"):
+            processor = PathPostProcessor.PostProcessorFactory.get_post_processor(job, post_name)
+            if processor is None:
+                raise RuntimeError(f"FreeCAD post-processor '{post_name}' niet gevonden.")
+            # Legacy script post-processors wrapped in WrapperPost (e.g. heidenhain_post.py) write directly
+            # to `filename` and return None; calling `script_module.export` directly writes cleanly to `out_nc`.
+            if hasattr(processor, "script_module") and hasattr(processor.script_module, "export"):
+                gcode = processor.script_module.export(postlist, str(out_nc), job.PostProcessorArgs or "--no-show-editor")
+                if not out_nc.exists() and isinstance(gcode, str) and gcode.strip():
+                    out_nc.write_text(gcode, encoding="utf-8")
+            else:
+                exported = processor.export()
+                if not out_nc.exists() and exported:
+                    chunks = [str(gc) for _sec, gc in exported if gc]
+                    if chunks:
+                        out_nc.write_text("\n".join(chunks), encoding="utf-8")
+        else:
+            processor = PathPostProcessor.PostProcessor.load(post_name)
+            gcode = processor.export(postlist, str(out_nc), job.PostProcessorArgs or "--no-show-editor")
+            if not out_nc.exists() and isinstance(gcode, str) and gcode.strip():
+                out_nc.write_text(gcode, encoding="utf-8")
+
+        # Safeguard for upstream FreeCAD 1.1 `heidenhain_post.py` bug that outputs 0 motion blocks
+        if post_name == "heidenhain":
+            existing_nc = out_nc.read_text(encoding="utf-8", errors="replace") if out_nc.exists() else ""
+            if not _has_motion_blocks(existing_nc):
+                out_nc.write_text(
+                    _export_heidenhain_klartext_from_job(job, postlist, str(part_spec.get("part_name") or "FC_CAM")),
+                    encoding="utf-8",
+                )
 
         cycle_sec = None
         if hasattr(job, "CycleTime") and job.CycleTime:
