@@ -324,6 +324,39 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getQuoteV2: (jobId: string) => request<MultiMachineQuoteResult>(`/api/jobs/${jobId}/quote-v2`),
+  // v5.0 Parametric 3D Product Families & Local FEM Pre-Check
+  listFamilies: () => request<FamiliesCatalogResponse>('/api/families'),
+  intakeFamilyParams: (familyId: FamilyId, text: string, file?: File | null) => {
+    if (file) {
+      const fd = new FormData()
+      fd.append('text', text)
+      fd.append('file', file)
+      return request<FamilyIntakeResult>(`/api/families/${encodeURIComponent(familyId)}/intake`, {
+        method: 'POST',
+        body: fd,
+      })
+    }
+    return request<FamilyIntakeResult>(`/api/families/${encodeURIComponent(familyId)}/intake`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    })
+  },
+  validateFamilyParams: (familyId: FamilyId, params: Record<string, unknown>) =>
+    request<FamilyValidateResponse>(`/api/families/${encodeURIComponent(familyId)}/validate`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  buildFamilyPart: (familyId: FamilyId, params: Record<string, unknown>) =>
+    request<FamilyBuildResponse>(`/api/families/${encodeURIComponent(familyId)}/build`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  runFemPrecheck: (jobId: string, body: { prefer_calculix?: boolean; params_override?: Record<string, unknown> } = {}) =>
+    request<FemPrecheckResponse>(`/api/jobs/${jobId}/fem-precheck`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getFemPrecheck: (jobId: string) => request<FemPrecheckResponse>(`/api/jobs/${jobId}/fem-precheck`),
 }
 
 /**
@@ -1203,4 +1236,138 @@ export interface MultiMachineQuoteResult {
   total_cycle_minutes_per_part: number
   setup_lines: SetupCostLine[]
   quantity_breaks: QuantityBreakPrice[]
+}
+
+// ---- v5.0 Parametric 3D Product Families & Local FEM Pre-Check -------------------------------------
+export type FamilyId = 'precision_flange_hub' | 'monoblock_wheel' | 'open_impeller'
+
+export interface FemEngineStatus {
+  gmsh_available: boolean
+  gmsh_mode: 'python' | 'cli' | null
+  gmsh_path: string | null
+  ccx_available: boolean
+  ccx_path: string | null
+  calculix_ready: boolean
+  active_method: 'calculix_fem' | 'analytical_precheck'
+}
+
+export interface FamilyMetadata {
+  family_id: FamilyId
+  display_name: string
+  description: string
+  is_dynamic_safety_part: boolean
+  json_schema: Record<string, unknown>
+  default_params: Record<string, unknown>
+}
+
+export interface EtrtoBoltPreset {
+  lug_count: number
+  pcd_mm: number
+  centerbore_mm: number
+  lug_seat: 'cone_60' | 'ball_r13' | 'ball_r14' | 'flat'
+}
+
+export interface FamiliesCatalogResponse {
+  families: FamilyMetadata[]
+  etrto_profiles: {
+    supported_diameters_inch: number[]
+    supported_widths_j: number[]
+    common_bolt_presets: Record<string, EtrtoBoltPreset>
+    fem_materials: Record<string, { youngs_modulus_mpa: number; poisson_nu: number; yield_rp02_mpa: number; density_kg_m3: number }>
+  }
+  fem_engines: FemEngineStatus
+  fem_disclaimer: string
+}
+
+export interface InvariantViolation {
+  code: string
+  severity: 'WARNING' | 'ERROR'
+  field: string
+  message: string
+  suggested_fix?: string | null
+}
+
+export interface InvariantCheckResult {
+  family_id: FamilyId
+  is_valid: boolean
+  violations: InvariantViolation[]
+  derived_dimensions: Record<string, number>
+}
+
+export interface FamilyIntakeResult {
+  family_id: FamilyId
+  extracted_params: Record<string, unknown>
+  missing_params: string[]
+  applied_defaults: Record<string, unknown>
+  confidence: number
+  notes: string[]
+}
+
+export interface FemLoadCase {
+  name: string
+  description: string
+  applied_force_n?: number | null
+  rotational_rpm?: number | null
+  dynamic_load_factor: number
+}
+
+export interface FemPrecheckReport {
+  job_id: string
+  family_id?: FamilyId | null
+  method: 'calculix_fem' | 'analytical_precheck'
+  material: string
+  load_case: FemLoadCase
+  max_von_mises_mpa: number
+  yield_strength_mpa: number
+  min_safety_factor: number
+  required_safety_factor: number
+  max_displacement_mm: number
+  verdict: 'PASS' | 'WARN' | 'FAIL'
+  stress_glb_filename?: string | null
+  recommendations: string[]
+  disclaimer: string
+}
+
+export interface FamilyValidateResponse {
+  invariants: InvariantCheckResult
+  analytical_preview: FemPrecheckReport
+}
+
+export interface FamilyBuildResult {
+  build_id: string
+  job_id: string
+  family_id: FamilyId
+  step_filename: string
+  glb_filename?: string | null
+  volume_mm3: number
+  bbox_mm: [number, number, number]
+  recommended_route: string
+  warnings: string[]
+}
+
+export interface FamilyBuildResponse {
+  build: FamilyBuildResult
+  job_id: string
+  invariants: InvariantCheckResult
+  qc_items_count: number
+  multi_setup?: {
+    handoff_id: string
+    route: string
+    setup_count: number
+    requires_cam_human_review: boolean
+  } | null
+  quote_v2?: {
+    unit_price_qty1_eur: number
+    total_cycle_minutes: number
+    source: string
+  } | null
+  fem_precheck: FemPrecheckReport
+  step_url: string
+  glb_url: string
+}
+
+export interface FemPrecheckResponse {
+  report: FemPrecheckReport
+  stress_glb_url: string | null
+  fem_engines: FemEngineStatus
 }

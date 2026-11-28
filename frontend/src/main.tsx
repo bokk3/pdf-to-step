@@ -11,11 +11,13 @@ import TemplatesPage from './pages/TemplatesPage'
 import AccuracyDashboardPage from './pages/AccuracyDashboardPage'
 import KioskHome from './pages/KioskHome'
 import QcInspectionPage from './pages/QcInspectionPage'
+import FamilyConfiguratorPage from './pages/FamilyConfiguratorPage'
 import { usePath } from './router'
 import './index.css'
 
 function Root() {
   const path = usePath()
+  if (/^\/families\/?$/.test(path)) return <FamilyConfiguratorPage />
   if (/^\/kiosk\/?$/.test(path)) return <KioskHome />
   const qc = path.match(/^\/jobs\/([a-f0-9]+)\/qc\/?$/)
   if (qc) return <QcInspectionPage jobId={qc[1]} />

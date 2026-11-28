@@ -8,6 +8,7 @@ import Accessibility5AxPanel from './components/Accessibility5AxPanel'
 import CamOrchestratorPanel from './components/CamOrchestratorPanel'
 import Dfm3DOverlayPanel, { type DfmHighlightMap } from './components/Dfm3DOverlayPanel'
 import DualInputUpload, { ComplexityGatekeeperBanner } from './components/DualInputUpload'
+import FemStressOverlay from './components/FemStressOverlay'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
 import MultiSetupHandoffCard from './components/MultiSetupHandoffCard'
 import QcReportPanel from './components/QcReportPanel'
@@ -62,6 +63,8 @@ export default function App() {
   const [softjawsOpen, setSoftjawsOpen] = useState(false)
   const [dfmHighlights, setDfmHighlights] = useState<DfmHighlightMap>({})
   const [accFaceColors, setAccFaceColors] = useState<Record<number, string>>({})
+  const [femStressUrl, setFemStressUrl] = useState<string | null>(null)
+  const [femOverlayOn, setFemOverlayOn] = useState(false)
   const [qcTick, setQcTick] = useState(0)
   const [quoteTick, setQuoteTick] = useState(0)
   const refreshTimer = useRef<number | undefined>(undefined)
@@ -92,6 +95,8 @@ export default function App() {
     setSelectedFeature(null)
     setDfmHighlights({})
     setAccFaceColors({})
+    setFemOverlayOn(false)
+    setFemStressUrl(null)
   }, [jobId])
 
   useEffect(() => { // shared links / back button: #job=<id> selects that job without a reload
@@ -340,6 +345,24 @@ export default function App() {
                   <div className="h-[46vh] min-h-[320px]">
                     <Step3DViewer glbUrl={bust(art['preview.glb'])} hideOrtho />
                   </div>
+                </>
+              ) : job.input_mode === 'parametric_family' ? (
+                <>
+                  <div className="h-[52vh] min-h-[340px]">
+                    <Step3DViewer
+                      glbUrl={femOverlayOn && femStressUrl ? bust(femStressUrl) : bust(art['preview.glb'])}
+                      keepMaterials={femOverlayOn && !!femStressUrl}
+                      hideOrtho
+                    />
+                  </div>
+                  <FemStressOverlay
+                    jobId={job.job_id}
+                    showStressOverlay={femOverlayOn}
+                    onToggleStressOverlay={(active, url) => {
+                      setFemOverlayOn(active)
+                      setFemStressUrl(url)
+                    }}
+                  />
                 </>
               ) : (
                 <>

@@ -149,6 +149,7 @@ export function NavLinks() {
   )
   return (
     <nav className="ml-auto flex gap-1.5">
+      {link('/families', 'Productfamilies')}
       {link('/kiosk', 'Kiosk')}
       {link('/templates', 'Sjablonen')}
       {link('/batches', 'Batches')}
