@@ -1,94 +1,126 @@
-# PDF → STEP · CNC generator
+# PDF → STEP · CNC CAD/CAM/QC Platform (v1.0 – v5.5)
 
-Local-first web app that turns 2D technical drawings (PDF) into **CNC-ready native B-Rep STEP files**
-(ISO 10303 AP214 / AP242) with minimal rework. A vision LLM reads the drawing into a typed `PartSpec`;
-a deterministic [build123d](https://github.com/gumyr/build123d) / Open CASCADE compiler turns that spec into
-exact analytic geometry; a verifier gates the result on geometry and manufacturability before it is marked ready.
+Local-first CNC engineering & shopfloor workstation that turns 2D drawings (PDF), layered DXF, paper sketches,
+native 3D STEP + PDF Dual-Input, Turn-Mill profiles, and Parametric 3D Product Families into **native B-Rep STEP
+files** (ISO 10303 AP214 / AP242), **EN ISO 2D detail drawings**, **3-Tier Hybrid CAM & 7-Step SOP programs**,
+**EN ISO 286 QC inspection plans**, and **ERP/Quoting outputs** — all running locally with deterministic Open CASCADE
+geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 
-> **[ARCHITECTURE.md](ARCHITECTURE.md) is the source of truth** (contract, API, DFM rules). Section 11 records
-> how it was implemented. Later versions have their own contracts ([DRAWING_SPEC.md](DRAWING_SPEC.md) for v1.1,
-> [SPEC_V1_5_CAM_SHOPFLOOR.md](SPEC_V1_5_CAM_SHOPFLOOR.md) for v1.5); progress is tracked in [ROADMAP.md](ROADMAP.md).
+> **Documentation:** Start with the practical guides in **[docs/README.md](docs/README.md)** or dive into the
+> formal specifications: [ARCHITECTURE.md](ARCHITECTURE.md) (core contract), [DRAWING_SPEC.md](DRAWING_SPEC.md),
+> [SPEC_V1_5_CAM_SHOPFLOOR.md](SPEC_V1_5_CAM_SHOPFLOOR.md), [SPEC_V2_0_MULTISIDE_FIXTURING.md](SPEC_V2_0_MULTISIDE_FIXTURING.md),
+> [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](SPEC_V2_5_SELFLEARNING_TEMPLATES.md), [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](SPEC_V3_0_CNC_BRIDGE_QC_ERP.md),
+> [SPEC_V3_5_HYBRID_CAM_ENGINE.md](SPEC_V3_5_HYBRID_CAM_ENGINE.md), [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](SPEC_V4_0_STEP_PDF_DUAL_INPUT.md),
+> [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](SPEC_V4_5_TURN_MILL_ROTATIONAL.md), [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md),
+> [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md), and [SPEC_V5_5_CAM_SOP_ENGINE.md](SPEC_V5_5_CAM_SOP_ENGINE.md).
 
-![pipeline](https://img.shields.io/badge/pipeline-PDF%20%E2%86%92%20PartSpec%20%E2%86%92%20B--Rep%20%E2%86%92%20STEP-0ea5e9)
-![python](https://img.shields.io/badge/python-3.12-3776ab) ![react](https://img.shields.io/badge/react-19-61dafb)
+![pipeline](https://img.shields.io/badge/pipeline-Intake%20%E2%86%92%20B--Rep%20%E2%86%92%20DFM%2FFEM%20%E2%86%92%20CAM%20%E2%86%92%20QC-0ea5e9)
+![version](https://img.shields.io/badge/release-v5.5-10b981)
+![python](https://img.shields.io/badge/python-3.12-3776ab)
+![react](https://img.shields.io/badge/react-19-61dafb)
 
-## How it works
+## Architecture & Pipeline Overview
 
 ```text
- PDF ──► 1 parse (PyMuPDF): text + coordinates, vectors, 300 DPI sheet, overlapping tiles, title block
-     ──► 2 extract (DeepSeek vision, JSON mode): PartSpec v1 with a confidence per feature
-     ──► 3 compile (build123d, deterministic): stock, outer profile, holes, pockets, slots, bosses, step cuts,
-            chamfers / fillets; complex_3d only via LLM code in a sandboxed subprocess
-     ──► 4 verify: valid single solid, bounding box ±0.01 mm, DFM rules, callout coverage, ortho renders
-     ──► 5 self-heal (max 3): kernel errors / visual critic findings → corrected PartSpec → rebuild
-     ──► 6 operator: PDF and 3D side by side, edit the spec, "Herbereken STEP" (instant, no AI) → download
-     ──► + EN ISO detail drawing of every revision (PDF / SVG / DXF), generated from the PartSpec and the B-Rep
-     ──► + CAM package: colour-coded STEP, tool-library DFM, raw-stock advice, A4 setup sheet, QR → shopfloor view
-
- v2  ──► 6 faces + tilted 3+2 planes, setup plan (3-axis vs 5-axis), Op 2 softjaws, Rev A vs Rev B diff, quote
- RFQ ──► multi-page customer PDF → split per part number / sheet → one job per part (throttled) → ZIP of STEPs
-
- DXF ──► layered DXF (CONTOUR_T20, POCKET_D8, HOLE_THRU, THREAD_M6_D12, SLOT_D6) → PartSpec, zero AI → 3 …
-STEP ──► your own B-Rep, moved to the datum, features recognised for DFM + drawing, zero AI → 4 …
- 📷  ──► photo of the printed A4 sketch template → ArUco rectification → sketch extraction (written numbers only,
-          confidence ≤ 75 %, missing values asked instead of guessed) → 3 …
+  INTAKES
+  ├── 2D PDF / Multi-Page RFQ ──► PyMuPDF parse + DeepSeek Vision (PartSpec) + Complexity Gatekeeper
+  ├── STEP + PDF Dual-Input   ──► Native B-Rep (zero loss) + interactive PDF↔B-Rep Face Binder + 3D-DFM v3
+  ├── Turn-Mill (Lathe/Y-Ax)  ──► PartSpec v3.0 revolve profile (RADIUS r_mm, z_mm) + radial/axial C/Y features
+  ├── Parametric Families     ──► Zero-AI-CAD intake → deterministic build123d (Flange Hub, Wheel, Impeller)
+  └── DXF / STEP / Sketch A4  ──► Deterministic DXF parser / STEP recognizer / ArUco photo rectification / 2D Sketchpad
+                │
+                ▼
+  GEOMETRY, VERIFICATION & ENGINEERING
+  ├── Deterministic build123d / OCCT compiler → watertight B-Rep STEP (XCAF AP214/AP242 CAM face colours) + GLB
+  ├── Geometry Gate (±0.01 mm), Self-Heal (max 3), Tool-Library DFM v2 & B-Rep 3D-DFM v3, 5-Axis Accessibility
+  ├── Local Headless FEM Pre-Check (Gmsh + CalculiX ccx + vertex-coloured stress GLB + analytical fallback)
+  └── EN ISO 2D Drawing (PDF/SVG/DXF), A4 Setup Sheet + QR, Op 2 Softjaws, Rev A vs Rev B Boolean Diff
+                │
+                ▼
+  CAM, SHOPFLOOR, QC & ERP
+  ├── 3-Tier Hybrid CAM Engine: Tier 1 (Heidenhain/ISO NC Skeleton) · Tier 2 (FreeCAD 1.1.4 Headless) · Tier 3 (Fusion 360 Bridge)
+  ├── 7-Step CAM SOP Engine (v5.5): Standardized Alu/Steel SOPs → 4 hard CNC safety rules → FreeCAD & Fusion execution
+  ├── Multi-Setup 85%-Handoff (Op 1..N + From Preceding Setup + Softjaws + Holder Collision Gate) & Turning ISO NC (G50/G96)
+  └── EN ISO 286 QC Tablet Inspection & PDF Reports · Shopfloor Kiosk (/kiosk) · Quoting v2 · Watch-Folder · Webhooks · ERP Export
 ```
 
-- **No mesh-to-STEP**: every solid is native B-Rep (planes, cylinders, cones), ready for CAM.
-- **Schema first**: modules only exchange the versioned Pydantic `PartSpec`; raw LLM text never reaches the compiler.
-- **Traceable**: every job keeps the original PDF, text/vector dump, tiles, every `PartSpec` revision, STEP, GLB,
-  orthographic check renders, DFM report, iteration log and full LLM trace under `data/jobs/<job_id>/`.
-- **CAM-coloured STEP** (AP214, XCAF face colours on one watertight solid, same colours in the 3D viewer): threads
-  blue, fits IT ≤ 7 red, counterbore / countersink seats purple, fine finishes amber, the G54 datum face green.
-  Palette and rules in `data/config/cam_colors.json`.
-- **Shop-aware DFM**: checks against your own tool library (`/tools`, Fusion 360 / CSV import): end mill reach and
-  corner radius, drills, taps, thread mills, reamers with pre-drill, counterbores, chamfers; recommended tools per
-  feature and the smallest standard raw blank (flat bar / plate) with masses and chip percentage.
-- **Shopfloor**: a 1-page A4 setup sheet per revision (iso view with G54, raw stock, tooling, critical
-  inspection) and a QR code on it and on the drawing that opens a read-only tablet view (`/shopfloor/<job>`):
-  section planes, colour filter, tap a face for tolerance, roughness and tools.
-- **Batch intake** (`/batches`): one customer RFQ PDF with many drawings becomes one job per part, at most
-  `MAX_CONCURRENT_JOBS` at once, with a live table and a ZIP of all ready STEPs, drawings and setup sheets.
-- **Multi-sided & 3+2** (PartSpec 2.0): features on all six faces and on tilted working planes (SPATIAL_XYZ,
-  like PLANE SPATIAL / G68.2), angled face cuts, a setup plan per machine type (3-axis vs 5-axis 3+2) and a
-  cross-face check for thin webs and unintended breakthroughs. Stored v1 jobs load and compile unchanged.
-- **Softjaws**: one click turns the finished part into two ready-to-mill Op 2 jaws (STEP with named bodies and
-  green pocket faces) for a vise from `vises.json`: undercut-safe cavity, dogbones, bolt-clearance safety checks.
-- **Revision diff**: Rev A vs Rev B of the same drawing number as exact B-Rep booleans (green added, red removed)
-  plus a classified feature diff (`BREAKING_CAM`, `GEOMETRY_CHANGE`, `METADATA_ONLY`) and a 1-page PDF.
-- **Quoting**: deterministic cycle time and cost with quantity price breaks, 3-axis vs 5-axis, every euro traced to
-  a volume, area, hole, setup and rate (`/settings/rates`); PDF / CSV export.
-- **Parametric templates** (`/templates`): recurring parts (adapter plate, bolt-circle flange, pillow block, spacer
-  bushing, fixture subplate, or any job saved as a template) from 4-12 values, with live constraint checks; formulas
-  run in a whitelist-only AST evaluator, never `eval`. Zero AI, STEP + ISO drawing in about a second.
-- **2D sketchpad** in the spec editor ("Schets"): draw on any face or tilted plane with snapping, drag / resize
-  handles, bolt-circle tool, hidden outlines of the opposite face, live DFM / confidence markers, shared undo / redo
-  with the form and optional auto-rebuild. "+ Leeg onderdeel" starts a part from scratch.
-- **Self-learning loop** (`/accuracy`): per-feature AI accuracy, recurring mistakes, one-click promotion of a
-  corrected job into a golden dataset, verified pitfalls fed back into the extraction prompt (few-shot, <= 1200
-  tokens), versioned prompts and an A/B golden benchmark (`roundtrip_bench --include-golden --few-shot on,off`).
-- **Correction telemetry**: every operator edit and "Markeer gecontroleerd" is diffed against the AI reading
-  (`GET /api/metrics/accuracy`), the raw data for the planned self-learning loop.
-- **EN ISO 2D drawings**: first-angle views + isometric, baseline dimensions from the datum, ISO callouts,
-  EN ISO 5457 frame and 7200 title block (EN or EN/NL), general tolerance / edge-break / surface notes, stamped
-  `DRAFT` until signed. Vector PDF with selectable text, SVG and layered DXF, A4 or A3 at an ISO 5455 scale, next
-  to `model.step` for every revision.
-- **Four ways in**: customer PDFs (vision), layered DXF and STEP (deterministic), and phone photos of a printable
-  A4 sketch template with ArUco markers (`GET /api/templates/sketch-a4.pdf`).
-- **DFM checks**: sharp / small internal corners, hole and pocket depth ratios, thin walls / webs / floors,
-  unmatched drawing callouts.
-- **Operator UI** (Dutch): split-screen workstation on desktop, tabbed mobile layout on phones, installable as a PWA;
-  live 2D front/top preview while editing the spec, camera capture for sketches, missing-dimension questions.
+## Capabilities by Release
+
+### Core CAD, DFM, ISO Drawings & Shopfloor (v1.0 – v2.5)
+- **Native B-Rep STEP (never mesh-to-STEP):** Typed Pydantic `PartSpec` → deterministic `build123d` / Open CASCADE compiler → verified single watertight solid with ±0.01 mm bounding-box check and self-healing (up to 3 iterations).
+- **CAM-Coloured XCAF STEP (AP214 / AP242):** Threads blue, fits IT ≤ 7 red, counterbore/countersink purple, fine finishes amber, G54 datum green (`data/config/cam_colors.json`).
+- **EN ISO 2D Detail Drawings:** First-angle orthographic + isometric views, baseline dimensions, ISO callouts, EN ISO 5457 frame & 7200 title block (`DRAFT` watermark until verified) exported as vector PDF, SVG, and layered DXF.
+- **Shop-Aware DFM & Raw Blank Advisor:** Validates against your tool library (`/tools`, Fusion 360 `.json` / CSV import) and selects the smallest standard raw blank from `data/config/stock_catalog.json`.
+- **Multi-Sided & 3+2 (`PartSpec v2.0`), Softjaws & Revision Diff:** 6 faces + tilted `SPATIAL_XYZ` planes, 3-axis vs 5-axis setup plans, one-click Op 2 softjaws (`softjaws.step`), B-Rep boolean Rev A vs Rev B diff, and deterministic quoting.
+- **Batch RFQ Intake, Templates, 2D Sketchpad & Self-Learning (`/accuracy`):** Multi-page RFQ splitter (`/batches`), AST-safe parametric templates (`/templates`), interactive 2D face sketchpad (`Schets`), and golden-dataset few-shot feedback loop.
+
+### CNC NC Skeletons, EN ISO 286 QC, Kiosk & ERP Integrations (v3.0)
+- **Deterministic NC Skeletons:** Heidenhain TNC 640 / 620 Klartext (`BEGIN PGM`, `BLK FORM`, `CYCL DEF 200/203/207/251/252`, `M30`) and ISO G-code (`G54`, `G81/G83/G84`) generated directly from `PartSpec`, `tools.json`, and editable machine profiles (`data/config/machines.json`, editable in `/settings/machines`).
+- **EN ISO 286 QC Module (`/jobs/:id/qc`):** Exact ISO 286-2 tolerance lookup (`H7`, `g6`, `h6`, `js6`, etc.), auto-generated inspection plans, touch-friendly tablet measurement entry with live `PASS`/`WARN`/`FAIL` badges, and printable PDF inspection reports.
+- **Shopfloor Kiosk & Tailscale Identity (`/kiosk`):** Big-button touchscreen kiosk with live camera QR scanner (`BarcodeDetector` + manual fallback), active job queue, and Tailscale user/role resolution (`GET /api/auth/me`).
+- **Watch-Folder, HMAC-SHA256 Webhooks & ERP Export:** Automatic `data/inbox/incoming/` ingest, persistent SQLite webhook outbox with retry + HMAC-SHA256 signatures, and `JSON`/`CSV`/`XML` ERP exports (`/settings/integrations`).
+
+### 3-Tier Hybrid CAM Engine (v3.5 + Live FreeCAD 1.1.4 & Fusion 360 Bridge)
+- **Tier 1 (`cycle_template`):** Instant deterministic Heidenhain/ISO cycle skeleton (always online, zero external dependencies).
+- **Tier 2 (`freecad_headless`):** Headless FreeCAD 1.1.4 CAM execution (`Path.Main.Job` + `ToolBit` + `PostProcessorFactory`) producing real 2.5D/3D toolpaths (`model_cam.FCStd` + `.h`/`.nc` + toolpath preview). Live-verified on Windows with FreeCAD 1.1.4 (including sibling `bin\python.exe` launcher and deterministic Heidenhain Klartext exporter).
+- **Tier 3 (`fusion_bridge`):** Local Autodesk Fusion 360 resident Add-In (`fusion_addin/PdfToStepCamBridge`) polling the local backend queue, applying `.f3dhsm-template` CAM templates, saving editable `.f3d` projects, and post-processing via Fusion `.cps` posts.
+- **Unified Tool Sync & Safety Header:** Single source of truth in `data/config/tools.json` syncing to FreeCAD ToolBits (`POST /api/tools/sync-freecad`) and Fusion 360 (`GET /api/tools/export/fusion.json`), with mandatory CNC safety headers (`PROGRAMMA NIET GEVOLGD IN SIMULATIE`).
+
+### STEP + PDF Dual-Input & 3D-DFM v3 (v4.0)
+- **Complexity Gatekeeper:** Automatically detects complex 3D / multi-axis / freeform drawings (`awaiting_step`) so operators attach the native customer STEP instead of reconstructing complex 3D from 2D PDF.
+- **Interactive B-Rep Face Binder (`StepFaceBinder`):** Preserves 100% of the customer STEP geometry untouched while binding 2D PDF callouts (tolerances, threads, surface roughness `Ra`) to exact B-Rep `face_index` entities and exporting XCAF AP214/AP242 annotated STEP.
+- **3D-DFM v3 (`OCP` + `trimesh`):** Geometric wall-thickness raycasting, internal fillet-radius verification, and deep-pocket aspect ratio checks highlighted directly on the 3D viewer.
+
+### Turn-Mill Rotational CAD & CAM (v4.5)
+- **Rotational `PartSpec v3.0`:** Deterministic `build123d.revolve()` compiled strictly from **RADIUS** `(r_mm, z_mm)` profiles plus radial/axial C/Y-axis milled flats, cross-holes, and keyways.
+- **ISO Turning NC Generator:** Strict **RADIUS → DIAMETER (`X = 2 × r_mm`)** conversion, mandatory **`G50 Smax`** spindle clamp before every **`G96`** constant surface speed block, and `G71`/`G70`/`G74`/`G75`/`G76` turning/grooving/threading cycles plus rotational QC and Fusion `TurningOperation` handoff.
+
+### 5-Axis Accessibility, Multi-Setup 85%-Handoff & Quoting v2 (v4.8)
+- **5-Axis Accessibility Engine:** B-Rep normal & holder-cone analysis computing exact `(A, C)` indexing angles and Heidenhain `PLANE SPATIAL` orientations, with 3D accessibility colour overlay.
+- **Multi-Setup Linked Fusion 85%-Handoff:** Automatic Op 1..N setup plan with `From Preceding Setup` stock carry-over, Op 2 `softjaws.step` fixture attachment, and a hard **`READY_FOR_CAM_REVIEW`** safety gate whenever 5-axis simultaneous toolpaths or `ERROR` holder collisions are detected.
+- **Multi-Machine Quoting v2:** Compares 3-axis, 3+2, 5-axis, and Turn-Mill machine rates (`data/config/quoting_rates_v2.json`), auto-upgrades estimates to `cam_verified` once CAM cycle time is known, and feeds straight into ERP exports.
+
+### Parametric 3D Product Families & Local Headless FEM Pre-Check (v5.0)
+- **Deterministic Product Families (`/families`):** Built-in engineering families compiled with `build123d` — `precision_flange_hub` (ISO/DIN flange hubs), `monoblock_wheel` (ETRTO bead-seat rim + spokes + PCD), and `open_impeller` (swept logarithmic/3D blades + hub/shroud) — via Zero-AI-CAD intake (`POST /api/families/{id}/intake`).
+- **Invariants First & Watertight B-Rep Gate:** Physically invalid parameters are rejected with structured HTTP `422` invariant errors before CAD runs; compiled solids pass watertightness, single-solid, and XCAF checks.
+- **Local Headless FEM Pre-Check:** Optional local `Gmsh` tetrahedral meshing + `CalculiX ccx` static von Mises stress & safety-factor solver outputting a vertex-coloured `fem_stress.glb` 3D overlay — with automatic `< 10 ms` analytical fallback when Gmsh/ccx are not installed, and mandatory engineering-disclaimer gating (pre-check only, not a certified FEA approval).
+
+### Standardized 7-Step CAM SOP Engine (v5.5)
+- **Deterministic Shop-Floor SOPs:** Editable JSON Standard Operating Procedures (`data/cam_sops/standard_milling_alu.json`, `standard_milling_steel.json`) enforcing the exact 7-step machining sequence:
+  1. `face_mill` (vlakfrezen) → 2. `rough_adaptive` (ruwen, radial/axial step + stock-to-leave) → 3. `finish_contour` (nafrezen wanden/bodem op maat) → 4. `spot_drill` (centerboren) → 5. `peck_drill` (boren met spaanbreken) → 6. `rigid_tap` (synchroon tappen) → 7. `chamfer_deburr` (afbramen).
+- **4 Hard CNC Safety Rules (Server-Side Gate):**
+  1. Rigid-tap feed locked deterministically to `F = S × pitch_mm` (overriding any manual/template feed mismatch).
+  2. Core drill diameter verified against ISO metric tap table (`M3`–`M20`, e.g. `Ø6.8 mm` for `M8 × 1.25`).
+  3. Roughing stock-to-leave (`≥ 0.20 mm` radial, `≥ 0.10 mm` axial) strictly positive whenever a finishing step follows.
+  4. Spot-drill depth & chamfer `Z` offset clamped safely to prevent tool collisions.
+- **Dual-Tier Execution:** Executes natively in **Tier 2 FreeCAD 1.1.4** (`mode="sop_7step"` with separate rough/finish `ToolController` feeds, `Path.Op.Custom` rigid-tap `CYCL DEF 207`/`M29+G84` injection, and `Path.Op.Deburr`) and **Tier 3 Fusion 360 Bridge** (`execute_sop_operations`), with a dedicated **"7-Staps CAM SOP (v5.5)"** tab inside `CamOrchestratorPanel`.
+
+## Documentation (`docs/`)
+
+| Document | Audience & Contents |
+|---|---|
+| [docs/README.md](docs/README.md) | Documentation index organized by role (Operator, CAM Programmer, Engineer/Quoting, Admin) |
+| [docs/CNC_CAM_AND_SOP_GUIDE.md](docs/CNC_CAM_AND_SOP_GUIDE.md) | v3.0 NC Skeletons, v3.5 3-Tier CAM, v5.5 7-Step CAM SOP, FreeCAD 1.1.4 setup & Fusion 360 Bridge guide |
+| [docs/DUAL_INPUT_TURNMILL_5AX.md](docs/DUAL_INPUT_TURNMILL_5AX.md) | v4.0 STEP+PDF Dual-Input & 3D-DFM v3, v4.5 Turn-Mill (RADIUS/DIAMETER, `G50`/`G96`), v4.8 5-Axis & Quoting v2 |
+| [docs/PARAMETRIC_FAMILIES_AND_FEM.md](docs/PARAMETRIC_FAMILIES_AND_FEM.md) | v5.0 Parametric Product Families (`flange_hub`, `monoblock_wheel`, `open_impeller`) & Local Headless FEM Pre-Check |
+| [docs/WORKSHOP_QC_ERP_OPERATIONS.md](docs/WORKSHOP_QC_ERP_OPERATIONS.md) | v3.0 EN ISO 286 QC, Shopfloor Kiosk (`/kiosk`), Watch-Folder, Webhooks, ERP Export, Machineprofielen & Tailscale |
+| [fusion_addin/PdfToStepCamBridge/README.md](fusion_addin/PdfToStepCamBridge/README.md) | Quick install & config reference for the Autodesk Fusion 360 Bridge Add-In |
+| [HANDOFF_STATUS.md](HANDOFF_STATUS.md) & [ROADMAP.md](ROADMAP.md) | Historical milestone log and roadmap |
 
 ## Requirements
 
-- Python **3.12** (build123d / OCP wheels), [uv](https://docs.astral.sh/uv/) recommended
-- Node.js **20+**
-- A [DeepSeek](https://platform.deepseek.com) API key (without one the app runs with an offline mock and you
-  enter the spec by hand)
-- Optional: [Tailscale](https://tailscale.com) for remote access (the server itself only binds to 127.0.0.1)
+### Core (Required)
+- **Python 3.12** (`build123d` / `OCP` wheels), [uv](https://docs.astral.sh/uv/) recommended
+- **Node.js 20+**
+- Optional: [DeepSeek](https://platform.deepseek.com) API key (without one, the app runs with an offline mock and all deterministic workflows — DXF, STEP, Dual-Input, Turn-Mill, Templates, Product Families, CAM, QC — work 100% offline)
 
-## Quick start
+### Optional Local Engineering & Shopfloor Integrations
+- **[FreeCAD 1.1+](https://www.freecad.org/)** (tested with **FreeCAD 1.1.4** on Windows at `C:\Program Files\FreeCAD 1.1\bin\FreeCADCmd.exe`) — enables Tier 2 Headless CAM & 7-Step CAM SOP toolpaths
+- **Autodesk Fusion 360** + local `PdfToStepCamBridge` Add-In — enables Tier 3 CAM templates, Multi-Setup 85%-Handoff, and 7-Step SOP execution in Fusion
+- **[Gmsh](https://gmsh.info/)** + **[CalculiX `ccx`](http://www.calculix.de/)** — enables full 3D tetrahedral FEA in v5.0 (falls back cleanly to `< 10 ms` analytical pre-check when absent)
+- **[Tailscale](https://tailscale.com)** — remote HTTPS access over tailnet (`tailscale serve`) and operator identity headers
+
+## Quick Start
 
 ```bash
 git clone https://github.com/bokk3/pdf-to-step.git && cd pdf-to-step
@@ -98,149 +130,158 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"      # Windows: .venv\Scripts\python.exe
 cd ../frontend && npm install && npm run build && cd ..
 
-cp .env.example .env                                     # then set DEEPSEEK_API_KEY
+cp .env.example .env                                     # optionally set DEEPSEEK_API_KEY
 ```
 
 Run it:
 
 | Platform | Command | Result |
 |---|---|---|
-| Windows | `.\scripts\service.ps1` | API + UI on `127.0.0.1:8620`, published with `tailscale serve` on `:8445`, end-to-end checked |
-| Windows | `.\scripts\service.ps1 install` | same, plus a scheduled task (sign-in + every 5 min) that restarts the API and repairs the tailnet mapping |
+| Windows | `.\scripts\service.ps1` | API + UI on `127.0.0.1:8620`, published with `tailscale serve` on `:8445` |
+| Windows (autostart) | `.\scripts\service.ps1 install` | Same + scheduled task (sign-in + every 5 min) keeping API & tailnet alive |
 | Linux / macOS | `scripts/start_tailscale.sh` | API + UI on `127.0.0.1:8620`, published on the tailnet |
 | Any (dev) | `scripts/dev.sh` / `.\scripts\dev.ps1` | FastAPI with reload + Vite on `127.0.0.1:5620` |
 
-Then open `http://127.0.0.1:8620` locally or `https://<machine>.<tailnet>.ts.net:8445` from any device on your tailnet.
-
-`.\scripts\service.ps1 status | stop | restart | uninstall` manage the Windows service; logs live in `logs/`.
+Open `http://127.0.0.1:8620` locally or `https://<machine>.<tailnet>.ts.net:8445` on your tailnet.
+Manage the Windows service with `.\scripts\service.ps1 status | stop | restart | uninstall` (logs in `logs/`).
 
 ## Configuration
 
-All settings live in `.env` (see [.env.example](.env.example)). The most important ones:
+All settings live in `.env` (loaded from project root or `backend/.env`; see [.env.example](.env.example)):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | – | server-side only, never sent to the browser |
-| `DEEPSEEK_VISION_MODEL` / `DEEPSEEK_CODE_MODEL` | `deepseek-flash` / `deepseek-v4-pro` | extraction + critic / complex-3D code fallback |
-| `DEEPSEEK_THINKING` | `enabled` | `disabled` is ~25× faster per extraction |
-| `PORT` / `VITE_DEV_PORT` / `TAILSCALE_HTTPS_PORT` | `8620` / `5620` / `8445` | fixed ports |
-| `MAX_HEAL_RETRIES` / `SANDBOX_TIMEOUT_S` | `3` / `15` | self-healing budget, LLM-code execution limit |
-| `STEP_SCHEMA` | `AP214` | or `AP242` |
-| `DFM_*` | §8 values | corner radius 1.5 mm, hole depth 5×D, pocket depth 4×R, wall 1.5 mm, bbox ±0.01 mm |
-| `DRAWING_FONT` | auto | lettering font; default Segoe UI Symbol when installed (real ⌴ ⌵ ↧ symbols), else DejaVu Sans |
-| `SKETCH_OCR` | `off` | `text_recognition` / `rich_layout_recognition`: DeepSeek Files API text layer for hand sketches |
-| `PUBLIC_TAILSCALE_URL` | – | base URL for the shopfloor QR codes (e.g. your tailnet URL); empty = no QR |
-| `MAX_CONCURRENT_JOBS` | `2` | batch children running at once (RAM / CPU guard) |
-| `BATCH_PART_NUMBER_REGEX` / `BATCH_SHEET_REGEX` | built-in | extra title-block patterns for the batch splitter |
-| `ENABLE_FEW_SHOT_HINTS` / `FEW_SHOT_MAX_EXAMPLES` / `FEW_SHOT_MAX_TOKENS` | `true` / `2` / `1200` | golden-dataset pitfalls in the extraction prompt |
+| `DEEPSEEK_API_KEY` | – | Server-side only, never sent to the browser |
+| `DEEPSEEK_VISION_MODEL` / `DEEPSEEK_CODE_MODEL` | `deepseek-flash` / `deepseek-v4-pro` | Extraction + critic / complex-3D fallback |
+| `DEEPSEEK_THINKING` / `DEEPSEEK_MOCK` | `enabled` / `false` | Reasoning mode / force offline mock |
+| `HOST` / `PORT` | `127.0.0.1` / `8000` (`8620` via scripts) | Strictly loopback-only (`HOST` validated) |
+| `MAX_HEAL_RETRIES` / `SANDBOX_TIMEOUT_S` | `3` / `15.0` | Self-healing budget & sandbox limit |
+| `STEP_SCHEMA` / `ENABLE_XCAF_CAM_COLORS` | `AP214` / `true` | `AP214` or `AP242`, XCAF CAM face colours |
+| `DFM_*` | §8 defaults | Corner radius 1.5 mm, hole depth 5×D, pocket 4×R, wall 1.5 mm, bbox ±0.01 mm |
+| `PUBLIC_TAILSCALE_URL` | – | Base URL encoded in drawing & setup-sheet QR codes |
+| `MAX_CONCURRENT_JOBS` | `2` | Parallel batch child jobs (RAM/CPU guard) |
+| `ENABLE_FEW_SHOT_HINTS` / `FEW_SHOT_MAX_TOKENS` | `true` / `1200` | Golden-dataset corrections injected into extraction prompt |
+| `WATCHFOLDER_ENABLED` / `WATCHFOLDER_POLL_S` | `true` / `1.0` | Auto-ingest `data/inbox/incoming/` (`WATCHFOLDER_STABILITY_S=1.5`) |
+| `WEBHOOK_WORKER_ENABLED` / `WEBHOOK_POLL_S` | `true` / `2.0` | SQLite HMAC-SHA256 webhook outbox worker |
+| `ERP_CSV_DELIMITER` | `;` | Default CSV separator (`;` or `,`) for ERP exports |
+| `FREECAD_CMD` / `FREECAD_TIMEOUT_S` | auto-detect / `180` | Path to `FreeCADCmd.exe` / `freecadcmd` & timeout |
+| `FUSION_HEARTBEAT_TTL_S` | `15` | Seconds before Fusion 360 Bridge is shown offline |
+| `GMSH_CMD` / `CCX_CMD` | auto-detect | Optional `gmsh` & CalculiX `ccx` paths (`FEM_GMSH_TIMEOUT_S=30`, `FEM_CCX_TIMEOUT_S=120`) |
 
-## API
+## UI Routes
 
-| Method | Endpoint | |
+| Route | View |
+|---|---|
+| `/` | Main CAD/CAM/DFM Workstation (PDF/3D split view, Spec Editor, Sketchpad, CAM/SOP, 5-Ax, Dual-Input, Turn-Mill, FEM) |
+| `/families` | Parametric 3D Product Families Configurator (`precision_flange_hub`, `monoblock_wheel`, `open_impeller`) |
+| `/kiosk` | Shopfloor Kiosk (touchscreen queue + live camera QR scanner) |
+| `/shopfloor/:jobId` | Read-only tablet viewer (section planes, CAM colour filter, tap-a-face tolerances & tooling) |
+| `/jobs/:jobId/qc` | EN ISO 286 QC Tablet Inspection & printable PDF reports |
+| `/batches` · `/batches/:id` | Multi-page RFQ batch dashboard & ZIP download |
+| `/templates` · `/templates/:id` | Parametric 2.5D part templates |
+| `/tools` | Shop tool library (Fusion 360 / CSV import + FreeCAD/Fusion sync) |
+| `/quote/:jobId` · `/compare/:oldId/:newId` | Quoting calculator & Rev A vs Rev B 3D boolean diff |
+| `/accuracy` | Self-learning accuracy dashboard, golden dataset & prompt registry |
+| `/settings/machines` · `vises` · `rates` · `integrations` | Machine profiles (milling CRUD + lathes), vises, shop rates, watch-folder & webhooks |
+
+## API Reference
+
+### Intake, Jobs, Drawings & Core Engineering (v1.0 – v2.5)
+| Method | Endpoint | Purpose |
 |---|---|---|
-| `POST` | `/api/jobs` | upload a PDF (`file`) → `202 {job_id, status}` |
-| `POST` | `/api/jobs/from-dxf` · `/from-step` · `/from-sketch` | layered DXF · STEP model · photo of the sketch template |
-| `GET` | `/api/templates/sketch-a4.pdf` | printable A4 sketch template (4 ArUco markers, first-angle boxes) |
-| `GET` | `/api/drawing-engines` | drawing engines behind the `DrawingEngine` protocol (`builtin`; draftwright / FreeCAD not wired) |
-| `GET` | `/api/jobs` · `/api/jobs/{id}` | list · full state (`part_spec`, `dfm_report`, `iteration_logs`, artifact URLs) |
-| `GET` | `/api/jobs/{id}/events` | Server-Sent Events: `parsing_pdf` → … → `ready` / `failed` |
-| `PATCH` | `/api/jobs/{id}/spec` | operator edit → deterministic rebuild in ~1 s, no LLM call |
-| `POST` | `/api/jobs/{id}/reextract` | re-run extraction with an optional hint |
-| `POST` | `/api/jobs/{id}/drawing` | (re)generate the EN ISO drawing, optional `sheet_size`, `scale`, `language` |
-| `GET` | `/api/jobs/{id}/artifacts/{name}` | `model.step`, `preview.glb`, `drawing.pdf/.svg/.dxf`, `original.pdf`, `ortho_check.png`, `dfm_report.json` (`?version=n`) |
-| `POST` | `/api/jobs/{id}/setup-sheet` · `/verify` | regenerate the A4 setup sheet · mark the current spec verified |
-| `GET` | `/api/jobs/{id}/shopfloor` | read-only payload for the tablet view (features, colours, tools, artifacts) |
-| `POST` | `/api/batches` | multi-page PDF → `202 {batch_id, job_count}`; `GET /api/batches/{id}` · `/events` (SSE) · `/download-zip` |
-| `GET` · `PUT` | `/api/config/tools` · `/api/config/stock` | tool library · raw stock catalogue; `POST /api/config/tools/import-fusion` |
-| `GET` | `/api/jobs/{id}/setup-plan` | 3-axis vs 5-axis 3+2 setups, clamping advice |
-| `POST` | `/api/jobs/{id}/softjaws` | Op 2 softjaws (`softjaws.step`, `softjaws_assembly.glb`, report); `GET`·`PUT /api/config/vises` |
-| `GET` | `/api/parts/{part_number}/revisions` | all jobs of a drawing number, oldest first |
-| `POST` | `/api/revisions/diff` | `{job_old_id, job_new_id}` -> B-Rep + semantic diff, GLB and PDF URLs |
-| `POST` | `/api/jobs/{id}/quote` | price breaks; `GET /api/jobs/{id}/quote/export.pdf` · `.csv`; `GET`·`PUT /api/config/shop-rates` |
-| `GET` | `/api/templates` · `/api/templates/{id}` | template gallery; `POST …/preview`, `POST …/instantiate`, `POST /api/templates/from-job/{job}` |
-| `POST` | `/api/jobs/blank` | empty PartSpec 2.0 job to draft in the sketchpad |
-| `GET` | `/api/feedback/dashboard` · `/corrections` | accuracy per feature type, failure modes; `POST /api/feedback/{id}/promote` |
-| `GET` · `POST` | `/api/prompts` · `/api/prompts/{v}/activate` | prompt registry; `POST /api/benchmarks/run-golden` A/B run |
-| `GET` | `/api/metrics/accuracy` | verified jobs, untouched-pass rate, corrections per feature type |
-| `GET` | `/api/health?deep=true` | OCCT + DeepSeek connectivity |
+| `POST` | `/api/jobs` · `/from-dxf` · `/from-step` · `/from-sketch` · `/blank` | Create job from PDF, DXF, STEP, A4 sketch photo, or blank sketchpad |
+| `GET` | `/api/jobs` · `/api/jobs/{id}` · `/api/jobs/{id}/events` | List, detail, and SSE live pipeline status |
+| `PATCH` | `/api/jobs/{id}/spec` · `POST …/reextract` · `…/verify` | Instant deterministic rebuild (~1 s), AI re-extract, sign-off |
+| `POST` | `/api/jobs/{id}/drawing` · `…/setup-sheet` | Generate EN ISO drawing (PDF/SVG/DXF) & A4 setup sheet |
+| `GET` | `/api/jobs/{id}/artifacts/{name}` · `…/shopfloor` | Download STEP/GLB/PDF/DFM artifacts (`?version=n`) & tablet payload |
+| `POST` | `/api/batches` · `GET /api/batches/{id}/download-zip` | Multi-page RFQ batch split & ZIP export |
+| `GET` · `PUT` | `/api/config/tools` · `/stock` · `/vises` · `/shop-rates` | Tool library, raw stock, vises & shop rates |
+| `GET` · `POST` | `/api/jobs/{id}/setup-plan` · `…/softjaws` · `…/quote` · `/api/revisions/diff` | 3+2 setups, Op 2 softjaws, quoting v1, B-Rep Rev diff |
+| `GET` · `POST` | `/api/templates` · `/api/feedback/dashboard` · `/api/prompts` · `/api/health?deep=true` | Templates, self-learning telemetry, prompts & health |
 
-## Getting good results from customer PDFs
+### CNC NC Skeletons, EN ISO 286 QC, Kiosk & ERP (v3.0)
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` · `PUT` | `/api/machines` | List & save CNC milling machine profiles (`data/config/machines.json`) |
+| `POST` · `GET` | `/api/jobs/{id}/nc/generate` · `/api/jobs/{id}/nc` · `…/{aid}/download` | Generate & download Heidenhain Klartext / ISO G-code skeletons |
+| `GET` · `POST` · `PATCH` | `/api/iso286/lookup` · `/api/jobs/{id}/qc/plan[.pdf]` · `…/qc/sessions` · `/api/qc/sessions/{sid}/measurements` · `…/report.pdf` | ISO 286 lookup, QC plans, measurement sessions & PDF reports |
+| `GET` · `POST` · `PUT` | `/api/integrations/watchfolder/{status,scan}` · `…/webhooks[/{deliveries,test}]` | Watch-folder control & HMAC-SHA256 webhook outbox |
+| `GET` | `/api/jobs/{id}/export/erp.{json,csv,xml}` · `/api/batches/{id}/export/erp.csv` | ERP exports (auto-enriched with Quote v2 when present) |
+| `GET` | `/api/auth/me` · `/api/kiosk/jobs` | Tailscale user/role identity & kiosk job queue |
 
-Extraction is most reliable when a drawing meets the intake checklist of [DRAWING_SPEC.md](DRAWING_SPEC.md) §3 route C:
+### 3-Tier Hybrid CAM & 7-Step CAM SOP (v3.5 & v5.5)
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` · `PUT` | `/api/cam/health` · `/api/cam/config` | Live status of Tier 1/2/3 engines & CAM configuration |
+| `GET` · `POST` | `/api/jobs/{id}/cam/recommend` · `…/cam/run` · `…/cam/tasks` | Recommend tier, execute CAM job & download CAM artifacts |
+| `GET` · `POST` | `/api/cam/fusion/{templates,heartbeat,queue/next,queue/{tid}/complete,queue/{tid}/fail}` | Fusion 360 Bridge pull-queue & template endpoints |
+| `GET` · `POST` | `/api/tools/export/fusion.json` · `/api/tools/sync-freecad` | Sync `tools.json` to Fusion 360 & FreeCAD ToolBits |
+| `GET` · `PUT` | `/api/cam/sops` · `/api/cam/sops/{sop_id}` | List & edit 7-Step CAM SOP definitions (Alu / Steel) |
+| `POST` · `GET` | `/api/jobs/{id}/cam/sop/{preview,run,runs}` | Validate 4 CNC safety rules, execute 7-step SOP & inspect history |
 
-- vector PDF with real, selectable text (not a scan or outlined text)
-- first-angle projection with the projection symbol, one part per sheet, scale stated
-- all dimensions in mm from one datum (bottom-left of the top view), no duplicate dimensions
-- standard ISO callouts (`4x Ø6.6 THRU ⌴Ø11 ↧6.8`, `M8 ↧12`, `Ø10 H7`, `R5`, `1x45°`)
-- a complete title block (part number, material, general tolerance, units, revision)
-- hidden edges dashed, centre lines dash-dot
-
-For your own parts, a layered DXF or the A4 sketch template is better than a PDF; for parts drawn in 3D CAD,
-upload the STEP itself.
+### Dual-Input, Turn-Mill, 5-Axis & Product Families / FEM (v4.0 – v5.0)
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` · `GET` · `PATCH` | `/api/jobs/dual-input` · `…/{id}/attach-step` · `…/force-2-5d` · `…/dual-input/{inventory,bindings,export-xcaf}` · `…/dfm-3d` | STEP+PDF Dual-Input, Face Binder, XCAF export & 3D-DFM v3 |
+| `GET` · `POST` | `/api/lathes` · `/api/turn-mill/validate-profile` · `/api/jobs/turn-mill` · `…/from-turn-mill-pdf` · `…/{id}/turn-mill/{state,compile,nc}` | Lathe profiles, rotational CAD compile & ISO turning NC (`G50`/`G96`) |
+| `GET` · `POST` | `/api/quoting-rates-v2` · `/api/jobs/{id}/accessibility` · `…/multi-setup/{plan,send-to-fusion,{hid}/approve}` · `…/quote-v2` | 5-Axis `(A,C)` accessibility, Multi-Setup Fusion 85%-Handoff & Quoting v2 |
+| `GET` · `POST` | `/api/families` · `/api/families/{fid}/{intake,validate,build}` · `/api/jobs/{id}/fem-precheck` | Parametric Product Families (Zero-AI-CAD) & Local Headless FEM Pre-Check |
 
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest        # ~240 tests, offline (DeepSeek mocked), ~13 min
-python tests/fixtures/make_fixtures.py         # regenerate the sample drawing + expected specs
+# Run the full backend test suite (250+ test functions; offline with mocked LLM)
+cd backend && .venv/bin/python -m pytest -q
 
-# round-trip extraction benchmark (DRAWING_SPEC phase 2): synthetic ISO drawings + fixtures -> pipeline -> diff
-python -m app.services.roundtrip_bench --llm oracle --n 5                       # harness only, no API calls
-python -m app.services.roundtrip_bench --llm deepseek --n 10 --thinking enabled,disabled
+# Run live FreeCAD 1.1.4 + CAM + SOP tests (when FreeCAD 1.1+ is installed locally)
+cd backend && .venv/bin/python -m pytest tests/test_v35_hybrid_cam.py tests/test_v55_cam_sop.py -v
+
+# Frontend TypeScript check + production bundle
+cd frontend && npm run build
+
+# Round-trip extraction benchmark (synthetic ISO drawings -> pipeline -> diff)
+cd backend && .venv/bin/python -m app.services.roundtrip_bench --llm oracle --n 5
 ```
 
-Covers every feature type and face/datum mapping with ±0.01 mm assertions, STEP round-trips, XCAF colours,
-all DFM rules, the PDF parser, the sandbox (allow-list, timeout), the ISO drawing layout (first-angle placement,
-no overlapping text, PDF/SVG/DXF content), the round-trip diff, the DXF parser, ArUco rectification of a tilted
-synthetic photo, STEP feature recognition, the full REST/SSE flow for all four intake routes, tool-library DFM, the
-stock solver, XCAF colours re-read with STEPCAFControl_Reader, QR codes decoded from the rendered PDFs, correction
-telemetry and a synthetic 6-page / 3-part batch (split, throttle, ZIP).
-
-## Project layout
+## Project Layout
 
 ```text
-backend/app/
-  schemas/part_spec.py      PartSpec v1.1 + DFMReport (the contract)
-  services/pdf_parser.py    PyMuPDF extraction + tiling
-  services/deepseek_client.py  extraction, critic, spec correction, complex-3D code, Files API reuse
-  services/cad_compiler.py  deterministic build123d compiler + STEP/XCAF export
-  services/cad_sandbox.py   subprocess sandbox for LLM-generated build123d code
-  services/verifier.py      geometry gate, DFM rules, callout coverage, GLB + ortho renders
-  services/iso_template.py  EN ISO sheet model (frame, title block, line types) → PDF / SVG / DXF
-  services/drawing_engine.py  HLR views, scale/sheet solver, baseline dimensions, callouts, notes
-  services/dxf_parser.py    layered DXF -> PartSpec (no AI)
-  services/step_ingestor.py STEP import, datum move, feature recognition, completeness check
-  services/sketch_template.py / sketch_ingestor.py  A4 ArUco template, photo rectification + crops
-  services/roundtrip_bench.py  procedural parts -> ISO PDF -> pipeline -> geometric / feature diff
-  services/tool_library.py / stock_catalog.py  tool library import + DFM v2 tool checks, raw-blank solver
-  services/step_xcaf_exporter.py  CAM face classification + AP214 XCAF colours
-  services/setup_sheet.py / qr_helper.py  A4 setup sheet, vector QR codes
-  services/pdf_splitter.py / batch_runner.py  multi-page RFQ split + throttled batch runs
-  services/telemetry.py     operator-correction diffs + accuracy metrics
-  schemas/frames.py         face / tilted-plane frames (v2.0 and v1 conventions), pure numpy
-  services/setup_planner.py / softjaw_generator.py  setup plan, Op 2 softjaws
-  services/revision_diff.py / quoting_engine.py      Rev A vs B booleans + semantic diff, deterministic quotes
-  services/pipeline.py      orchestrator (process pool, self-healing loop, PATCH rebuilds, intake flows)
-  api/                      REST + SSE endpoints
-backend/tests/              pytest suite + fixtures
-frontend/src/               React 19 + TypeScript + Tailwind (PDF viewer, 3D viewer, spec editor, DFM panel)
-scripts/                    service.ps1, start_tailscale.{sh,ps1}, dev.{sh,ps1}
+pdf-to-step/
+├── backend/app/
+│   ├── api/                    REST + SSE routers (jobs, nc, qc, cam, cam_sop, dual_input, turn_mill, cam_5ax, families, ...)
+│   ├── schemas/                PartSpec v1/v2/v3, frames, DFM, CAM, SOP, Dual-Input, 5-Ax & Family contracts
+│   └── services/
+│       ├── cad_compiler.py     Deterministic build123d compiler + XCAF AP214/AP242 exporter
+│       ├── drawing_engine.py   EN ISO 2D drawing engine (PDF / SVG / DXF) + iso_template.py
+│       ├── verifier.py         Geometry gate, DFM v1/v2, GLB & ortho renders
+│       ├── nc_generator.py     Heidenhain TNC & ISO G-code skeleton generator (v3.0)
+│       ├── qc_engine.py        EN ISO 286 lookup, QC plans, sessions & PDF reports (v3.0)
+│       ├── watchfolder.py / webhooks.py / erp_exporter.py  Workshop integrations (v3.0)
+│       ├── cam/                3-Tier CAM orchestrator, FreeCAD 1.1.4 worker, Fusion queue, tools_sync (v3.5)
+│       ├── cam_sop/            7-Step CAM SOP planner, 4 CNC safety rules & FreeCAD/Fusion executors (v5.5)
+│       ├── dual_input/         Complexity gatekeeper, B-Rep Face Binder, 3D-DFM v3 & XCAF annotator (v4.0)
+│       ├── turn_mill/          Rotational PartSpec v3.0 compiler, ISO turning NC & rotational QC (v4.5)
+│       ├── cam_5ax/            5-Axis accessibility, Multi-Setup 85%-Handoff & Multi-Machine Quoting v2 (v4.8)
+│       └── families/           Parametric Product Families (Flange Hub, Wheel, Impeller) & FEM runner (v5.0)
+├── backend/tests/              Comprehensive pytest suite (v1.0–v5.5 + live @pytest.mark.freecad tests)
+├── data/
+│   ├── cam_sops/               Editable 7-Step CAM SOP templates (standard_milling_alu.json, standard_milling_steel.json)
+│   └── config/                 machines.json, lathes.json, tools.json, vises.json, stock_catalog.json, quoting_rates_v2.json
+├── docs/                       User & engineering documentation guides (v3.0–v5.5)
+├── frontend/src/               React 19 + TypeScript + Tailwind SPA (3D viewer, Sketchpad, CAM/SOP, Kiosk, QC, Families)
+├── fusion_addin/               PdfToStepCamBridge — local Autodesk Fusion 360 Add-In (Tier 3 + v4.8 + v5.5)
+└── scripts/                    service.ps1, start_tailscale.{sh,ps1}, dev.{sh,ps1}
 ```
 
-## Security notes
+## Security & Safety Notes
 
-- The server binds to loopback only; remote access is meant to go through `tailscale serve` (tailnet-only HTTPS).
-  There is no built-in authentication: restrict access with Tailscale ACLs.
-- LLM-generated build123d code (complex 3D features only) runs in a separate interpreter behind an AST allow-list,
-  restricted builtins and a timeout. This is defence in depth, not a hard security boundary.
-- Uploaded drawings are sent to the DeepSeek API for extraction. Do not upload drawings you may not share with it.
+- **Loopback-Only Binding:** The FastAPI server enforces loopback binding (`127.0.0.1`); remote workshop access goes through `tailscale serve` (tailnet-only HTTPS with Tailscale identity headers & ACLs).
+- **CNC & FEM Safety Gates:** Every generated NC program carries a mandatory verification banner (`PROGRAMMA NIET GEVOLGD IN SIMULATIE`), 5-axis simultaneous or collision-flagged multi-setup handoffs lock in `READY_FOR_CAM_REVIEW`, rigid-tap feeds are mathematically locked to `S × pitch`, and FEM pre-checks carry a mandatory non-certification engineering disclaimer.
+- **Sandboxed Fallback Code:** LLM-generated `build123d` code (only for complex 3D fallback) executes in an isolated subprocess with an AST allow-list, restricted builtins, and timeout.
+- **External Vision API:** Only PDF/sketch vision extraction sends images to DeepSeek; DXF, STEP, Dual-Input, Turn-Mill, Templates, Parametric Families, FEM, CAM, and QC run 100% locally.
 
 ## Status
 
-Working end to end on 2.5D prismatic milling parts: PDF, DXF, STEP and paper-sketch intake, EN ISO 2D drawings and a
-round-trip extraction benchmark, a live 2D preview in the spec editor, the v1.5 CAM / shopfloor package (coloured
-STEP, tool-library DFM, stock advice, setup sheets, QR tablet view, batch intake, correction telemetry) v2.0
-(multi-sided and 3+2 parts, setup plans, softjaws, revision diff, quoting) and v2.5 (self-learning loop,
-parametric templates, 2D sketchpad). See [ROADMAP.md](ROADMAP.md).
+Fully implemented and verified end-to-end through **v5.5**: prismatic 2.5D & multi-sided 3+2 CAD, EN ISO drawings, shopfloor CAM package, self-learning loop, NC skeletons, EN ISO 286 QC, Kiosk & ERP integrations, 3-Tier Hybrid CAM (live-verified with **FreeCAD 1.1.4** and **Autodesk Fusion 360 Bridge**), STEP+PDF Dual-Input & 3D-DFM v3, Turn-Mill rotational CAD/CAM, 5-Axis Accessibility & Multi-Setup 85%-Handoff, Parametric Product Families & Local Headless FEM Pre-Check, and the Standardized 7-Step CAM SOP Engine.
 
 No license has been chosen yet; until then all rights are reserved by the author.
