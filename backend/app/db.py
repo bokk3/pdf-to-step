@@ -251,6 +251,21 @@ CREATE TABLE IF NOT EXISTS fem_reports (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_fem_reports_job ON fem_reports(job_id, created_at);
+CREATE TABLE IF NOT EXISTS cam_sop_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    cam_task_id TEXT REFERENCES cam_tasks(id) ON DELETE SET NULL,
+    sop_id TEXT NOT NULL,
+    backend TEXT NOT NULL,                 -- freecad_headless | fusion_bridge
+    setup_index INTEGER NOT NULL DEFAULT 1,
+    clamp_bite_mm REAL NOT NULL DEFAULT 4.0,
+    overrides_json TEXT NOT NULL DEFAULT '{}',
+    execution_plan_json TEXT NOT NULL,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cam_sop_runs_job ON cam_sop_runs(job_id, created_at);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -328,6 +343,7 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM cam_sop_runs WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM fem_reports WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM family_builds WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM quotes_v2 WHERE job_id=?", (job_id,))
@@ -1184,6 +1200,62 @@ class JobStore:
             )).fetchone()
         return _row_to_fem_report(row) if row else None
 
+    # ---- v5.5 Standardized 7-Step CAM SOP Runs ------------------------------
+
+    async def create_cam_sop_run(
+        self,
+        *,
+        job_id: str,
+        cam_task_id: str | None,
+        sop_id: str,
+        backend: str,
+        setup_index: int,
+        clamp_bite_mm: float,
+        overrides: dict[str, Any],
+        execution_plan: dict[str, Any],
+        warnings: list[str],
+        created_by: str,
+        created_at: str,
+        run_id: str | None = None,
+    ) -> dict[str, Any]:
+        rid = run_id or ("sop_" + uuid.uuid4().hex[:12])
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO cam_sop_runs (id, job_id, cam_task_id, sop_id, backend, setup_index, "
+                "clamp_bite_mm, overrides_json, execution_plan_json, warnings_json, created_by, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    rid,
+                    job_id,
+                    cam_task_id,
+                    sop_id,
+                    backend,
+                    setup_index,
+                    clamp_bite_mm,
+                    json.dumps(overrides, ensure_ascii=False),
+                    json.dumps(execution_plan, ensure_ascii=False),
+                    json.dumps(warnings, ensure_ascii=False),
+                    created_by,
+                    created_at,
+                ),
+            )
+            await db.commit()
+        return await self.get_cam_sop_run(rid)  # type: ignore[return-value]
+
+    async def get_cam_sop_run(self, run_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM cam_sop_runs WHERE id=?", (run_id,))).fetchone()
+        return _row_to_cam_sop_run(row) if row else None
+
+    async def list_cam_sop_runs(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM cam_sop_runs WHERE job_id=? ORDER BY created_at DESC, rowid DESC", (job_id,)
+            )).fetchall()
+        return [_row_to_cam_sop_run(r) for r in rows]
+
 
 def _row_to_accessibility(row) -> dict[str, Any]:
     d = dict(row)
@@ -1224,6 +1296,14 @@ def _row_to_fem_report(row) -> dict[str, Any]:
     d = dict(row)
     d["load_case"] = json.loads(d.pop("load_case_json") or "{}")
     d["recommendations"] = json.loads(d.pop("recommendations_json") or "[]")
+    return d
+
+
+def _row_to_cam_sop_run(row) -> dict[str, Any]:
+    d = dict(row)
+    d["overrides"] = json.loads(d.pop("overrides_json") or "{}")
+    d["execution_plan"] = json.loads(d.pop("execution_plan_json") or "{}")
+    d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
     return d
 
 

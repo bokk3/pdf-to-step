@@ -169,7 +169,13 @@ class Tier2FreeCADAdapter(CAMBackend):
             capabilities={"ocl": has_ocl, "freecad_cmd": cmd},
         )
 
-    async def run(self, request: CAMRequest, created_by: str) -> CAMResult:
+    async def run(
+        self,
+        request: CAMRequest,
+        created_by: str,
+        *,
+        extra_manifest: dict[str, Any] | None = None,
+    ) -> CAMResult:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         task_id = "cam_" + uuid.uuid4().hex[:12]
 
@@ -306,6 +312,8 @@ class Tier2FreeCADAdapter(CAMBackend):
             "out_nc_path": str(out_nc_path.resolve()),
             "out_manifest_path": str(manifest_out_path.resolve()),
         }
+        if extra_manifest:
+            manifest_in.update(extra_manifest)
         manifest_in_path.write_text(json.dumps(manifest_in, indent=2, ensure_ascii=False), encoding="utf-8")
 
         env = os.environ.copy()

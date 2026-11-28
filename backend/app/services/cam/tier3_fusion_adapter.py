@@ -85,7 +85,13 @@ class Tier3FusionAdapter(CAMBackend):
             },
         )
 
-    async def run(self, request: CAMRequest, created_by: str) -> CAMResult:
+    async def run(
+        self,
+        request: CAMRequest,
+        created_by: str,
+        *,
+        extra_payload: dict[str, Any] | None = None,
+    ) -> CAMResult:
         """Enqueue a Tier-3 task in SQLite (works even while Fusion is offline)."""
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         task_id = "cam_" + uuid.uuid4().hex[:12]
@@ -161,6 +167,12 @@ class Tier3FusionAdapter(CAMBackend):
         )
         if warnings:
             await self.store.update_cam_task(task_id, warnings=warnings)
+        if extra_payload:
+            cam_dir = self.pipeline.job_dir(request.job_id) / "cam" / task_id
+            cam_dir.mkdir(parents=True, exist_ok=True)
+            (cam_dir / "fusion_extra_payload.json").write_text(
+                json.dumps(extra_payload, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
 
         return CAMResult(
             task_id=task_id,
@@ -295,6 +307,16 @@ class Tier3FusionAdapter(CAMBackend):
         if handoff_id is not None and multi_setups_payload is not None:
             payload["handoff_id"] = handoff_id
             payload["setups"] = multi_setups_payload
+
+        # v5.5 7-Step CAM SOP payload (if enqueued via /api/jobs/{job_id}/cam/sop/run)
+        extra_p = jd / "cam" / row["id"] / "fusion_extra_payload.json"
+        if extra_p.is_file():
+            try:
+                extra_data = json.loads(extra_p.read_text(encoding="utf-8"))
+                if isinstance(extra_data, dict):
+                    payload.update(extra_data)
+            except Exception:  # noqa: BLE001
+                pass
         return payload
 
     async def complete_task(

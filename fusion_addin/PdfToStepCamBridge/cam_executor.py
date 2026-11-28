@@ -228,6 +228,135 @@ def upload_task_completion(
             raise RuntimeError(f"Completion upload returned HTTP {resp.status}")
 
 
+def _set_fusion_param_expr(params: Any, name: str, expr: str) -> bool:
+    """Safely set a Fusion CAM operation parameter expression on the main thread."""
+    if params is None or not hasattr(params, "itemByName"):
+        return False
+    p = params.itemByName(name)
+    if p is None:
+        return False
+    try:
+        p.expression = expr
+        return True
+    except Exception:
+        return False
+
+
+def execute_sop_operations(
+    setup: Any,
+    fusion_sop_ops: list[dict[str, Any]],
+    warnings: list[str],
+) -> list[str]:
+    """Programmatically build the standardized 7-step CAM SOP on Fusion's main UI thread (SPEC_V5_5 §4.2).
+
+    Strictly non-interactive (never opens modal dialogs). Creates cleanly named operations
+    (`01_Vlakken_Z1_Z0_OneWay` .. `07_Chamfer_All_*`) via `setup.operations.createInput(strategy)`
+    with all declarative SOP parameters applied.
+    """
+    created_names: list[str] = []
+    ops_coll = getattr(setup, "operations", None)
+    if ops_coll is None:
+        warnings.append("Fusion setup heeft geen operations-collectie voor 7-staps SOP.")
+        return created_names
+
+    for op_spec in fusion_sop_ops:
+        strategy = str(op_spec.get("strategy", "")).strip()
+        op_name = str(op_spec.get("name", f"SOP_{op_spec.get('op_index', 1)}"))
+        if not strategy:
+            continue
+        try:
+            op_input = ops_coll.createInput(strategy)
+            if hasattr(op_input, "displayName"):
+                op_input.displayName = op_name
+            params = getattr(op_input, "parameters", None)
+            p_cfg = op_spec.get("parameters") or {}
+            tool_cfg = op_spec.get("tool") or {}
+            heights = op_spec.get("heights") or {}
+
+            # Tool feeds & spindle speed
+            if tool_cfg.get("rpm"):
+                _set_fusion_param_expr(params, "tool_spindleSpeed", f"{int(tool_cfg['rpm'])} rpm")
+            if tool_cfg.get("feed_cutting_mm_min"):
+                _set_fusion_param_expr(params, "tool_feedCutting", f"{float(tool_cfg['feed_cutting_mm_min']):.1f} mm/min")
+            if tool_cfg.get("feed_plunge_mm_min"):
+                _set_fusion_param_expr(params, "tool_feedPlunge", f"{float(tool_cfg['feed_plunge_mm_min']):.1f} mm/min")
+
+            # Heights (top / bottom relative to datum Z0)
+            if "top_mm" in heights:
+                _set_fusion_param_expr(params, "topHeight_mode", "'from stock top'" if float(heights["top_mm"]) > 0 else "'from model top'")
+                _set_fusion_param_expr(params, "topHeight_offset", f"{float(heights['top_mm']):.3f} mm")
+            if "bottom_mm" in heights:
+                _set_fusion_param_expr(params, "bottomHeight_mode", "'from model top'")
+                _set_fusion_param_expr(params, "bottomHeight_offset", f"{float(heights['bottom_mm']):.3f} mm")
+
+            # Strategy-specific SOP parameters
+            if strategy == "face":
+                _set_fusion_param_expr(params, "passDirection", f"'{p_cfg.get('passDirection', 'oneWay')}'")
+                _set_fusion_param_expr(params, "direction", f"'{p_cfg.get('direction', 'climb')}'")
+                if p_cfg.get("passExtension_mm") is not None:
+                    _set_fusion_param_expr(params, "passExtension", f"{float(p_cfg['passExtension_mm']):.2f} mm")
+                if p_cfg.get("maximumStepdown_mm") is not None:
+                    _set_fusion_param_expr(params, "doMultipleDepths", "true")
+                    _set_fusion_param_expr(params, "maximumStepdown", f"{float(p_cfg['maximumStepdown_mm']):.3f} mm")
+
+            elif strategy == "contour2d":
+                r_stock = float(p_cfg.get("stockToLeave_mm", 0.0))
+                a_stock = float(p_cfg.get("verticalStockToLeave_mm", 0.0))
+                _set_fusion_param_expr(params, "doStockToLeave", "true" if (r_stock > 0 or a_stock > 0) else "false")
+                _set_fusion_param_expr(params, "stockToLeave", f"{r_stock:.3f} mm")
+                _set_fusion_param_expr(params, "verticalStockToLeave", f"{a_stock:.3f} mm")
+                _set_fusion_param_expr(params, "compensationType", f"'{p_cfg.get('compensationType', 'computer')}'")
+                if p_cfg.get("doSpringPass"):
+                    _set_fusion_param_expr(params, "numberOfFinishingStepovers", "2")
+                if p_cfg.get("leadInRadius_mm") is not None:
+                    _set_fusion_param_expr(params, "leadRadius", f"{float(p_cfg['leadInRadius_mm']):.2f} mm")
+                if p_cfg.get("maximumRoughingStepdown_mm") is not None:
+                    _set_fusion_param_expr(params, "doMultipleDepths", "true")
+                    _set_fusion_param_expr(params, "maximumRoughingStepdown", f"{float(p_cfg['maximumRoughingStepdown_mm']):.3f} mm")
+
+            elif strategy in ("adaptive2d", "pocket2d"):
+                r_stock = float(p_cfg.get("stockToLeave_mm", 0.0))
+                a_stock = float(p_cfg.get("verticalStockToLeave_mm", 0.0))
+                _set_fusion_param_expr(params, "doStockToLeave", "true" if (r_stock > 0 or a_stock > 0) else "false")
+                _set_fusion_param_expr(params, "stockToLeave", f"{r_stock:.3f} mm")
+                _set_fusion_param_expr(params, "verticalStockToLeave", f"{a_stock:.3f} mm")
+                if p_cfg.get("rampType"):
+                    _set_fusion_param_expr(params, "rampType", f"'{p_cfg['rampType']}'")
+                if p_cfg.get("optimalLoad_mm") is not None:
+                    _set_fusion_param_expr(params, "optimalLoad", f"{float(p_cfg['optimalLoad_mm']):.3f} mm")
+                if p_cfg.get("compensationType"):
+                    _set_fusion_param_expr(params, "compensationType", f"'{p_cfg['compensationType']}'")
+                if p_cfg.get("maximumRoughingStepdown_mm") is not None:
+                    _set_fusion_param_expr(params, "doMultipleDepths", "true")
+                    _set_fusion_param_expr(params, "maximumRoughingStepdown", f"{float(p_cfg['maximumRoughingStepdown_mm']):.3f} mm")
+
+            elif strategy == "drill":
+                cycle_type = str(p_cfg.get("cycleType", "drilling"))
+                _set_fusion_param_expr(params, "cycleType", f"'{cycle_type}'")
+                if cycle_type == "deep-drilling" and p_cfg.get("peckDepth_mm") is not None:
+                    _set_fusion_param_expr(params, "peckingDepth", f"{float(p_cfg['peckDepth_mm']):.3f} mm")
+
+            elif strategy == "chamfer2d":
+                if p_cfg.get("chamferWidth_mm") is not None:
+                    _set_fusion_param_expr(params, "chamferWidth", f"{float(p_cfg['chamferWidth_mm']):.3f} mm")
+                if p_cfg.get("chamferTipOffset_mm") is not None:
+                    _set_fusion_param_expr(params, "chamferTipOffset", f"{float(p_cfg['chamferTipOffset_mm']):.3f} mm")
+                if p_cfg.get("chamferClearance_mm") is not None:
+                    _set_fusion_param_expr(params, "chamferClearance", f"{float(p_cfg['chamferClearance_mm']):.3f} mm")
+
+            created_op = ops_coll.add(op_input)
+            if created_op is not None and hasattr(created_op, "name"):
+                try:
+                    created_op.name = op_name
+                except Exception:
+                    pass
+            created_names.append(op_name)
+        except Exception as exc:
+            warnings.append(f"Fusion SOP stap '{op_name}' ({strategy}) overgeslagen: {exc}")
+
+    return created_names
+
+
 def _resolve_post_path(cam: Any, post_filename: str, custom_post_dir: str) -> str:
     if custom_post_dir:
         candidate = Path(custom_post_dir) / post_filename
@@ -418,8 +547,11 @@ def execute_cam_task_on_main_thread(
                     bot_mm = float(stock_cfg.get("z_bottom", 2.0))
                     params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
 
-            # 5. Apply .f3dhsm-template if provided
-            if local_template and local_template.exists():
+            # 5. Apply v5.5 7-Step SOP operations OR .f3dhsm-template
+            if task.get("mode") == "sop_7step" and isinstance(task.get("fusion_sop_operations"), list):
+                built_sop_names = execute_sop_operations(setup, task["fusion_sop_operations"], warnings)
+                logger.info("v5.5 7-Step SOP built %d operations: %s", len(built_sop_names), built_sop_names)
+            elif local_template and local_template.exists():
                 setup.createFromTemplate(str(local_template))
             else:
                 warnings.append(

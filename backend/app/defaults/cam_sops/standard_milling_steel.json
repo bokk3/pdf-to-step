@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "sop_id": "standard_milling_steel_v1",
+  "name": "Standaard 7-Staps Freesprocedure (Staal / 42CrMo4 / RVS)",
+  "material_group": "steel",
+  "description": "Conservatievere 7-staps werkplaats-SOP voor staal en RVS met kleinere snedediepte, spring pass op omtrek en verhoogde koeling.",
+  "default_clamp_bite_mm": 4.0,
+  "steps": {
+    "face_mill": {
+      "enabled": true,
+      "z_start_mm": 1.0,
+      "z_end_mm": 0.0,
+      "direction": "one_way_climb",
+      "max_stepdown_mm": 0.5,
+      "stepover_ratio": 0.7,
+      "overtravel_mm": 5.0
+    },
+    "outer_perimeter_rough": {
+      "enabled": true,
+      "radial_stock_mm": 0.2,
+      "axial_stock_mm": 0.0,
+      "clamp_safety_margin_mm": 2.0,
+      "feed_factor": 1.0,
+      "stepdown_d_ratio": 0.35,
+      "lead_in_arc_mm": 4.0
+    },
+    "outer_perimeter_finish": {
+      "enabled": true,
+      "radial_stock_mm": 0.0,
+      "axial_stock_mm": 0.0,
+      "feed_factor": 0.55,
+      "rpm_factor": 1.05,
+      "cutter_comp": "wear",
+      "spring_pass": true,
+      "lead_in_arc_mm": 3.0
+    },
+    "contours_rough_finish": {
+      "enabled": true,
+      "rough_stock_mm": 0.2,
+      "finish_stock_mm": 0.0,
+      "rough_feed_factor": 1.0,
+      "finish_feed_factor": 0.55,
+      "cutter_comp": "wear",
+      "full_depth_finish_max_d_ratio": 1.5
+    },
+    "pockets_rough_finish": {
+      "enabled": true,
+      "rough_strategy": "adaptive",
+      "rough_radial_stock_mm": 0.2,
+      "rough_axial_stock_mm": 0.15,
+      "entry_mode": "helical_ramp",
+      "optimal_load_d_ratio": 0.14,
+      "finish_feed_factor": 0.55,
+      "max_finish_cutter_corner_ratio": 1.6
+    },
+    "hole_sequence": {
+      "enabled": true,
+      "spot_drill_all": true,
+      "spot_depth_mm": 1.8,
+      "spot_chamfer_for_taps": true,
+      "peck_depth_ratio": 2.5,
+      "ream_stock_allowance_mm": 0.2,
+      "enable_reaming": true,
+      "enable_tapping": true
+    },
+    "chamfer_all": {
+      "enabled": true,
+      "default_chamfer_mm": 0.4,
+      "tip_offset_mm": 1.5,
+      "wall_clearance_mm": 0.5,
+      "feed_factor": 0.8,
+      "skip_existing_fillets": true
+    }
+  }
+}
