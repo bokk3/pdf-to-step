@@ -7,6 +7,7 @@ Welkom in de documentatie van het lokale **PDF → STEP · CNC CAD/CAM/QC-platfo
 | Gids | Inhoud & versies |
 |---|---|
 | **[Begin hier: Handleiding in gewone mensentaal](HANDLEIDING_IN_GEWONE_TAAL.md)** | Helder overzicht zonder jargon van alles wat het platform kan — van PDF/STEP/productfamilies tot CNC, tablet-meten en werken vanaf school. |
+| **[Architectuurfilosofie (v6.0+ kompas voor agents)](ARCHITECTUUR_FILOSOFIE_V6.md)** | De 7 ontwerpprincipes, 4-lagen beslisboom (*Geometrie ≠ Bemating ≠ Proces*) en taxonomie van werkplaatsfeatures zonder feature-explosie. |
 | **[Veilig werken vanaf school of onderweg (`cad.example.com`)](CLOUDFLARE_REMOTE_ACCESS.md)** | Praktijkgids voor de Cloudflare Worker + Tunnel gateway, inloggen met wachtwoord + Proton Authenticator (QR), slaapstand & watchdog en troubleshooting. |
 | **[CNC, 3-Tier CAM & 7-Staps SOP Gids](CNC_CAM_AND_SOP_GUIDE.md)** | v3.0 NC-skeletten (Heidenhain TNC / ISO), v3.5 3-Tier Hybrid CAM Engine, **v5.5 7-Staps CAM SOP Engine** (4 harde CNC-veiligheidsregels), **FreeCAD 1.1.4** setup & **Autodesk Fusion 360 Bridge** (`PdfToStepCamBridge`). |
 | **[Dual-Input, Turn-Mill & 5-Assen Gids](DUAL_INPUT_TURNMILL_5AX.md)** | v4.0 STEP+PDF Dual-Input (Complexity Gatekeeper, B-Rep Face Binder, 3D-DFM v3, XCAF), v4.5 Turn-Mill (RADIUS vs DIAMETER, `G50`/`G96`, ISO draaicycli), v4.8 5-Assige toegankelijkheid, Multi-Setup 85%-Handoff & Multi-Machine Calculatie v2. |
