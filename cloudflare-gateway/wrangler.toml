@@ -1,0 +1,23 @@
+name = "pdf-to-step-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Attach directly to the tunnel-backed hostname on example.com.
+# When the Worker calls fetch(request.url, ...), Cloudflare skips re-invoking
+# this Worker and forwards straight to the cloudflared Tunnel origin.
+routes = [
+  { pattern = "cad.example.com/*", zone_name = "example.com" }
+]
+
+[vars]
+SESSION_TTL_SECONDS = "43200"
+AUTH_USER_EMAIL = "operator@example.com"
+AUTH_USER_ROLE = "engineer"
+
+[[durable_objects.bindings]]
+name = "LOGIN_RATE_LIMITER"
+class_name = "LoginRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LoginRateLimiter"]

@@ -94,6 +94,12 @@ class Settings(BaseSettings):
     ccx_cmd: str = Field("", description="Optional path to CalculiX ccx executable (auto-detected if empty)")
     fem_gmsh_timeout_s: int = Field(30, ge=5, le=300, description="Subprocess timeout for Gmsh 3D meshing")
     fem_ccx_timeout_s: int = Field(120, ge=10, le=600, description="Subprocess timeout for CalculiX ccx solver")
+    # Public Cloudflare Bridge (Worker + cloudflared tunnel)
+    bridge_shared_secret: str = Field(
+        "", description="HMAC-SHA256 shared secret verified fail-closed on requests arriving via Cloudflare"
+    )
+    bridge_max_skew_s: int = Field(120, ge=10, le=600, description="Max clock skew (seconds) for X-Bridge-Ts")
+    public_bridge_url: str = Field("", description="Public HTTPS URL served by the Cloudflare Worker gateway")
 
     @field_validator("host")
     @classmethod

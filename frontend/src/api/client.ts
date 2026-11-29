@@ -12,11 +12,21 @@ export class ApiError extends Error {
   }
 }
 
+let redirectingToLogin = false
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: init?.body instanceof FormData ? init.headers : { 'Content-Type': 'application/json', ...init?.headers },
   })
+  if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/auth/')) {
+    if (!redirectingToLogin) {
+      redirectingToLogin = true
+      const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      window.location.assign(`/auth/login?next=${encodeURIComponent(next)}`)
+    }
+    throw new ApiError(401, 'Sessie verlopen — opnieuw inloggen.')
+  }
   if (!res.ok) {
     let detail: unknown = res.statusText
     try {
@@ -28,6 +38,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
+}
+
+export interface AuthMe {
+  login: string
+  name: string
+  role: 'operator' | 'engineer' | 'admin'
+  via_tailscale: boolean
+  via_bridge: boolean
 }
 
 export interface Health {
@@ -75,6 +93,7 @@ export function uploadKind(file: File): UploadKind | null {
 }
 
 export const api = {
+  me: () => request<AuthMe>('/api/auth/me'),
   health: (deep = false) => request<Health>(`/api/health${deep ? '?deep=true' : ''}`),
   listJobs: () => request<JobSummary[]>('/api/jobs'),
   getJob: (id: string, version?: number | null) =>

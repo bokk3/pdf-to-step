@@ -99,6 +99,8 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 
 | Document | Audience & Contents |
 |---|---|
+| [docs/HANDLEIDING_IN_GEWONE_TAAL.md](docs/HANDLEIDING_IN_GEWONE_TAAL.md) | **Start here (Dutch, plain language):** clear, jargon-free walkthrough of the entire platform |
+| [docs/CLOUDFLARE_REMOTE_ACCESS.md](docs/CLOUDFLARE_REMOTE_ACCESS.md) | **Remote access (`https://cad.example.com`):** Cloudflare Worker + Tunnel, Proton Authenticator 2FA QR, watchdog & troubleshooting |
 | [docs/README.md](docs/README.md) | Documentation index organized by role (Operator, CAM Programmer, Engineer/Quoting, Admin) |
 | [docs/CNC_CAM_AND_SOP_GUIDE.md](docs/CNC_CAM_AND_SOP_GUIDE.md) | v3.0 NC Skeletons, v3.5 3-Tier CAM, v5.5 7-Step CAM SOP, FreeCAD 1.1.4 setup & Fusion 360 Bridge guide |
 | [docs/DUAL_INPUT_TURNMILL_5AX.md](docs/DUAL_INPUT_TURNMILL_5AX.md) | v4.0 STEP+PDF Dual-Input & 3D-DFM v3, v4.5 Turn-Mill (RADIUS/DIAMETER, `G50`/`G96`), v4.8 5-Axis & Quoting v2 |
@@ -167,6 +169,7 @@ All settings live in `.env` (loaded from project root or `backend/.env`; see [.e
 | `FREECAD_CMD` / `FREECAD_TIMEOUT_S` | auto-detect / `180` | Path to `FreeCADCmd.exe` / `freecadcmd` & timeout |
 | `FUSION_HEARTBEAT_TTL_S` | `15` | Seconds before Fusion 360 Bridge is shown offline |
 | `GMSH_CMD` / `CCX_CMD` | auto-detect | Optional `gmsh` & CalculiX `ccx` paths (`FEM_GMSH_TIMEOUT_S=30`, `FEM_CCX_TIMEOUT_S=120`) |
+| `BRIDGE_SHARED_SECRET` / `PUBLIC_BRIDGE_URL` / `CLOUDFLARE_TUNNEL_NAME` | – | Optional Cloudflare Worker + `cloudflared` authenticated remote bridge (`https://cad.example.com`) |
 
 ## UI Routes
 
@@ -264,6 +267,7 @@ pdf-to-step/
 │       ├── cam_5ax/            5-Axis accessibility, Multi-Setup 85%-Handoff & Multi-Machine Quoting v2 (v4.8)
 │       └── families/           Parametric Product Families (Flange Hub, Wheel, Impeller) & FEM runner (v5.0)
 ├── backend/tests/              Comprehensive pytest suite (v1.0–v5.5 + live @pytest.mark.freecad tests)
+├── cloudflare-gateway/         Cloudflare Worker auth + reverse-proxy gateway (PBKDF2, TOTP 2FA, DO rate limiter, HMAC bridge)
 ├── data/
 │   ├── cam_sops/               Editable 7-Step CAM SOP templates (standard_milling_alu.json, standard_milling_steel.json)
 │   └── config/                 machines.json, lathes.json, tools.json, vises.json, stock_catalog.json, quoting_rates_v2.json

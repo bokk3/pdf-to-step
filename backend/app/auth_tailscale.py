@@ -31,6 +31,7 @@ class TailscaleUser(BaseModel):
     name: str
     role: Role = "engineer"
     via_tailscale: bool = False
+    via_bridge: bool = False
 
 
 def _roles_path(settings: Settings) -> Path | None:
@@ -91,6 +92,9 @@ def resolve_user(headers, settings: Settings | None = None) -> TailscaleUser:
 
 
 async def get_current_user(request: Request) -> TailscaleUser:
+    bridge_user = getattr(request.state, "bridge_user", None)
+    if isinstance(bridge_user, TailscaleUser):
+        return bridge_user
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
     return resolve_user(request.headers, settings)
 

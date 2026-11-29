@@ -35,6 +35,7 @@ from app.api import (
     tools,
     turn_mill,
 )
+from app.auth_bridge import BridgeAuthMiddleware, router as auth_bridge_router
 from app.config import PROJECT_ROOT, Settings, get_settings
 from app.db import JobStore
 from app.services.deepseek_client import LLMClient, make_client
@@ -91,6 +92,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
             await app.state.pipeline.shutdown()
 
     app = FastAPI(title="PDF-to-STEP CNC Generator", version="1.0.0", lifespan=lifespan)
+    app.add_middleware(BridgeAuthMiddleware, settings=settings)
+    app.include_router(auth_bridge_router)
     app.include_router(health.router)
     app.include_router(drawings.router)  # before templates (/templates/sketch-a4.pdf) and jobs (/jobs/from-*)
     app.include_router(dual_input.router)  # before jobs: /jobs/dual-input beats /jobs/{job_id}

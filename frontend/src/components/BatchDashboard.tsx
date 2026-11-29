@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, useBatchEvents, type BatchStatus } from '../api/client'
+import { api, useBatchEvents, type AuthMe, type BatchStatus } from '../api/client'
 import { STATUS_LABEL } from './PipelineProgress'
 import { navigate } from '../router'
+
+let cachedMePromise: Promise<AuthMe | null> | null = null
+function loadMeOnce(): Promise<AuthMe | null> {
+  if (!cachedMePromise) {
+    cachedMePromise = api.me().catch(() => null)
+  }
+  return cachedMePromise
+}
 
 /** v1.5 §2.5: multi-page customer PDF -> child jobs; live table + "download all ready STEPs". */
 export default function BatchDashboard({ batchId }: { batchId: string | null }) {
@@ -144,11 +152,15 @@ export function PageHeader({ title, subtitle }: { title: string; subtitle?: stri
 }
 
 export function NavLinks() {
+  const [me, setMe] = useState<AuthMe | null>(null)
+  useEffect(() => {
+    void loadMeOnce().then(setMe)
+  }, [])
   const link = (href: string, label: string) => (
     <a href={href} className="btn" onClick={(e) => { e.preventDefault(); navigate(href) }}>{label}</a>
   )
   return (
-    <nav className="ml-auto flex gap-1.5">
+    <nav className="ml-auto flex items-center gap-1.5">
       {link('/families', 'Productfamilies')}
       {link('/kiosk', 'Kiosk')}
       {link('/templates', 'Sjablonen')}
@@ -156,6 +168,17 @@ export function NavLinks() {
       {link('/accuracy', 'Nauwkeurigheid')}
       {link('/tools', 'Gereedschap')}
       {link('/settings', 'Instellingen')}
+      {me?.via_bridge && (
+        <form method="post" action="/auth/logout" className="inline">
+          <button
+            type="submit"
+            className="btn border-sky-700/70 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
+            title={`Ingelogd via publieke bridge als ${me.login}`}
+          >
+            Uitloggen
+          </button>
+        </form>
+      )}
     </nav>
   )
 }

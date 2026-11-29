@@ -76,6 +76,8 @@ async def batch_events(request: Request, batch_id: str) -> StreamingResponse:
 
     async def gen():
         last = None
+        idle = 0.0
+        yield "retry: 2000\n\n"
         while True:
             if await request.is_disconnected():
                 return
@@ -85,7 +87,13 @@ async def batch_events(request: Request, batch_id: str) -> StreamingResponse:
             snap = json.dumps(st, sort_keys=True)
             if snap != last:
                 last = snap
+                idle = 0.0
                 yield f"event: batch\ndata: {snap}\n\n"
+            else:
+                idle += 1.0
+                if idle >= 15.0:
+                    idle = 0.0
+                    yield ": keep-alive\n\n"
             if st["status"] in ("done", "failed") and st["finished_count"] >= st["job_count"]:
                 yield "event: end\ndata: {}\n\n"
                 return
