@@ -384,7 +384,14 @@ function Stop-Cloudflared {
 function Install-Task {
     $user = "$env:USERDOMAIN\$env:USERNAME"
     $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" ensure -Quiet"
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg -WorkingDirectory $Root
+    # -WindowStyle Hidden only hides the console after PowerShell has started, so every watchdog run flashed a
+    # window. A headless conhost never creates one; fall back to plain powershell.exe if conhost is missing.
+    $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+    if (Test-Path $conhost) {
+        $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless powershell.exe $arg" -WorkingDirectory $Root
+    } else {
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg -WorkingDirectory $Root
+    }
     $atLogon = New-ScheduledTaskTrigger -AtLogOn -User $user
     $atLogon.Delay = 'PT45S'
     $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
