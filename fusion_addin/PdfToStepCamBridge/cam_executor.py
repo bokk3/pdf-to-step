@@ -232,9 +232,189 @@ def upload_task_completion(
 
 
 _DIAG: list[str] = []  # parameter problems of the running task (uploaded as warnings, also in bridge.log)
+_TRACE: list[str] = []  # selection/parameter traces of the running task (bridge.log only, never in the NC header)
 _DUMPED: set[str] = set()
 op_input_modelled: set[int] = set()  # chamfer inputs that follow a MODELLED chamfer (width / clearance stay 0)
 
+
+
+GENERATION_TIMEOUT_S = 300.0  # without any operation finishing
+GENERATION_HARD_LIMIT_S = 1800.0
+_LOG = logging.getLogger("PdfToStepCamBridge")  # the add-in's logger (bridge.log)
+
+
+def wait_for_generation(future: Any, stall_s: float) -> bool:
+    """Pump Fusion events until a toolpath generation finishes. Gives up (False, logged) when no operation
+    finished for stall_s seconds (a modal dialog such as 'Recovered Documents' blocks generation) or after
+    GENERATION_HARD_LIMIT_S in total, so the add-in and the task queue never hang forever."""
+    import time
+
+    import adsk  # type: ignore
+
+    t0 = time.monotonic()
+    last_log = last_change = t0
+    last_done = -1
+    while not future.isGenerationCompleted:
+        adsk.doEvents()
+        now = time.monotonic()
+        try:
+            done = int(future.numberOfCompleted)
+        except Exception:
+            done = last_done
+        if done != last_done:
+            last_done, last_change = done, now
+        if now - last_log > 30:
+            last_log = now
+            try:
+                _LOG.info("generatie: %d/%d bewerkingen klaar na %.0f s", done, future.numberOfOperations, now - t0)
+            except Exception:
+                _LOG.info("generatie loopt nog na %.0f s", now - t0)
+            if now - last_change > 90:
+                _LOG.warning("generatie staat stil sinds %.0f s - staat er een Fusion-dialoog open "
+                             "(bv. 'Recovered Documents' na een crash)?", now - last_change)
+        if now - last_change > stall_s or now - t0 > GENERATION_HARD_LIMIT_S:
+            _LOG.warning("generatie opgegeven na %.0f s (%.0f s zonder voortgang)", now - t0, now - last_change)
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def _op_state(op: Any) -> str:
+    """'FOUT' / 'waarschuwing' / 'geen toolpath' / 'ok' for one generated operation."""
+    if getattr(op, "hasError", False):
+        return "FOUT"
+    if getattr(op, "hasWarning", False):
+        return "waarschuwing"
+    try:
+        if not op.hasToolpath or not op.isToolpathValid:
+            return "geen geldige toolpath"
+    except Exception:
+        pass
+    return "ok"
+
+
+def _regenerate_invalid_toolpaths(cam: Any, created_setups: list, rounds: int = 2) -> None:
+    """Regenerate every operation that has no valid toolpath after generateAllToolpaths (the post skips them)."""
+    import adsk.core  # type: ignore
+
+    for _ in range(rounds):
+        stale = []
+        for _, st_obj in created_setups:
+            for i in range(st_obj.allOperations.count):
+                op = st_obj.allOperations.item(i)
+                try:
+                    if getattr(op, "hasError", False) or getattr(op, "isSuppressed", False):
+                        continue
+                    if not op.hasToolpath or not op.isToolpathValid:
+                        stale.append(op)
+                except Exception:
+                    continue
+        if not stale:
+            return
+        _LOG.info("toolpath niet geldig na generatie, opnieuw: %s", [o.name for o in stale])
+        coll = adsk.core.ObjectCollection.create()
+        for op in stale:
+            coll.add(op)
+        if not wait_for_generation(cam.generateToolpath(coll), GENERATION_TIMEOUT_S / 2):
+            return
+
+
+def _is_empty(op: Any) -> bool:
+    try:
+        warn = str(getattr(op, "warning", "") or "").lower()
+        return (not op.hasToolpath) or "empty" in warn
+    except Exception:
+        return False
+
+
+def _flip_chains(op: Any) -> int:
+    """Reverse every chain of an operation's contour selection (the machining side of an open chain)."""
+    p = op.parameters.itemByName("contours")
+    if p is None:
+        return 0
+    cs = p.value.getCurveSelections()
+    n = 0
+    for i in range(cs.count):
+        sel = cs.item(i)
+        if hasattr(sel, "isReverted"):
+            sel.isReverted = not sel.isReverted
+            n += 1
+    if n:
+        p.value.applyCurveSelections(cs)
+    return n
+
+
+def _retry_empty_chamfers(cam: Any, created_setups: list) -> None:
+    """Retry each empty chamfer2d: (1) chains reversed, (2) additionally without lead-in / lead-out.
+    Logs which variant produced a toolpath; an operation that stays empty keeps its warning."""
+    import adsk.core  # type: ignore
+
+    def empties() -> list:
+        out = []
+        for _, st_obj in created_setups:
+            for i in range(st_obj.allOperations.count):
+                op = st_obj.allOperations.item(i)
+                if str(getattr(op, "strategy", "")) == "chamfer2d" and _is_empty(op):
+                    out.append(op)
+        return out
+
+    def regen(ops: list) -> None:
+        coll = adsk.core.ObjectCollection.create()
+        for op in ops:
+            coll.add(op)
+        wait_for_generation(cam.generateToolpath(coll), GENERATION_TIMEOUT_S / 3)
+
+    todo = empties()
+    for variant in ("omgekeerd", "zonder leads"):
+        if not todo:
+            return
+        for op in todo:
+            try:
+                if variant == "omgekeerd":
+                    _flip_chains(op)
+                else:
+                    _flip_chains(op)  # back to the original side, now without leads
+                    for name in ("doLeadIn", "doLeadOut"):
+                        _set_fusion_param_expr(op.parameters, name, "false")
+            except Exception as exc:
+                _LOG.info("afschuin-retry %s (%s) niet toegepast: %s", op.name, variant, exc)
+        regen(todo)
+        still = {o.name for o in empties()}
+        for op in todo:
+            _LOG.info("afschuin-retry %s (%s): %s", op.name, variant, "leeg" if op.name in still else "OK")
+        todo = [o for o in todo if o.name in still]
+    if todo:  # last resort: reversed AND without leads
+        for op in todo:
+            try:
+                _flip_chains(op)
+            except Exception:
+                pass
+        regen(todo)
+        still = {o.name for o in empties()}
+        for op in todo:
+            _LOG.info("afschuin-retry %s (omgekeerd + zonder leads): %s", op.name, "leeg" if op.name in still else "OK")
+
+
+def _posted_op_names(setup: Any) -> list[str]:
+    """Names of the operations that should appear in the NC: they have a non-empty, valid toolpath."""
+    names = []
+    for i in range(setup.allOperations.count):
+        op = setup.allOperations.item(i)
+        try:
+            if getattr(op, "isSuppressed", False) or not op.hasToolpath:
+                continue
+            warn = str(getattr(op, "warning", "") or "")
+            if "empty" in warn.lower() or "leeg" in warn.lower():
+                continue
+        except Exception:
+            continue
+        names.append(op.name)
+    return names
+
+
+def nc_missing_operations(nc_text: str, op_names: list[str]) -> list[str]:
+    """Operations that should be in a posted program but are not (the posts write the op name as a comment)."""
+    return [n for n in op_names if n and n not in nc_text]
 
 def params_of(op_input: Any) -> Any:
     return getattr(op_input, "parameters", None)
@@ -530,7 +710,7 @@ def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bo
             got[k] += r[k]
     for m in got["missing"]:
         warnings.append(f"{op_name}: {m}")
-    _DIAG.append(f"sel {op_name}: " + ", ".join(f"{s.get('kind')}" for s in sels) +
+    _TRACE.append(f"sel {op_name}: " + ", ".join(f"{s.get('kind')}" for s in sels) +
                  f" -> pockets {len(got['pockets'])}, chains {len(got['chains'])} "
                  f"({sum(len(c) for c in got['chains'])} randen), holes {len(got['holes'])}"
                  + (" [gemodelleerde afschuining]" if id(op_input) in op_input_modelled else ""))
@@ -557,11 +737,11 @@ def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bo
         if chain:
             ch = cs.createNewChainSelection()
             ch.inputGeometry = chain
-            if not _chain_closed(chain):  # e.g. a lowered zone's rim that stops against a wall
-                try:
-                    ch.isOpen = True
-                except Exception as exc:
-                    _DIAG.append(f"{op_name}: open ketting niet gezet ({exc})")
+            # NEVER set ch.isOpen: CadCurveChain::setOpen crashed Fusion natively (twice, NULPUNT open rims,
+            # 2026-11-29 17:03 / 19:08). An open edge chain is open by itself; its side is fixed by the
+            # empty-chamfer retry (chain reversed).
+            if not _chain_closed(chain):
+                _TRACE.append(f"{op_name}: open ketting ({len(chain)} randen)")
             n += 1
     for body in got["silhouette"]:
         ss = cs.createNewSilhouetteSelection()
@@ -624,7 +804,7 @@ def execute_sop_operations(
                     xs = [v for e in ch for v in (e.boundingBox.minPoint.x / CM, e.boundingBox.maxPoint.x / CM)]
                     ys = [v for e in ch for v in (e.boundingBox.minPoint.y / CM, e.boundingBox.maxPoint.y / CM)]
                     zs = [e.boundingBox.maxPoint.z / CM for e in ch]
-                    _DIAG.append(f"rand{k}: {len(ch)} randen, x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} "
+                    _TRACE.append(f"rand{k}: {len(ch)} randen, x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} "
                                  f"z {min(zs):.1f}..{max(zs):.1f}")
                 continue
         expanded.append(op_spec)
@@ -646,7 +826,7 @@ def execute_sop_operations(
                         "chamfer", "cycle", "drill", "finish", "multiple", "side", "peck", "tip")
                 try:
                     names = [params.item(i).name for i in range(params.count)]
-                    _DIAG.append(f"params[{strategy}]: " + ", ".join(n for n in names if any(k in n.lower() for k in keys)))
+                    _TRACE.append(f"params[{strategy}]: " + ", ".join(n for n in names if any(k in n.lower() for k in keys)))
                 except Exception:
                     pass  # diagnostics only
             p_cfg = op_spec.get("parameters") or {}
@@ -735,7 +915,17 @@ def execute_sop_operations(
                     _set_first(params, "rampType", [f"'{p_cfg['rampType']}'", "'helix'"])
                 if p_cfg.get("optimalLoad_mm") is not None and strategy == "adaptive2d":
                     _set_fusion_param_expr(params, "optimalLoad", f"{float(p_cfg['optimalLoad_mm']):.3f} mm")
-                if stepdown > 0:
+                if p_cfg.get("finishWalls"):
+                    # v6.1 pocket finish: a pocket clearing at final depth never leaves the pocket (a closed
+                    # contour2d on the floor loop was machined on the OUTSIDE of the pocket); the walls get a
+                    # finishing pass at the end
+                    _set_first(params, "compensationType", ["'computer'"])
+                    _set_fusion_param_expr(params, "doFinishingPasses", "true")
+                    _set_fusion_param_expr(params, "numberOfFinishingStepovers", "1")
+                    _set_fusion_param_expr(params, "finishingStepover",
+                                           f"{float(p_cfg.get('finishingStepover_mm', 0.2)):.3f} mm")
+                    _set_fusion_param_expr(params, "doMultipleDepths", "false")
+                elif stepdown > 0:
                     _set_fusion_param_expr(params, "doMultipleDepths", "true")
                     _set_fusion_param_expr(params, "maximumStepdown", f"{stepdown:.3f} mm")
 
@@ -835,6 +1025,7 @@ def execute_cam_task_on_main_thread(
     timeout = float(config.get("request_timeout_sec", 30.0))
     warnings: list[str] = []
     _DIAG.clear()
+    _TRACE.clear()
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"f360_cam_{task_id}_"))
     doc = None
@@ -1043,9 +1234,9 @@ def execute_cam_task_on_main_thread(
         estimated_cycle_sec: Optional[float] = None
         any_ops = any(st.allOperations.count > 0 for _, st in created_setups)
         if any_ops:
-            future = cam.generateAllToolpaths(False)
-            while not future.isGenerationCompleted:
-                adsk.doEvents()
+            if not wait_for_generation(cam.generateAllToolpaths(False), GENERATION_TIMEOUT_S):
+                warnings.append("Toolpath-generatie gestopt (geen voortgang of te lang - open Fusion-dialoog?); "
+                                "bewerkingen zonder geldige toolpath staan niet in de NC.")
             total_sec = 0.0
             for st_idx, st_obj in created_setups:
                 all_collisions.extend(extract_holder_collisions_from_setup(st_obj, st_idx))
@@ -1059,11 +1250,16 @@ def execute_cam_task_on_main_thread(
                         warnings.append(f"Kon machinetijd niet uitlezen voor Op {st_idx}: {exc}")
             if total_sec > 0:
                 estimated_cycle_sec = round(total_sec, 2)
+            # v6.1: an operation whose toolpath is not (or no longer) valid is silently skipped by the
+            # post, so regenerate those one by one before anything is reported or posted
+            _regenerate_invalid_toolpaths(cam, created_setups)
+            # v6.1: a 2D chamfer that came out empty: other chain side, then no leads (rims ending at a wall)
+            _retry_empty_chamfers(cam, created_setups)
             # v6.1: per-operation status in the report (what generated, what Fusion complained about)
             for _, st_obj in created_setups:
                 for i in range(st_obj.allOperations.count):
                     op = st_obj.allOperations.item(i)
-                    state = "FOUT" if getattr(op, "hasError", False) else "waarschuwing" if getattr(op, "hasWarning", False) else "ok"
+                    state = _op_state(op)
                     msg = str(getattr(op, "error", "") or getattr(op, "warning", "") or "").strip()
                     logger.info("op %s: %s %s", op.name, state, msg)
                     if state != "ok":
@@ -1071,6 +1267,8 @@ def execute_cam_task_on_main_thread(
         warnings.extend(f"diagnose: {d}" for d in dict.fromkeys(_DIAG))
         for d in dict.fromkeys(_DIAG):
             logger.info("diag: %s", d)
+        for d in dict.fromkeys(_TRACE):
+            logger.info("trace: %s", d)
 
         # 7. Post-process NC file ONLY if allowed (85%-Handoff Guard: never blind-post 5-ax / ERROR collisions!)
         out_nc_path: Optional[Path] = None
@@ -1109,6 +1307,15 @@ def execute_cam_task_on_main_thread(
                         renamed = work_dir / f"{nc_program_name}{ext}"
                         out_nc_path.rename(renamed)
                         out_nc_path = renamed
+                    # v6.1: every operation with a toolpath must be in the program - never ship a partial NC silently
+                    missing = nc_missing_operations(out_nc_path.read_text(encoding="utf-8", errors="replace"),
+                                                    _posted_op_names(setup))
+                    for name in missing:
+                        logger.warning("op %s ontbreekt in de NC", name)
+                    if missing:
+                        warnings.append(
+                            "NC ONVOLLEDIG: deze bewerkingen staan niet in het NC-programma: " + ", ".join(missing)
+                            + ". Niet op de machine gebruiken; post handmatig vanuit het .f3d na controle.")
                 else:
                     warnings.append(f"Post-processor '{post_file}' leverde geen NC-bestand op.")
             else:

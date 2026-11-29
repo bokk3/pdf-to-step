@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,9 @@ def list_fusion_templates(settings: Settings) -> list[str]:
     d = fusion_templates_dir(settings)
     return sorted(p.name for p in d.iterdir() if p.is_file() and p.name.lower().endswith(".f3dhsm-template"))
 
+
+_LOG = logging.getLogger(__name__)
+_VERIFY_TASKS: set = set()  # keep background NC checks referenced until they finish
 
 class Tier3FusionAdapter(CAMBackend):
     """Pull-queue CAM backend for the local Fusion 360 Python Add-In."""
@@ -478,6 +483,12 @@ class Tier3FusionAdapter(CAMBackend):
         if nc_bytes and not block_direct_nc:
             safe_nc_name = Path(nc_filename or f"cam_op{row['setup_index']}_fusion{ext}").name
             raw_nc = nc_bytes.decode("utf-8", errors="replace")
+            # v6.1: a program that silently lacks operations (Fusion's post skips invalid toolpaths) is
+            # flagged in its own header - never a quiet partial program
+            missing = nc_missing_sop_operations(raw_nc, _payload_op_names(cam_dir), final_warnings)
+            if missing and not any("NC ONVOLLEDIG" in w for w in final_warnings):
+                final_warnings.insert(0, "NC ONVOLLEDIG: deze bewerkingen staan niet in het NC-programma: "
+                                      + ", ".join(missing) + ". Niet op de machine gebruiken.")
             safe_nc = ensure_safety_header(
                 nc_text=raw_nc,
                 dialect=dialect,
@@ -491,6 +502,13 @@ class Tier3FusionAdapter(CAMBackend):
             saved_nc = safe_nc_name
 
         done_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        if saved_nc and dialect == "heidenhain_klartext" and getattr(self.settings, "nc_verify_enabled", True):
+            model = self._model_step(job_id, job)
+            if model is not None:
+                t = asyncio.get_running_loop().create_task(
+                    self._verify_nc_later(task_id, cam_dir / saved_nc, model, dialect))
+                _VERIFY_TASKS.add(t)
+                t.add_done_callback(_VERIFY_TASKS.discard)
         await self.store.update_cam_task(
             task_id,
             status="COMPLETED",
@@ -512,6 +530,32 @@ class Tier3FusionAdapter(CAMBackend):
             estimated_cycle_sec=estimated_cycle_sec,
             warnings=final_warnings,
         )
+
+    def _model_step(self, job_id: str, job: dict[str, Any] | None) -> Path | None:
+        if not job or not job.get("current_version"):
+            return None
+        p = self.pipeline.job_dir(job_id) / "versions" / f"v{job['current_version']}" / "model.step"
+        return p if p.is_file() else None
+
+    async def _verify_nc_later(self, task_id: str, nc_path: Path, model: Path, dialect: str) -> None:
+        """v6.1: replay the posted program on a Z-map against the CAD model (gouges, leftover, rapids through
+        material, taps deeper than the hole). Runs after the completion so the add-in upload never waits on it;
+        the result lands in nc_verify.json / .png, the task warnings and the NC header."""
+        from app.services.cam.nc_verify import summary_line, verify_nc
+        from app.services.cam.safety_header import add_header_note
+
+        try:
+            text = nc_path.read_text(encoding="utf-8")
+            rep = await asyncio.to_thread(verify_nc, text, model, image_path=nc_path.parent / "nc_verify.png")
+            (nc_path.parent / "nc_verify.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False),
+                                                         encoding="utf-8")
+            line = summary_line(rep)
+            nc_path.write_text(add_header_note(text, dialect, line), encoding="utf-8")
+            row = await self.store.get_cam_task(task_id)
+            if row:
+                await self.store.update_cam_task(task_id, warnings=[line, *(row.get("warnings") or [])])
+        except Exception:  # noqa: BLE001 - a failed check must never break the CAM task
+            _LOG.exception("NC-controle van %s mislukt", task_id)
 
     async def fail_task(self, task_id: str, error_message: str, traceback_text: str | None = None) -> CAMResult:
         row = await self.store.get_cam_task(task_id)
@@ -536,3 +580,29 @@ class Tier3FusionAdapter(CAMBackend):
             status="FAILED",
             error_message=msg[:1500],
         )
+
+
+def _payload_op_names(cam_dir: Path) -> list[str]:
+    """Operation names the add-in was asked to build (fusion_extra_payload.json of the task)."""
+    import json
+
+    p = cam_dir / "fusion_extra_payload.json"
+    try:
+        ops = json.loads(p.read_text(encoding="utf-8")).get("fusion_sop_operations") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [str(o.get("name")) for o in ops if isinstance(o, dict) and o.get("name")]
+
+
+def nc_missing_sop_operations(nc_text: str, op_names: list[str], warnings: list[str]) -> list[str]:
+    """SOP operations absent from a posted program. Operations the add-in reported as empty or failed
+    (a warning that starts with their name) are expected to be absent."""
+    reported = [w for w in warnings]
+    missing = []
+    for name in op_names:
+        if name in nc_text:
+            continue
+        if any(w.startswith(name) for w in reported):
+            continue
+        missing.append(name)
+    return missing

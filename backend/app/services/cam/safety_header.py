@@ -130,3 +130,17 @@ def ensure_safety_header(
             break
     merged_iso = [*raw_lines[:insert_idx], *iso_comments, *raw_lines[insert_idx:]]
     return "\n".join(merged_iso) + "\n"
+
+
+def add_header_note(nc_text: str, dialect: str, note: str) -> str:
+    """Insert one comment line right after the banner's GEGENEREERD line (Heidenhain: re-numbered blocks)."""
+    safe = note.replace("(", "[").replace(")", "]").replace("\n", " ").strip()
+    if dialect == "heidenhain_klartext":
+        lines = _strip_hh_block_numbers(nc_text)
+        idx = next((i for i, ln in enumerate(lines) if "GEGENEREERD:" in ln), 0)
+        lines.insert(idx + 1, f"; {safe}")
+        return number_heidenhain_blocks(lines)
+    lines = nc_text.splitlines()
+    idx = next((i for i, ln in enumerate(lines) if "GEGENEREERD:" in ln), 0)
+    lines.insert(idx + 1, f"({safe})")
+    return "\n".join(lines) + "\n"

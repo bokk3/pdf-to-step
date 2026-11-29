@@ -66,18 +66,28 @@ def test_selectors_and_tools_for_every_operation():
     # island: adaptive on the lowered floor, finish on the island walls, from a point outside the island
     isl_r, isl_f = ops["04A_Contour_Ruw_I1"], ops["04B_Contour_Na_I1"]
     assert isl_r["strategy"] == "adaptive2d" and isl_r["selectors"][0]["kind"] == "pocket_floor"
-    assert isl_f["selectors"][0]["kind"] == "floor_inner_loops"
+    # v6.1: finishes are a pocket clearing of the floor with a wall pass - a closed contour2d on a floor loop was
+    # machined on the wrong side of the loop by Fusion (into the island / around the outside of the pocket)
+    assert isl_f["strategy"] == "pocket2d" and isl_f["selectors"][0]["kind"] == "pocket_floor"
+    assert isl_f["parameters"]["finishWalls"] and isl_f["parameters"]["stockToLeave_mm"] == 0.0
     x, y = isl_r["selectors"][0]["pt"]
     assert not (20 <= x <= 100 and 20 <= y <= 60) and 0 < x < 120 and 0 < y < 80
     # the contour pocket is a pocket (step 5) with a point inside the C
     assert ops["05A_Kamer_Ruw_C1"]["selectors"][0]["kind"] == "pocket_floor"
-    assert ops["05B_Kamer_Na_C1"]["strategy"] == "contour2d"
+    c_f = ops["05B_Kamer_Na_C1"]
+    assert c_f["strategy"] == "pocket2d" and c_f["selectors"][0]["kind"] == "pocket_floor"
+    assert c_f["parameters"]["finishWalls"]
+    # no finish anywhere selects a floor loop as a closed contour any more
+    assert not any(s.get("kind") in ("floor_outer_loop", "floor_inner_loops")
+                   for o in ops.values() for s in o.get("selectors", []))
     # Ø32H7 without a reamer / drill: milled as a bore (pocket2d rough + contour finish), not a placeholder drill
     assert ops["05A_Kamer_Ruw_B1"]["strategy"] == "pocket2d"
     assert not any("D32" in n for n in ops)
     # M8: tap drill 6.8, countersink with the chamfer mill, tap T12 (never the M10 tap)
     assert ops["06D_Tappen_M8x1p25"]["tool"]["tool_id"] == "T12"
-    assert any(n.startswith("06E_Verzinken_D8p5") for n in ops)
+    csk = next(o for n, o in ops.items() if n.startswith("06E_Verzinken_D8p5"))
+    # depth from the top of the Ø6.8 bore cylinder (below the modelled cone): 3.4, not the 4.25 from the surface
+    assert abs(csk["heights"]["bottom_mm"] + 3.4) < 1e-6
     holes = ops["06B_Boren_D6p75"]["selectors"][0]
     assert holes["kind"] == "holes" and holes["items"][0]["d"] == 6.8
     assert ops["06A_Centreren_Alle_Gaten"]["tool"]["tool_id"] == "T11"  # the spot drill, not the chamfer mill
@@ -89,3 +99,30 @@ def test_small_hole_without_drill_stays_a_drilling_op():
     names = [o["name"] for o in pay["fusion_sop_operations"]]
     assert "06B_Boren_D6p0" in names and not any("Kamer" in n for n in names)
     assert any("Boren Ø6" in w for w in plan.warnings)  # placeholder drill is flagged
+
+
+def test_heidenhain_gets_contour_programming_not_wear():
+    """'wear' posts the centre path with RL; a TNC adds the table radius again -> contour a radius off."""
+    spec = _spec([ISLAND])
+    plan = compile_sop_execution_plan("j", spec, SOPRecipe(sop_id="t", name="t"), TOOLS, setup_index=1)
+    base = translate_sop_to_fusion(plan)
+    hh = enrich_fusion_payload(base, spec, LIB, dialect="heidenhain_klartext")
+    iso = enrich_fusion_payload(base, spec, LIB, dialect="fanuc")
+    comp = lambda p: {o["name"]: (o.get("parameters") or {}).get("compensationType")  # noqa: E731
+                      for o in p["fusion_sop_operations"]}
+    assert "wear" in comp(iso).values()
+    assert "wear" not in comp(hh).values() and "control" in comp(hh).values()
+    # the per-pocket finishes stay computer-compensated (no room for a compensation lead-in)
+    assert all(v != "control" for k, v in comp(hh).items() if k.startswith("05B"))
+
+
+def test_step_cut_finish_stays_on_the_floor():
+    """An open wall chain was machined on the wrong side (NULPUNT lost a tool width of its raised band)."""
+    spec = _spec([{"id": "S1", "type": "step_cut", "x_min": 80, "x_max": 125, "y_min": -5, "y_max": 85, "depth": 5}])
+    _, pay = _payload(spec)
+    fin = [o for o in pay["fusion_sop_operations"] if o.get("sub_phase") in ("contour_finish", "pocket_finish")]
+    assert fin, [o["name"] for o in pay["fusion_sop_operations"]]
+    for o in fin:
+        assert o["strategy"] == "pocket2d" and o["selectors"][0]["kind"] == "pocket_floor"
+        x, y = o["selectors"][0]["pt"]
+        assert 80 < x < 120 and 0 < y < 80

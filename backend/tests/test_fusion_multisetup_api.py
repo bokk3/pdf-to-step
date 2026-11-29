@@ -157,7 +157,9 @@ def test_cam_executor_collision_extractor_and_no_messagebox():
         findings = cam_executor.extract_holder_collisions_from_setup(fake_setup, setup_index=2)
         kinds = {(f["operation_name"], f["kind"], f["severity"]) for f in findings}
         assert ("Op2_DeepSpoke", "holder_collision", "ERROR") in kinds
-        assert ("Op2_DeepSpoke", "excessive_stickout", "ERROR") in kinds  # L/D = 8.0 >= 7.5
+        # v6.1: stickout (L/D 8.0) is advisory only - Fusion's own holder check (hasError) is what blocks the NC
+        assert ("Op2_DeepSpoke", "excessive_stickout", "WARNING") in kinds
+        assert ("Op2_DeepSpoke", "excessive_stickout", "ERROR") not in kinds
         assert ("Op2_Finish", "shaft_rub", "WARNING") in kinds
         assert ("Op2_Finish", "excessive_stickout", "WARNING") in kinds  # L/D = 5.6 >= 5.0
     finally:

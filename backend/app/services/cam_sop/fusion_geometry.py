@@ -118,7 +118,8 @@ def _pocket_point(f: Any) -> XY:
 
 
 def _pocket_selectors(f: Any, spec: PartSpec, finish: bool) -> list[dict]:
-    """Rough: the floor face (adaptive / pocket clearing); finish: the wall loop. Through cuts: the bottom loop."""
+    """Rough and finish: the floor face (pocket clearing; the finish adds a wall pass), open steps included.
+    Through cuts: the inner loop of the bottom face."""
     through = bool(getattr(f, "through_all", False))
     pts = [tuple(q) for q in f.positions()] if isinstance(f, (PocketRect, PocketCircle, Hole)) else [_pocket_point(f)]
     out = []
@@ -129,7 +130,9 @@ def _pocket_selectors(f: Any, spec: PartSpec, finish: bool) -> list[dict]:
             out.append({"kind": "through_loop", "pt": [round(p[0], 4), round(p[1], 4)]})
         else:
             depth = float(f.depth)
-            kind = ("floor_wall_edges" if isinstance(f, StepCut) else "floor_outer_loop") if finish else "pocket_floor"
+            # finish too: an open wall chain (floor_wall_edges) was machined on the wrong side of the wall by
+            # Fusion (NULPUNT: the raised band lost a tool width); a pocket clearing stays on the floor
+            kind = "pocket_floor"
             out.append({"kind": kind, "z": -depth, "pt": [round(p[0], 4), round(p[1], 4)]})
     return out
 
@@ -164,7 +167,7 @@ def _tool_json(op: dict, lib: dict[str, dict]) -> dict:
 
 
 def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], tool_library: dict[str, Any],
-                          experiment: str | None = None) -> dict:
+                          experiment: str | None = None, dialect: str | None = None) -> dict:
     """Attach ``selectors`` + ``fusion_tool`` to every op and switch the strategies that need it:
     contour rough -> 2D adaptive on the lowered floor, contour / pocket finish -> 2D contour on the walls."""
     try:
@@ -177,6 +180,8 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
     for op in payload.get("fusion_sop_operations", []):
         op = dict(op)
         op["fusion_tool"] = _tool_json(op, lib)
+        if dialect and dialect.startswith("heidenhain"):
+            op["parameters"] = _heidenhain_compensation(op.get("parameters") or {})
         phase = op.get("sub_phase", "")
         ids = [i for i in op.get("feature_ids", []) if i in feats]
         sel: list[dict] = []
@@ -189,10 +194,12 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
             finish = phase == "contour_finish"
             if isinstance(f, Contour) and f.mode == "island":
                 p = _outside_point(spec, f.polyline(0.5))
-                sel = [{"kind": "floor_inner_loops" if finish else "pocket_floor", "z": -float(f.depth),
-                        "pt": [p[0], p[1]]}]
+                sel = [{"kind": "pocket_floor", "z": -float(f.depth), "pt": [p[0], p[1]]}]
             else:
                 sel = _pocket_selectors(f, spec, finish)
+            if finish and sel and sel[0]["kind"] == "pocket_floor":
+                op["strategy"] = "pocket2d"
+                op["parameters"] = _finish_pocket_params(op.get("parameters") or {})
             if not finish:
                 op["strategy"] = "adaptive2d"
                 op["parameters"] = {**(op.get("parameters") or {}), "rampType": "helix",
@@ -202,15 +209,23 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
             sel = _pocket_selectors(f, spec, phase == "pocket_finish")
             if phase == "pocket_rough" and isinstance(f, (Hole, Slot, Contour, PocketCircle)):
                 op["strategy"] = "pocket2d"  # bores / slots / grooves: adaptive needs more room than the channel has
-            if phase == "pocket_finish":
-                # inside a pocket there is no room for the linear lead-in that control (wear) compensation needs:
-                # computer compensation, short arc leads (the rough pass left 0.2 mm, this pass is to size)
+            if phase == "pocket_finish" and sel and sel[0]["kind"] == "pocket_floor":
+                # a closed contour2d on the floor's outer loop is machined on the OUTSIDE of that loop by Fusion
+                # (found by the NC check: a tool-wide band around every pocket); a pocket clearing at final depth
+                # with a wall finishing pass cannot leave the pocket
+                op["strategy"] = "pocket2d"
+                op["parameters"] = _finish_pocket_params(op.get("parameters") or {})
+            elif phase == "pocket_finish":
+                # through loops (inner loop of the bottom face): contour2d inside the loop, computer compensation,
+                # short arc leads (no room for a compensation lead-in; the rough pass left 0.2 mm)
                 op["strategy"] = "contour2d"
                 op["parameters"] = {**(op.get("parameters") or {}), "stockToLeave_mm": 0.0, "verticalStockToLeave_mm": 0.0,
                                     "compensationType": "computer", "leadInRadius_mm": 0.5}
         elif phase.startswith("hole_") and spec:
             holes = [feats[i] for i in op.get("feature_ids", []) if isinstance(feats.get(i), Hole)]
             sel = [_holes_selector(holes)] if holes else []
+            if phase == "hole_countersink" and holes:
+                op["heights"] = _countersink_heights(op.get("heights") or {}, holes)
         elif phase == "chamfer_all":  # the modelled chamfers (all_top_edges) - else the sharp top rims + width
             sel = [{"kind": "chamfer_faces", "fallback": "convex_rims"}]
         op["selectors"] = sel
@@ -258,3 +273,33 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
     if spec:
         out["part"] = {"length_x": spec.stock.length_x, "width_y": spec.stock.width_y, "thickness_z": spec.stock.thickness_z}
     return out
+
+
+def _heidenhain_compensation(params: dict[str, Any]) -> dict[str, Any]:
+    """Fusion 'wear' posts the tool CENTRE path with RL/RR. A TNC adds R+DR from its tool table to that, so the
+    contour ends up a full tool radius off. Heidenhain practice is contour programming: Fusion 'control'
+    (part contour + RL/RR, the TNC applies R+DR)."""
+    if params.get("compensationType") == "wear":
+        return {**params, "compensationType": "control"}
+    return params
+
+
+def _finish_pocket_params(params: dict[str, Any]) -> dict[str, Any]:
+    """2D pocket as the finishing pass of a pocket / around islands: to size, one depth, wall finishing pass."""
+    keep = {k: v for k, v in params.items() if k not in ("compensationType", "leadInRadius_mm", "finishWallPass")}
+    return {**keep, "stockToLeave_mm": 0.0, "verticalStockToLeave_mm": 0.0, "finishWalls": True,
+            "finishingStepover_mm": 0.2, "rampType": "helix"}
+
+
+def _countersink_heights(heights: dict[str, Any], holes: list[Hole]) -> dict[str, Any]:
+    """Fusion measures 'from hole top' from the top of the selected bore CYLINDER. With the countersink cone
+    modelled above it, that top lies the cone height below the surface, so the SOP depth (from the surface)
+    would sink the seat too deep (found by the NC check: Ø6.4 seat came out Ø6.8)."""
+    cones = []
+    for h in holes:
+        if h.countersink:
+            r = h.drill_diameter() / 2
+            cones.append((h.countersink.diameter / 2 - r) / math.tan(math.radians(h.countersink.angle_deg) / 2))
+    if not cones or "bottom_mm" not in heights:
+        return heights
+    return {**heights, "bottom_mm": round(float(heights["bottom_mm"]) + min(cones), 4)}

@@ -7,6 +7,10 @@ from typing import Any
 from app.schemas.cam_sop import SOPExecutionPlan
 
 
+# SOP cutter_comp -> Fusion compensationType
+FUSION_COMPENSATION = {"wear": "wear", "in_control": "control", "computer": "computer"}
+
+
 def translate_sop_to_fusion(plan: SOPExecutionPlan) -> dict[str, Any]:
     """Convert `SOPExecutionPlan` into ordered Fusion 360 `adsk.cam` strategy specs."""
     fusion_ops: list[dict[str, Any]] = []
@@ -55,7 +59,8 @@ def translate_sop_to_fusion(plan: SOPExecutionPlan) -> dict[str, Any]:
                     "parameters": {
                         "stockToLeave_mm": op.radial_stock_mm,
                         "verticalStockToLeave_mm": op.axial_stock_mm,
-                        "compensationType": op.params.get("cutter_comp", "wear") if is_finish else "computer",
+                        "compensationType": FUSION_COMPENSATION.get(op.params.get("cutter_comp", "wear"), "wear")
+                        if is_finish else "computer",
                         "maximumRoughingStepdown_mm": op.stepdown_mm,
                         "doSpringPass": bool(op.params.get("spring_pass", False)),
                         "leadInRadius_mm": float(op.params.get("lead_in_arc_mm", 3.0)),

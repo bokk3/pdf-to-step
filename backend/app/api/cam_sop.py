@@ -315,7 +315,7 @@ async def run_cam_sop(
 
         f360_payload = enrich_fusion_payload(translate_sop_to_fusion(plan), part_spec,
                                              export_fusion_tool_library(_pipeline(request).s, profile=profile),
-                                             experiment=body.fusion_experiment)
+                                             experiment=body.fusion_experiment, dialect=profile.dialect)
         tier3 = orch.get_backend(CAMBackendId.FUSION_BRIDGE)
         cam_res = await tier3.run(cam_req, created_by=user.login, extra_payload=f360_payload)  # type: ignore[call-arg]
 

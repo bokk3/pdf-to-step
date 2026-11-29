@@ -175,19 +175,21 @@ async def download_cam_artifact(
     kind: str,
     inline: bool = False,
 ) -> FileResponse:
-    if kind not in ("nc", "project"):
-        raise HTTPException(404, "Artifact kind moet 'nc' of 'project' zijn.")
+    if kind not in ("nc", "project", "verify", "verify_png"):
+        raise HTTPException(404, "Artifact kind moet 'nc', 'project', 'verify' of 'verify_png' zijn.")
     await _require_job(request, job_id)
     row = await _store(request).get_cam_task(task_id)
     if not row or row["job_id"] != job_id:
         raise HTTPException(404, "CAM-taak niet gevonden.")
-    fname = row.get("nc_filename") if kind == "nc" else row.get("project_filename")
+    fname = {"nc": row.get("nc_filename"), "project": row.get("project_filename"),
+             "verify": "nc_verify.json", "verify_png": "nc_verify.png"}[kind]
     if not fname:
         raise HTTPException(404, f"Geen {kind}-bestand beschikbaar voor deze taak.")
     path = _pipeline(request).job_dir(job_id) / "cam" / task_id / Path(fname).name
     if not path.is_file():
         raise HTTPException(404, "CAM-bestand ontbreekt op schijf.")
-    media = "text/plain; charset=utf-8" if kind == "nc" else "application/octet-stream"
+    media = {"nc": "text/plain; charset=utf-8", "verify": "application/json", "verify_png": "image/png"}.get(
+        kind, "application/octet-stream")
     return FileResponse(
         path,
         media_type=media,
