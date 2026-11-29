@@ -40,13 +40,13 @@ Welkom in de documentatie van het lokale **PDF → STEP · CNC CAD/CAM/QC-platfo
 
 | Versie | Kernfunctionaliteit | Formele Specificatie |
 |---|---|---|
-| **v1.0 – v1.1** | PDF → `PartSpec` → `build123d` B-Rep STEP, zelfherstel, EN ISO 2D tekeningen (PDF/SVG/DXF), DXF/STEP/Schets-intake | [ARCHITECTURE.md](../ARCHITECTURE.md), [DRAWING_SPEC.md](../DRAWING_SPEC.md) |
-| **v1.5** | XCAF CAM-kleuren, gereedschapsbibliotheek DFM v2, stafmateriaal-advies, A4 setup-sheet + QR, batch RFQ | [SPEC_V1_5_CAM_SHOPFLOOR.md](../SPEC_V1_5_CAM_SHOPFLOOR.md) |
-| **v2.0 – v2.5** | Meerzijdig & 3+2 (`PartSpec v2.0`), Op 2 softjaws, Rev A/B boolean diff, calculatie, sjablonen, 2D-schetsbord, zelflerende feedbackloop | [SPEC_V2_0_MULTISIDE_FIXTURING.md](../SPEC_V2_0_MULTISIDE_FIXTURING.md), [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](../SPEC_V2_5_SELFLEARNING_TEMPLATES.md) |
-| **v3.0** | Deterministische Heidenhain/ISO NC-skeletten, EN ISO 286 QC-module, Werkplaats-Kiosk, Watch-Folder, HMAC Webhooks, ERP-export | [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](../SPEC_V3_0_CNC_BRIDGE_QC_ERP.md) |
-| **v3.5** | 3-Tier Hybrid CAM Engine (Tier 1 Skelet, Tier 2 FreeCAD 1.1.4 Headless, Tier 3 Fusion 360 Bridge) & Tool Sync | [SPEC_V3_5_HYBRID_CAM_ENGINE.md](../SPEC_V3_5_HYBRID_CAM_ENGINE.md) |
-| **v4.0** | STEP+PDF Dual-Input, Complexity Gatekeeper, interactieve B-Rep Face Binder, 3D-DFM v3, XCAF AP214/AP242 | [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](../SPEC_V4_0_STEP_PDF_DUAL_INPUT.md) |
-| **v4.5** | Turn-Mill rotationele CAD/CAM (`PartSpec v3.0`), strikte RADIUS→DIAMETER regel, `G50`/`G96` draai-NC, rotationele QC | [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](../SPEC_V4_5_TURN_MILL_ROTATIONAL.md) |
-| **v4.8** | 5-Assige toegankelijkheid (`(A,C)` / `PLANE SPATIAL`), Multi-Setup Linked Fusion 85%-Handoff, Multi-Machine Calculatie v2 | [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](../SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md) |
-| **v5.0** | Parametrische 3D Productfamilies (`precision_flange_hub`, `monoblock_wheel`, `open_impeller`) & Lokale Headless FEM Pre-Check | [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](../SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md) |
-| **v5.5** | Gestandaardiseerde 7-Staps CAM SOP Engine (Alu/Staal JSON SOP's, 4 harde CNC-veiligheidsregels, FreeCAD 1.1.4 + Fusion 360) | [SPEC_V5_5_CAM_SOP_ENGINE.md](../SPEC_V5_5_CAM_SOP_ENGINE.md) |
+| **v1.0 – v1.1** | PDF → `PartSpec` → `build123d` B-Rep STEP, zelfherstel, EN ISO 2D tekeningen (PDF/SVG/DXF), DXF/STEP/Schets-intake | [ARCHITECTURE.md](../ARCHITECTURE.md), [DRAWING_SPEC.md](specs/DRAWING_SPEC.md) |
+| **v1.5** | XCAF CAM-kleuren, gereedschapsbibliotheek DFM v2, stafmateriaal-advies, A4 setup-sheet + QR, batch RFQ | [SPEC_V1_5_CAM_SHOPFLOOR.md](specs/SPEC_V1_5_CAM_SHOPFLOOR.md) |
+| **v2.0 – v2.5** | Meerzijdig & 3+2 (`PartSpec v2.0`), Op 2 softjaws, Rev A/B boolean diff, calculatie, sjablonen, 2D-schetsbord, zelflerende feedbackloop | [SPEC_V2_0_MULTISIDE_FIXTURING.md](specs/SPEC_V2_0_MULTISIDE_FIXTURING.md), [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md) |
+| **v3.0** | Deterministische Heidenhain/ISO NC-skeletten, EN ISO 286 QC-module, Werkplaats-Kiosk, Watch-Folder, HMAC Webhooks, ERP-export | [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](specs/SPEC_V3_0_CNC_BRIDGE_QC_ERP.md) |
+| **v3.5** | 3-Tier Hybrid CAM Engine (Tier 1 Skelet, Tier 2 FreeCAD 1.1.4 Headless, Tier 3 Fusion 360 Bridge) & Tool Sync | [SPEC_V3_5_HYBRID_CAM_ENGINE.md](specs/SPEC_V3_5_HYBRID_CAM_ENGINE.md) |
+| **v4.0** | STEP+PDF Dual-Input, Complexity Gatekeeper, interactieve B-Rep Face Binder, 3D-DFM v3, XCAF AP214/AP242 | [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](specs/SPEC_V4_0_STEP_PDF_DUAL_INPUT.md) |
+| **v4.5** | Turn-Mill rotationele CAD/CAM (`PartSpec v3.0`), strikte RADIUS→DIAMETER regel, `G50`/`G96` draai-NC, rotationele QC | [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](specs/SPEC_V4_5_TURN_MILL_ROTATIONAL.md) |
+| **v4.8** | 5-Assige toegankelijkheid (`(A,C)` / `PLANE SPATIAL`), Multi-Setup Linked Fusion 85%-Handoff, Multi-Machine Calculatie v2 | [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](specs/SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md) |
+| **v5.0** | Parametrische 3D Productfamilies (`precision_flange_hub`, `monoblock_wheel`, `open_impeller`) & Lokale Headless FEM Pre-Check | [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](specs/SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md) |
+| **v5.5** | Gestandaardiseerde 7-Staps CAM SOP Engine (Alu/Staal JSON SOP's, 4 harde CNC-veiligheidsregels, FreeCAD 1.1.4 + Fusion 360) | [SPEC_V5_5_CAM_SOP_ENGINE.md](specs/SPEC_V5_5_CAM_SOP_ENGINE.md) |

@@ -5,10 +5,10 @@ Each version has its own contract document; this file tracks what is built. Stat
 | Version | Contract | Theme | Status |
 |---|---|---|---|
 | v1.0 | [ARCHITECTURE.md](ARCHITECTURE.md) | PDF → PartSpec → native B-Rep STEP, DFM gate, self-healing, operator UI, Tailscale | ✅ |
-| v1.1 | [DRAWING_SPEC.md](DRAWING_SPEC.md) | EN ISO 2D drawings, round-trip benchmark, sketch / DXF / STEP intake | ✅ |
-| v1.5 | [SPEC_V1_5_CAM_SHOPFLOOR.md](SPEC_V1_5_CAM_SHOPFLOOR.md) | CAM-ready packages: tool library DFM, XCAF colours, stock + setup sheet, QR shopfloor view, batch intake, telemetry | ✅ |
-| v2.0 | [SPEC_V2_0_MULTISIDE_FIXTURING.md](SPEC_V2_0_MULTISIDE_FIXTURING.md) | multi-sided & 3+2 machining, setup planner, softjaws, 3D revision diff, quoting | ✅ |
-| v2.5 | [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](SPEC_V2_5_SELFLEARNING_TEMPLATES.md) | self-learning feedback loop, parametric workshop templates, interactive 2D sketchpad | ✅ |
+| v1.1 | [DRAWING_SPEC.md](docs/specs/DRAWING_SPEC.md) | EN ISO 2D drawings, round-trip benchmark, sketch / DXF / STEP intake | ✅ |
+| v1.5 | [SPEC_V1_5_CAM_SHOPFLOOR.md](docs/specs/SPEC_V1_5_CAM_SHOPFLOOR.md) | CAM-ready packages: tool library DFM, XCAF colours, stock + setup sheet, QR shopfloor view, batch intake, telemetry | ✅ |
+| v2.0 | [SPEC_V2_0_MULTISIDE_FIXTURING.md](docs/specs/SPEC_V2_0_MULTISIDE_FIXTURING.md) | multi-sided & 3+2 machining, setup planner, softjaws, 3D revision diff, quoting | ✅ |
+| v2.5 | [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](docs/specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md) | self-learning feedback loop, parametric workshop templates, interactive 2D sketchpad | ✅ |
 
 Versions are built in order: v1.1 is finished (all phases) before v1.5 starts, because v1.5 lists v1.1 as its
 prerequisite. `SPEC_V1_5_CAM_SHOPFLOOR.md` and the v2.0 spec refer to the v1.1 contract as `DRAWING_ENGINE_SPEC.md`;

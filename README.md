@@ -7,12 +7,12 @@ files** (ISO 10303 AP214 / AP242), **EN ISO 2D detail drawings**, **3-Tier Hybri
 geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 
 > **Documentation:** Start with the practical guides in **[docs/README.md](docs/README.md)** or dive into the
-> formal specifications: [ARCHITECTURE.md](ARCHITECTURE.md) (core contract), [DRAWING_SPEC.md](DRAWING_SPEC.md),
-> [SPEC_V1_5_CAM_SHOPFLOOR.md](SPEC_V1_5_CAM_SHOPFLOOR.md), [SPEC_V2_0_MULTISIDE_FIXTURING.md](SPEC_V2_0_MULTISIDE_FIXTURING.md),
-> [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](SPEC_V2_5_SELFLEARNING_TEMPLATES.md), [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](SPEC_V3_0_CNC_BRIDGE_QC_ERP.md),
-> [SPEC_V3_5_HYBRID_CAM_ENGINE.md](SPEC_V3_5_HYBRID_CAM_ENGINE.md), [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](SPEC_V4_0_STEP_PDF_DUAL_INPUT.md),
-> [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](SPEC_V4_5_TURN_MILL_ROTATIONAL.md), [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md),
-> [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md), and [SPEC_V5_5_CAM_SOP_ENGINE.md](SPEC_V5_5_CAM_SOP_ENGINE.md).
+> formal specifications: [ARCHITECTURE.md](ARCHITECTURE.md) (core contract), [DRAWING_SPEC.md](docs/specs/DRAWING_SPEC.md),
+> [SPEC_V1_5_CAM_SHOPFLOOR.md](docs/specs/SPEC_V1_5_CAM_SHOPFLOOR.md), [SPEC_V2_0_MULTISIDE_FIXTURING.md](docs/specs/SPEC_V2_0_MULTISIDE_FIXTURING.md),
+> [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](docs/specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md), [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](docs/specs/SPEC_V3_0_CNC_BRIDGE_QC_ERP.md),
+> [SPEC_V3_5_HYBRID_CAM_ENGINE.md](docs/specs/SPEC_V3_5_HYBRID_CAM_ENGINE.md), [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](docs/specs/SPEC_V4_0_STEP_PDF_DUAL_INPUT.md),
+> [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](docs/specs/SPEC_V4_5_TURN_MILL_ROTATIONAL.md), [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](docs/specs/SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md),
+> [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](docs/specs/SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md), and [SPEC_V5_5_CAM_SOP_ENGINE.md](docs/specs/SPEC_V5_5_CAM_SOP_ENGINE.md).
 
 ![pipeline](https://img.shields.io/badge/pipeline-Intake%20%E2%86%92%20B--Rep%20%E2%86%92%20DFM%2FFEM%20%E2%86%92%20CAM%20%E2%86%92%20QC-0ea5e9)
 ![version](https://img.shields.io/badge/release-v5.5-10b981)
@@ -107,7 +107,7 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 | [docs/PARAMETRIC_FAMILIES_AND_FEM.md](docs/PARAMETRIC_FAMILIES_AND_FEM.md) | v5.0 Parametric Product Families (`flange_hub`, `monoblock_wheel`, `open_impeller`) & Local Headless FEM Pre-Check |
 | [docs/WORKSHOP_QC_ERP_OPERATIONS.md](docs/WORKSHOP_QC_ERP_OPERATIONS.md) | v3.0 EN ISO 286 QC, Shopfloor Kiosk (`/kiosk`), Watch-Folder, Webhooks, ERP Export, Machineprofielen & Tailscale |
 | [fusion_addin/PdfToStepCamBridge/README.md](fusion_addin/PdfToStepCamBridge/README.md) | Quick install & config reference for the Autodesk Fusion 360 Bridge Add-In |
-| [HANDOFF_STATUS.md](HANDOFF_STATUS.md) & [ROADMAP.md](ROADMAP.md) | Historical milestone log and roadmap |
+| [HANDOFF_STATUS.md](docs/archive/HANDOFF_STATUS_V3_0-V5_5.md) & [ROADMAP.md](ROADMAP.md) | Historical milestone log and roadmap |
 
 ## Requirements
 
