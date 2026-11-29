@@ -649,7 +649,8 @@ class Pipeline:
         if spec.blocking_missing:
             await self._await_dimensions(job_id, version, spec)
             return True
-        await self._heal_loop(job_id, spec, version, self.digest(job_id).get("text", ""), images, trace)
+        # no visual critic: the geometry is measured, a critic misreading the projection can only make it worse
+        await self._heal_loop(job_id, spec, version, self.digest(job_id).get("text", ""), images, trace, critic=False)
         return True
 
     def _relock(self, job_id: str, spec: PartSpec) -> PartSpec:

@@ -246,17 +246,28 @@ def relock_geometry(new: dict, locked: dict) -> dict:
     """Copy the measured geometry of every vector feature back over an AI-corrected spec (same id + type)."""
     by_id = {f["id"]: f for f in locked.get("features", [])}
     feats = []
+    dropped = []
     for f in new.get("features", []):
         o = by_id.get(f.get("id"))
+        if o is None and f.get("type") != "complex_3d":
+            dropped.append(f"{f.get('id')} ({f.get('type')})")  # measured geometry only: no invented shapes
+            continue
         if o and o.get("type") == f.get("type"):
             f = {**f, **{k: o[k] for k in GEOMETRY_KEYS if k in o}}
             if f.get("type") in ("pocket_circle",) and "diameter" in o:
                 f["diameter"] = o["diameter"]
+            if f.get("type") == "step_cut":  # zone levels come from the measured side views
+                f["depth"] = o["depth"]
+        elif o:
+            f = o
         feats.append(f)
     for fid, o in by_id.items():  # measured features the correction dropped come back
         if fid not in {f.get("id") for f in feats}:
             feats.append(o)
     out = {**new, "features": feats}
+    if dropped:
+        out["ambiguities"] = list(new.get("ambiguities") or []) + [
+            "AI-correctie wilde vormen toevoegen die niet in de PDF-vectoren staan (genegeerd): " + ", ".join(dropped)]
     for key in ("stock", "outer_profile"):
         if key in locked:
             out[key] = {**(new.get(key) or {}), **{k: v for k, v in locked[key].items() if k != "thickness_z"}}
