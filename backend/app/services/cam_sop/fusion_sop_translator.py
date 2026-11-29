@@ -90,12 +90,13 @@ def translate_sop_to_fusion(plan: SOPExecutionPlan) -> dict[str, Any]:
                     },
                 }
             )
-        elif op.sub_phase in ("hole_spot", "hole_drill", "hole_peck_drill", "hole_ream", "hole_tap"):
+        elif op.sub_phase in ("hole_spot", "hole_drill", "hole_peck_drill", "hole_ream", "hole_countersink", "hole_tap"):
             cycle_map = {
                 "hole_spot": "drilling",
                 "hole_drill": "drilling",
                 "hole_peck_drill": "deep-drilling",
                 "hole_ream": "reaming",
+                "hole_countersink": "drilling",
                 "hole_tap": "tapping",
             }
             fusion_ops.append(

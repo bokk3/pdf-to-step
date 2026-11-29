@@ -110,6 +110,23 @@ def test_contour_island_and_pocket_volumes():
     assert res.shape.volume == pytest.approx(100 * 100 * 10 - (200 + math.pi * 50) * 2, rel=1e-4)
 
 
+def test_all_top_edges_chamfer_breaks_rims_not_floors():
+    from app.services.cad_compiler import _top_edge_loops
+
+    pocket = {"id": "P1", "type": "pocket_rect", "center_x": 50, "center_y": 50, "length_x": 30, "width_y": 20,
+              "corner_radius": 5, "depth": 5}
+    plain = compile_part(make_spec([pocket], L=100, W=100, T=10))
+    spec = make_spec([pocket], L=100, W=100, T=10,
+                     edge_treatments=[{"id": "E1", "type": "chamfer", "size": 0.5, "target": "all_top_edges"}])
+    res = compile_part(spec)
+    assert not res.failed and not res.warnings
+    assert res.shape.volume < plain.shape.volume  # outline + pocket rim chamfered
+    # the pocket floor (an up-facing face with only concave edges) contributes no loop
+    loops = _top_edge_loops(plain.shape)
+    zs = {round(e.center().Z, 3) for lp in loops for e in lp}
+    assert zs == {0.0}
+
+
 def test_contour_validation():
     with pytest.raises(ValueError, match="not closed"):
         make_spec([{**_square_contour("pocket", 4), "segments": _square_contour("pocket", 4)["segments"][:3]}])

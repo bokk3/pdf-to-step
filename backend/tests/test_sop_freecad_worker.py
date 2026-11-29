@@ -71,15 +71,15 @@ def test_fusion_execute_sop_operations_main_thread_and_no_messagebox():
         assert not warnings
         assert len(names) == len(payload["fusion_sop_operations"])
         assert created_inputs[0][0] == "face"
-        assert created_inputs[0][2]["passDirection"] == "'oneWay'"
+        assert created_inputs[0][2]["direction"] == "'climb'"  # Fusion 2706 has no 'passDirection' on facing
         assert created_inputs[-1][0] == "chamfer2d"
         assert created_inputs[-1][2]["chamferTipOffset"] == "1.500 mm"
 
         # Confirm perimeter finish gets wear compensation and lower cutting feed than perimeter rough
         perim_r = next(p for s, n, p in created_inputs if n == "02_Omtrek_Ruw_0p2")
         perim_f = next(p for s, n, p in created_inputs if n == "03_Omtrek_Na_0p0")
-        assert perim_r["stockToLeave"] == "0.200 mm"
-        assert perim_f["stockToLeave"] == "0.000 mm"
+        assert perim_r["stockToLeave"] == "0.200 mm" and perim_r["useStockToLeave"] == "true"
+        assert perim_f["useStockToLeave"] == "false"  # finish to size: no stock-to-leave at all
         assert perim_f["compensationType"] == "'wear'"
         assert float(perim_f["tool_feedCutting"].split()[0]) < float(perim_r["tool_feedCutting"].split()[0])
     finally:

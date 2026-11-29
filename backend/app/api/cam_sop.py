@@ -272,6 +272,7 @@ class SOPRunRequest(BaseModel):
     clamp_bite_mm: float | None = Field(default=None, ge=0.0, le=30.0)
     machine_profile_id: str | None = None
     step_overrides: dict[str, Any] = Field(default_factory=dict)
+    fusion_experiment: str | None = Field(default=None, description="debug: extra variant operations in Fusion")
 
 
 @router.post("/jobs/{job_id}/cam/sop/run")
@@ -286,7 +287,7 @@ async def run_cam_sop(
     store = _store(request)
     orch = _cam(request)
 
-    plan, _recipe, profile, _ = _compile_for_job(
+    plan, _recipe, profile, part_spec = _compile_for_job(
         request,
         job,
         sop_id=body.sop_id,
@@ -309,7 +310,12 @@ async def run_cam_sop(
         tier2 = orch.get_backend(CAMBackendId.FREECAD_HEADLESS)
         cam_res = await tier2.run(cam_req, created_by=user.login, extra_manifest=fc_payload)  # type: ignore[call-arg]
     else:
-        f360_payload = translate_sop_to_fusion(plan)
+        from app.services.cam.tools_sync import export_fusion_tool_library
+        from app.services.cam_sop.fusion_geometry import enrich_fusion_payload
+
+        f360_payload = enrich_fusion_payload(translate_sop_to_fusion(plan), part_spec,
+                                             export_fusion_tool_library(_pipeline(request).s, profile=profile),
+                                             experiment=body.fusion_experiment)
         tier3 = orch.get_backend(CAMBackendId.FUSION_BRIDGE)
         cam_res = await tier3.run(cam_req, created_by=user.login, extra_payload=f360_payload)  # type: ignore[call-arg]
 

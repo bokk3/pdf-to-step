@@ -135,7 +135,7 @@ def translate_sop_to_freecad(
                     },
                 }
             )
-        elif op.sub_phase in ("hole_spot", "hole_drill", "hole_peck_drill", "hole_ream"):
+        elif op.sub_phase in ("hole_spot", "hole_drill", "hole_peck_drill", "hole_ream", "hole_countersink"):
             fc_ops.append(
                 {
                     **base,

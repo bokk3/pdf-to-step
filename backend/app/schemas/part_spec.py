@@ -82,7 +82,8 @@ class OuterProfile(_Model):
         return self
 
 
-EdgeTarget = Literal["top_outer_edges", "bottom_outer_edges", "vertical_outer_edges", "all_outer_edges"]
+EdgeTarget = Literal["top_outer_edges", "bottom_outer_edges", "vertical_outer_edges", "all_outer_edges",
+                     "all_top_edges"]  # v6.1: every sharp edge on the top face incl. pockets / slots / islands
 
 
 class EdgeTreatment(_Model):

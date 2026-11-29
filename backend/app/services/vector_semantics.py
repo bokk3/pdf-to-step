@@ -35,9 +35,14 @@ Per loop decide:
 Zones (Z#) are regions of the plan outline at different heights: give {"drop": mm} for zones lower than the top face
 (0 or omit for zones at the top face).
 
-Also return part_name, material (as written), general_tolerance, edge_treatments of the OUTER edges
-([{type: chamfer|fillet, size, target: top_outer_edges|bottom_outer_edges|vertical_outer_edges|all_outer_edges}]),
-drawing_notes (the machining instructions / notes written on the sheet, short) and notes (your doubts).
+Also return part_name, material (as written), general_tolerance, edge_treatments
+([{type: chamfer|fillet, size, target: top_outer_edges|bottom_outer_edges|vertical_outer_edges|all_outer_edges|all_top_edges}]).
+A general note that breaks ALL edges ("afschuinen 0.2x45", "alle kanten breken", "omtrek en contour afschuinen",
+"scherpe kanten afschuinen") is ONE chamfer with target all_top_edges (every rim: outline, pockets, slots, holes,
+islands); use the outer-edge targets only when the note names the outer contour alone. "afronden R0.3 OF afschuinen
+0.2x45" is a choice: return only the chamfer. Sizes are numbers (0.2, not
+"0.2x45"). Also return drawing_notes (the machining instructions / notes written on the sheet, short) and notes
+(your doubts).
 
 Output ONE json object:
 {"part_name": str|null, "material": str|null, "general_tolerance": str|null, "thickness": number|null,
@@ -159,7 +164,7 @@ def annotate_loops(rd: VectorReading, sheet_png: Path, out_png: Path, max_pixels
     return out_png
 
 
-EDGE_TARGETS = ("top_outer_edges", "bottom_outer_edges", "vertical_outer_edges", "all_outer_edges")
+EDGE_TARGETS = ("top_outer_edges", "bottom_outer_edges", "vertical_outer_edges", "all_outer_edges", "all_top_edges")
 
 
 def _first_number(v: Any) -> float | None:

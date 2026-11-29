@@ -126,6 +126,7 @@ class SOPOperation(BaseModel):
         "hole_drill",
         "hole_peck_drill",
         "hole_ream",
+        "hole_countersink",
         "hole_tap",
         "chamfer_all",
     ]

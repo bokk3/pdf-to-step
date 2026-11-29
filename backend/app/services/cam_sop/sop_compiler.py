@@ -73,8 +73,10 @@ def _pick_tool(
     if thread_spec:
         norm = thread_spec.upper().replace(" ", "")
         for t in pool:
-            if norm in str(t.get("thread_spec", "")).upper().replace(" ", "") or norm in str(t.get("id", "")).upper():
+            m = _THREAD_RE.search(str(t.get("thread_spec", "")).upper())  # "M8 6H": read before stripping spaces
+            if (m and f"M{m.group(1)}" == norm) or norm == str(t.get("id", "")).upper():
                 return t, False
+        pool = []  # never fall back to a tap of another size
 
     if exact_d is not None:
         for t in pool:
@@ -101,6 +103,19 @@ def _pick_tool(
         },
         True,
     )
+
+
+def _contour_corner_radius(feature: dict[str, Any]) -> float:
+    """Tool-limiting radius of a free contour pocket (smallest concave arc; sharp corners -> 1.0 with a warning upstream)."""
+    try:
+        from app.schemas.part_spec import Contour
+
+        r, sharp = Contour.model_validate(feature).tool_limit()
+    except Exception:  # noqa: BLE001
+        return 3.0
+    if sharp:
+        return 1.0
+    return float(r) if r else 25.0
 
 
 def _scale_speeds(
@@ -274,12 +289,38 @@ def compile_sop_execution_plan(
     # STEP 4 — Contouren wegfrezen met (+0.2) en zonder (0.0) overmaat
     # =========================================================================
     s4 = recipe.steps.contours_rough_finish
-    contour_feats = [f for f in features if str(f.get("type", "")) in ("step_cut", "boss_rect", "boss_circle", "contour")]
+    # v6.1: islands (contour mode=island) and open steps are "contour" work; a contour POCKET is a pocket (step 5)
+    contour_feats = [f for f in features if str(f.get("type", "")) in ("step_cut", "boss_rect", "boss_circle")
+                     or (f.get("type") == "contour" and f.get("mode") == "island")]
+    # v6.1: holes without an exact drill (and no reamer for their fit) are milled as round pockets (Ø6 without a
+    # Ø6 drill, Ø32H7 / Ø36H7 bores) instead of getting a placeholder drill
+    drills = {round(float(t.get("diameter_mm", 0)), 2) for t in tools if str(t.get("type", "")).lower() == "drill"}
+    reamers = {round(float(t.get("diameter_mm", 0)), 2) for t in tools if str(t.get("type", "")).lower() == "reamer"}
+    milled_holes: list[dict[str, Any]] = []
+    for h in [f for f in features if str(f.get("type", "")) == "hole"]:
+        if h.get("thread") or h.get("counterbore") or h.get("countersink"):
+            continue
+        d = round(float(h.get("diameter", 0)), 2)
+        fit = str(h.get("tolerance") or "").upper()
+        drillable = any(abs(d - x) <= 0.08 for x in drills)
+        reamable = fit.startswith("H") and any(abs(d - x) <= 0.08 for x in reamers)
+        if not drillable and not reamable and d >= 10.0:  # small holes need their drill (endmill reach / rigidity)
+            milled_holes.append(h)
+    milled_ids = {str(h.get("id")) for h in milled_holes}
+    if milled_holes:
+        warnings.append("Gaten zonder passende boor/ruimer worden gefreesd (ronde kamer + nafrezen): "
+                        + ", ".join(f"{h.get('id')} Ø{float(h.get('diameter', 0)):g}{(' ' + h['tolerance']) if h.get('tolerance') else ''}"
+                                    for h in milled_holes))
     if s4.enabled and contour_feats:
         for cf in contour_feats:
             fid = str(cf.get("id", "contour"))
             depth = abs(float(cf.get("depth") or cf.get("height") or 5.0))
-            t_c, ph_c = _pick_tool(tools, ("endmill",), max_d=12.0, fallback_d=10.0, fallback_num=94)
+            max_c = 12.0
+            if cf.get("type") == "contour":  # the island's tightest inside radius limits the cutter
+                max_c = min(max_c, round(1.9 * _contour_corner_radius(cf), 3))
+            elif cf.get("type") == "step_cut" and float(cf.get("corner_radius") or 0) > 0:
+                max_c = min(max_c, round(1.9 * float(cf["corner_radius"]), 3))
+            t_c, ph_c = _pick_tool(tools, ("endmill",), max_d=max_c, fallback_d=min(10.0, max_c), fallback_num=94)
             d_c = float(t_c["diameter_mm"])
             rpm_cr, feed_cr, plunge_cr = _scale_speeds(t_c, mat_grp, feed_factor=s4.rough_feed_factor, max_rpm=max_machine_rpm)
             rpm_cf, feed_cf, plunge_cf = _scale_speeds(t_c, mat_grp, feed_factor=s4.finish_feed_factor, max_rpm=max_machine_rpm)
@@ -333,14 +374,29 @@ def compile_sop_execution_plan(
     # STEP 5 — Kamers uitfrezen met (+0.2) en zonder (0.0) overmaat
     # =========================================================================
     s5 = recipe.steps.pockets_rough_finish
-    pocket_feats = [f for f in features if str(f.get("type", "")) in ("pocket_rect", "pocket_circle", "pocket_polygon", "slot")]
+    pocket_feats = [f for f in features if str(f.get("type", "")) in ("pocket_rect", "pocket_circle", "pocket_polygon", "slot")
+                    or (f.get("type") == "contour" and f.get("mode", "pocket") == "pocket")]
+    pocket_feats += [{**h, "type": "pocket_circle", "milled_hole": True} for h in milled_holes]
     if s5.enabled and pocket_feats:
         for pf in pocket_feats:
             fid = str(pf.get("id", "pocket"))
-            depth = abs(float(pf.get("depth") or 6.0))
-            corner_r = float(pf.get("corner_radius") or (float(pf.get("width", 10.0)) / 2.0))
+            through = bool(pf.get("through_all"))
+            depth = (part_z + 0.5) if through else abs(float(pf.get("depth") or 6.0))
+            if pf.get("type") == "pocket_circle":
+                corner_r = float(pf.get("diameter", 10.0)) / 2.0
+            elif pf.get("type") == "contour":
+                corner_r = _contour_corner_radius(pf)
+            else:
+                corner_r = float(pf.get("corner_radius") or (float(pf.get("width", 10.0)) / 2.0))
             max_finish_d = round(corner_r * s5.max_finish_cutter_corner_ratio, 3)
             max_rough_d = round(corner_r * 1.9, 3)
+            # narrow features: the roughing cutter must leave room to ramp and to step over in the channel
+            if pf.get("milled_hole"):
+                max_rough_d = min(max_rough_d, round(0.6 * float(pf.get("diameter", 10.0)), 3))
+            elif pf.get("type") == "slot":
+                max_rough_d = min(max_rough_d, round(0.8 * float(pf.get("width", 10.0)), 3))
+            elif pf.get("type") == "contour":  # groove-like contours: channel width ~ 2 x the end radius
+                max_rough_d = min(max_rough_d, round(1.6 * corner_r, 3))
 
             t_pr, ph_pr = _pick_tool(tools, ("endmill",), max_d=max_rough_d, fallback_d=max(3.0, round(corner_r, 1)), fallback_num=95)
             t_pf, ph_pf = _pick_tool(tools, ("endmill",), max_d=max_finish_d, fallback_d=max(2.0, round(max_finish_d, 1)), fallback_num=96)
@@ -413,11 +469,15 @@ def compile_sop_execution_plan(
     # STEP 6 — Boorpunten centreren, boren, en optioneel ruimen / tappen
     # =========================================================================
     s6 = recipe.steps.hole_sequence
-    hole_feats = [f for f in features if str(f.get("type", "")) == "hole"]
+    hole_feats = [f for f in features if str(f.get("type", "")) == "hole" and str(f.get("id")) not in milled_ids]
     if s6.enabled and hole_feats:
         # 6A. Spot drill ALL holes in one grouped cycle
         if s6.spot_drill_all:
-            t_spot, ph_spot = _pick_tool(tools, ("spot_drill", "chamfer"), fallback_d=10.0, fallback_num=97)
+            t_spot, ph_spot = _pick_tool(tools, ("spot_drill",), fallback_d=10.0, fallback_num=97)
+            if ph_spot:  # no NC spot drill: a 90 deg chamfer mill centres too
+                t_alt, ph_alt = _pick_tool(tools, ("chamfer",), fallback_d=10.0, fallback_num=97)
+                if not ph_alt:
+                    t_spot, ph_spot = t_alt, False
             rpm_sp, _, plunge_sp = _scale_speeds(t_spot, mat_grp, feed_factor=0.7, max_rpm=max_machine_rpm)
             add_op(
                 sop_step=6,
@@ -522,6 +582,49 @@ def compile_sop_execution_plan(
                 params={"holes": grp},
             )
 
+        # 6E. Countersinks (v6.1): 90 deg chamfer mill plunged to the seat diameter, before tapping
+        csk_groups: dict[tuple[float, float], list[dict[str, Any]]] = {}
+        for h in hole_feats:
+            cs = h.get("countersink")
+            if cs and cs.get("diameter"):
+                csk_groups.setdefault((float(cs["diameter"]), float(cs.get("angle_deg") or 90.0)), []).append(h)
+        for (d_cs, ang), grp in sorted(csk_groups.items()):
+            # a small seat chamfer is the spot drill's job ("met de centerboor een chamfer 0.2x45"), else the
+            # smallest chamfer mill that covers the seat diameter
+            spots = sorted((t for t in tools if str(t.get("type", "")).lower() == "spot_drill"
+                            and float(t.get("diameter_mm", 0)) >= d_cs and abs(ang - 90.0) < 1e-6),
+                           key=lambda t: float(t["diameter_mm"]))
+            chams = sorted((t for t in tools if str(t.get("type", "")).lower() == "chamfer"
+                            and float(t.get("diameter_mm", 0)) >= d_cs), key=lambda t: float(t["diameter_mm"]))
+            if spots:
+                t_cs, ph_cs = spots[0], False
+            elif chams:
+                t_cs, ph_cs = chams[0], False
+            else:
+                t_cs, ph_cs = _pick_tool(tools, ("chamfer",), fallback_d=max(10.0, d_cs + 2.0), fallback_num=102)
+            if not ph_cs and float(t_cs["diameter_mm"]) < d_cs:
+                warnings.append(f"Stap 6E: afschuinfrees Ø{t_cs['diameter_mm']:g} is kleiner dan de verzinking Ø{d_cs:g}.")
+            rpm_cs, _, plunge_cs = _scale_speeds(t_cs, mat_grp, feed_factor=0.5, max_rpm=max_machine_rpm)
+            depth_cs = round((d_cs / 2.0) / math.tan(math.radians(ang / 2.0)), 3)
+            add_op(
+                sop_step=6,
+                sub_phase="hole_countersink",
+                op_name=f"06E_Verzinken_D{str(d_cs).replace('.', 'p')}x{ang:g}",
+                feature_ids=[str(h.get("id", "hole")) for h in grp],
+                tool_number=int(t_cs["tool_number"]),
+                tool_id=str(t_cs["id"]),
+                tool_type=str(t_cs["type"]),
+                tool_diameter_mm=float(t_cs["diameter_mm"]),
+                is_placeholder_tool=ph_cs,
+                rpm=rpm_cs,
+                feed_mm_min=plunge_cs,
+                plunge_feed_mm_min=plunge_cs,
+                z_top_mm=0.0,
+                z_bottom_mm=-depth_cs,
+                stepdown_mm=depth_cs,
+                params={"holes": grp, "countersink_diameter_mm": d_cs, "angle_deg": ang},
+            )
+
         # 6D. Rigid Tapping (exact pitch coupling)
         for t_key, (major, pitch, grp) in sorted(tap_groups.items()):
             t_tap, ph_tap = _pick_tool(tools, ("tap",), thread_spec=t_key.split("x")[0], fallback_d=major, fallback_num=100)
@@ -557,18 +660,23 @@ def compile_sop_execution_plan(
     # =========================================================================
     s7 = recipe.steps.chamfer_all
     if s7.enabled:
-        t_ch, ph_ch = _pick_tool(tools, ("chamfer", "spot_drill"), fallback_d=10.0, fallback_num=101)
-        rpm_ch, feed_ch, plunge_ch = _scale_speeds(t_ch, mat_grp, feed_factor=s7.feed_factor, max_rpm=max_machine_rpm)
-
         # Resolve chamfer size from explicit PartSpec edge_treatments if present, else SOP default
         chamfer_mm = s7.default_chamfer_mm
         for et in part_spec.get("edge_treatments", []):
             if str(et.get("type", "")).lower() == "chamfer" and et.get("size"):
                 chamfer_mm = float(et["size"])
                 break
+        min_ch_diam = 2.0 * (chamfer_mm + s7.tip_offset_mm) + 1.0
+        # the SMALLEST chamfer mill that fits the chamfer + tip offset: it reaches into narrow pockets and slots
+        fitting = sorted((t for t in tools if str(t.get("type", "")).lower() == "chamfer"
+                          and float(t.get("diameter_mm", 0)) >= min_ch_diam), key=lambda t: float(t["diameter_mm"]))
+        if fitting:
+            t_ch, ph_ch = fitting[0], False
+        else:
+            t_ch, ph_ch = _pick_tool(tools, ("chamfer", "spot_drill"), fallback_d=10.0, fallback_num=101)
+        rpm_ch, feed_ch, plunge_ch = _scale_speeds(t_ch, mat_grp, feed_factor=s7.feed_factor, max_rpm=max_machine_rpm)
 
         # Validate chamfer mill diameter can accommodate chamfer_mm + tip_offset_mm
-        min_ch_diam = 2.0 * (chamfer_mm + s7.tip_offset_mm) + 1.0
         if float(t_ch["diameter_mm"]) < min_ch_diam:
             warnings.append(
                 f"Stap 7 (Chamferen): Afschuinfrees Ø{t_ch['diameter_mm']:g} mm is te klein voor "

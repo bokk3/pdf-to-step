@@ -160,6 +160,71 @@ def apply_edge_treatment(shape: Shape, et: EdgeTreatment) -> Shape:
     return solid.chamfer(et.size, None, edges)
 
 
+def _top_edge_loops(shape: Shape) -> list[list]:
+    """Convex edges of every up-facing planar face, grouped per wire: rims of the top face (outline, pockets, slots,
+    holes, island tops) and the outer edges of lowered floors (island ring, step zones). Concave edges - pocket
+    floors, island / wall feet - are left sharp (a cutter cannot break them anyway)."""
+    faces = list(shape.faces())
+    edge_faces: dict[int, list] = {}
+    for f in faces:
+        for e in f.edges():
+            edge_faces.setdefault(hash(e), []).append(f)
+    loops = []
+    for face in faces:
+        bb = face.bounding_box()
+        if bb.max.Z - bb.min.Z > 1e-4:
+            continue
+        try:
+            if face.normal_at().Z < 0.999:
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        z = bb.max.Z
+        for wire in face.wires():
+            convex = []
+            for e in wire.edges():
+                others = [g for g in edge_faces.get(hash(e), []) if not g.is_same(face)]
+                if others and all(g.bounding_box().max.Z <= z + 1e-4 for g in others):
+                    convex.append(e)  # the neighbouring wall runs DOWN from this edge
+            if convex:
+                loops.append(convex)
+    return loops
+
+
+def apply_top_edge_treatment(shape: Shape, et: EdgeTreatment, spec: PartSpec) -> tuple[Shape, int]:
+    """Chamfer / fillet all sharp edges of the top plane after the features are cut.
+
+    All at once first (one clean OCCT operation); if the kernel refuses, loop by loop so that one awkward rim (a tiny
+    radius, a tangent island) only skips itself. Returns (shape, number of loops skipped)."""
+    loops = _top_edge_loops(shape)
+    if not loops:
+        raise CompileError(f"{et.id}: geen randen op het bovenvlak gevonden")
+    solid = _single_solid(shape)
+
+    def treat(s: Solid, edges: list) -> Solid:
+        return s.fillet(et.size, edges) if et.type == "fillet" else s.chamfer(et.size, None, edges)
+
+    try:
+        return treat(solid, [e for lp in loops for e in lp]), 0
+    except Exception:  # noqa: BLE001 - fall back to loop by loop
+        pass
+    skipped = 0
+    for lp in sorted(loops, key=lambda lp: -sum(e.length for e in lp)):
+        # re-find the loop on the current solid (edges change identity after every operation)
+        mids = [e.center() for e in lp]
+        cur = [e for e in solid.edges() if any((e.center() - m).length < 1e-4 for m in mids)]
+        if not cur:
+            skipped += 1
+            continue
+        try:
+            solid = treat(solid, cur)
+        except Exception:  # noqa: BLE001
+            skipped += 1
+    if skipped == len(loops):
+        raise CompileError(f"{et.id}: geen enkele rand op het bovenvlak kon behandeld worden")
+    return solid, skipped
+
+
 # --------------------------------------------------------------------------- #
 # Tools (built in a local frame: XY = face plane, +Z = outward normal)
 # --------------------------------------------------------------------------- #
@@ -391,7 +456,9 @@ def compile_part(spec: PartSpec, complex_runner: ComplexRunner | None = None, st
             statuses.append(FeatureBuildStatus(feature_id=fid, ok=False, method=method,  # type: ignore[arg-type]
                                                error=f"{type(exc).__name__}: {exc}"))
 
-    for et in sorted(spec.edge_treatments, key=lambda e: 0 if e.type == "fillet" else 1):
+    late_ets = [et for et in spec.edge_treatments if et.target == "all_top_edges"]
+    for et in sorted((e for e in spec.edge_treatments if e.target != "all_top_edges"),
+                     key=lambda e: 0 if e.type == "fillet" else 1):
         run(et.id, "deterministic", lambda et=et: apply_edge_treatment(current, et))
 
     for f in spec.features:
@@ -410,6 +477,15 @@ def compile_part(spec: PartSpec, complex_runner: ComplexRunner | None = None, st
     for f in cuts:
         builder = CUT_BUILDERS[type(f)]
         run(f.id, "deterministic", lambda f=f, b=builder: _cut(current, b(f, frames[f.face], current), f.id))
+
+    for et in late_ets:  # v6.1: break every sharp edge of the top face once all features are cut
+        def _late(et=et) -> Shape:
+            out, skipped = apply_top_edge_treatment(current, et, spec)
+            if skipped:
+                warnings.append(f"{et.id}: {skipped} rand(en) op het bovenvlak niet af te schuinen (te klein / tangent)")
+            return out
+
+        run(et.id, "deterministic", _late)
 
     for f in spec.complex_features():
         if not spec.requires_complex_3d_fallback or not f.code or complex_runner is None:

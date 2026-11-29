@@ -27,6 +27,7 @@ from app.services.vector_reader import LoopInfo, VectorReading
 THREAD_RE = re.compile(r"\bM\s*(\d+(?:[.,]\d+)?)(?:\s*[xX×]\s*(\d+(?:[.,]\d+)?))?")
 FIT_RE = re.compile(r"(?<![A-Za-z])([A-HJ-NP-Z][A-Za-z]?)(\d{1,2})\b")
 DEPTH_RE = re.compile(r"(?:\bz\s*-\s*|diep(?:te)?\s*:?\s*|depth\s*:?\s*)(\d+(?:[.,]\d+)?)", re.I)
+CHAMFER_NOTE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*[xX×]\s*45")
 CSK_RE = re.compile(r"[Ø⌀]?\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(90|82|100|120|60)\s*°")
 
 
@@ -38,6 +39,12 @@ def default_semantics(rd: VectorReading) -> dict:
     """Best deterministic reading of the roles (no language model): enough to build a sensible model, and the
     baseline the semantic step corrects."""
     sem: dict[str, Any] = {"loops": {}, "zones": {}}
+    # a general edge-break note ("afschuinen 0.2x45", "CHF=0.3x45") breaks every rim of the part
+    for t in rd.texts:
+        m = CHAMFER_NOTE_RE.search(t["text"])
+        if m and re.search(r"afschuin|chamfer|chf|kanten|bramen", t["text"], re.I):
+            sem["edge_treatments"] = [{"type": "chamfer", "size": _f(m.group(1)), "target": "all_top_edges"}]
+            break
     for z in rd.zones:
         d = z.get("front_drop_face") or z.get("side_drop_face") or 0.0
         if d > 0:
@@ -152,7 +159,8 @@ def build_part_spec(rd: VectorReading, sem: dict | None = None, *, name: str | N
             elif cb and float(cb.get("diameter") or big or 0) > hole["diameter"]:
                 hole["counterbore"] = {"diameter": float(cb.get("diameter") or big), "depth": float(cb["depth"])}
             if "depth" in hole and hole.get("thread") is None:
-                hole["tip_angle_deg"] = 118.0
+                # drilled blind holes get the drill point; bores larger than any drill are milled flat
+                hole["tip_angle_deg"] = 118.0 if hole["diameter"] <= 12.0 else None
             features.append(hole)
         elif sh["shape"] == "circle":  # circular pocket
             features.append({"id": _fid("P", li.id), "type": "pocket_circle", "face": "top", "center_x": sh["center"][0],
@@ -178,10 +186,16 @@ def build_part_spec(rd: VectorReading, sem: dict | None = None, *, name: str | N
                              "segments": [{k: v for k, v in g.items()} for g in segs[1:]], **cut, **note})
 
     ets = []
-    for i, e in enumerate(sem.get("edge_treatments") or []):
+    for i, e in enumerate(sem.get("edge_treatments") or base.get("edge_treatments") or []):
         if e.get("type") in ("chamfer", "fillet") and float(e.get("size") or 0) > 0:
             ets.append({"id": f"E{i + 1}", "type": e["type"], "size": float(e["size"]),
                         "target": e.get("target") or "top_outer_edges"})
+    if any(e["target"] == "all_top_edges" and e["type"] == "chamfer" for e in ets):  # it already covers the outline
+        ets = [e for e in ets if not (e["type"] == "chamfer" and e["target"] in ("top_outer_edges", "all_outer_edges"))]
+        if any(e["target"] == "all_top_edges" and e["type"] == "fillet" for e in ets):
+            # "afronden R0.3 OF afschuinen 0.2x45": one edge break per edge - the chamfer (one tool, one pass)
+            ets = [e for e in ets if not (e["type"] == "fillet" and e["target"] == "all_top_edges")]
+            amb.append("Randbreuk: afronden of afschuinen - afschuinen gekozen (kantenfrees), niet beide.")
     spec = {
         "schema_version": "2.0",
         "input_source": "pdf_drawing",

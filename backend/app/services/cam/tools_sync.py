@@ -52,8 +52,8 @@ _WORKER_TOOL_TYPE: dict[str, str] = {
     "chamfer_mill": "chamfer",
     "countersink": "chamfer",
     "drill": "drill",
-    "spot_drill": "drill",
-    "center_drill": "drill",
+    "spot_drill": "spot_drill",  # never a drilling tool for a Ø-hole (a Ø6 spot drill is no Ø6 drill)
+    "center_drill": "spot_drill",
     "reamer": "reamer",
     "tap": "tap",
 }
@@ -193,15 +193,21 @@ def export_fusion_tool_library(
             "DC": round(float(tool.diameter_mm), 4),
             "LCF": round(float(tool.flute_length_mm), 3),
             "OAL": round(oal, 3),
-            "SFDM": round(float(tool.diameter_mm), 4),
+            "SFDM": round(float(tool.shaft_diameter_mm or tool.diameter_mm), 4),
             "NOF": int(tool.flutes or 2),
             "RE": round(float(tool.corner_radius_mm or 0.0), 4),
             "CSP": False,
         }
+        if tool.body_length_mm:  # length below holder: the real stick-out for Fusion's holder / shaft checks
+            geom["LB"] = round(float(tool.body_length_mm), 3)
+        if tool.shoulder_length_mm:
+            geom["shoulder-length"] = round(float(tool.shoulder_length_mm), 3)
         if tool.tool_type == "drill":
-            geom["SIG"] = 118.0
-        elif tool.tool_type in ("chamfer_mill", "countersink", "spot_drill"):
-            geom["SIG"] = 90.0
+            geom["SIG"] = float(tool.point_angle_deg or 118.0)
+        elif tool.tool_type in ("chamfer_mill", "countersink", "spot_drill", "center_drill"):
+            geom["SIG"] = float(tool.point_angle_deg or 90.0)
+            if tool.tool_type == "chamfer_mill":
+                geom["TA"] = round(geom["SIG"] / 2.0, 3)  # taper angle of a chamfer mill = half the included angle
 
         entries.append({
             "type": _FUSION_TOOL_TYPE.get(tool.tool_type, "flat end mill"),
@@ -265,6 +271,8 @@ def tools_for_freecad_worker(
             "diameter_mm": tool.diameter_mm,
             "flute_length_mm": tool.flute_length_mm,
             "flutes": tool.flutes,
+            "thread_spec": tool.thread_spec or "",  # taps are matched on the thread (M8 must not pick M10)
+            "tolerance_class": tool.tolerance_class or "",
             "default_rpm": cp.rpm,
             "default_feed_mm_min": cp.feed,
             "default_plunge_mm_min": cp.plunge_feed,

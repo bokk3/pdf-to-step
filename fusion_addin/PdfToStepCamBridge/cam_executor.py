@@ -99,7 +99,8 @@ def extract_holder_collisions_from_setup(
         op_name = str(getattr(op, "name", f"Op_{idx + 1}"))
         has_err = bool(getattr(op, "hasError", False))
         has_warn = bool(getattr(op, "hasWarning", False))
-        err_msg = str(getattr(op, "error", "") or "").strip()
+        # Fusion's message properties also carry plain warnings: only hasError makes an ERROR
+        err_msg = str(getattr(op, "error", "") or "").strip() if has_err else ""
         warn_msg = str(getattr(op, "warning", "") or "").strip()
 
         tool = getattr(op, "tool", None)
@@ -148,7 +149,7 @@ def extract_holder_collisions_from_setup(
                 return "shaft_rub"
             return "toolpath_error"
 
-        if has_err or err_msg:
+        if has_err:
             findings.append({
                 "setup_index": setup_index,
                 "operation_name": op_name,
@@ -173,8 +174,10 @@ def extract_holder_collisions_from_setup(
                 "message": warn_msg or "Fusion rapporteerde een toolpath-waarschuwing.",
             })
 
-        if ld_ratio is not None and ld_ratio >= max_ld_warn:
-            sev = "ERROR" if ld_ratio >= max_ld_err else "WARNING"
+        strategy = str(getattr(op, "strategy", "") or "")
+        if ld_ratio is not None and ld_ratio >= max_ld_warn and strategy not in ("drill",):
+            # tools come without holder / real stick-out: an advisory, never a release blocker
+            sev = "WARNING"
             findings.append({
                 "setup_index": setup_index,
                 "operation_name": op_name,
@@ -228,24 +231,296 @@ def upload_task_completion(
             raise RuntimeError(f"Completion upload returned HTTP {resp.status}")
 
 
+_DIAG: list[str] = []  # parameter problems of the running task (uploaded as warnings, also in bridge.log)
+_DUMPED: set[str] = set()
+op_input_modelled: set[int] = set()  # chamfer inputs that follow a MODELLED chamfer (width / clearance stay 0)
+
+
+def params_of(op_input: Any) -> Any:
+    return getattr(op_input, "parameters", None)
+
+
+def _choices(p: Any) -> str:
+    """Allowed values of a choice parameter (for diagnostics)."""
+    try:
+        val = p.value
+        if hasattr(val, "getChoices"):
+            ok, names, values = val.getChoices()
+            return ", ".join(f"{v}" for v in values) if ok else ""
+    except Exception:
+        pass
+    return ""
+
+
 def _set_fusion_param_expr(params: Any, name: str, expr: str) -> bool:
-    """Safely set a Fusion CAM operation parameter expression on the main thread."""
+    """Safely set a Fusion CAM operation parameter expression on the main thread (failures are recorded)."""
     if params is None or not hasattr(params, "itemByName"):
         return False
     p = params.itemByName(name)
     if p is None:
+        _DIAG.append(f"param '{name}' bestaat niet")
         return False
     try:
         p.expression = expr
         return True
-    except Exception:
+    except Exception as exc:
+        ch = _choices(p)
+        _DIAG.append(f"param '{name}' = {expr} geweigerd ({exc})" + (f"; keuzes: {ch}" if ch else ""))
         return False
+
+
+def _set_first(params: Any, name: str, candidates: list[str]) -> Optional[str]:
+    """Try expressions in order (enum names differ between Fusion versions); log the choices when none fits."""
+    p = params.itemByName(name) if params is not None else None
+    if p is None:
+        _DIAG.append(f"param '{name}' bestaat niet")
+        return None
+    for expr in candidates:
+        try:
+            p.expression = expr
+            return expr
+        except Exception:
+            continue
+    ch = _choices(p)
+    try:
+        cur = p.expression
+    except Exception:
+        cur = "?"
+    _DIAG.append(f"param '{name}': geen van {candidates} geldig (huidig {cur})" + (f"; keuzes: {ch}" if ch else ""))
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# v6.1 geometry selectors (datum mm -> B-Rep entities; Fusion works in cm)
+# --------------------------------------------------------------------------- #
+
+CM = 0.1  # mm -> cm
+
+
+def _all_bodies(root: Any) -> list[Any]:
+    bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
+    occs = root.allOccurrences
+    for i in range(occs.count):
+        occ = occs.item(i)
+        if occ.component.name.lower().startswith("fixture"):
+            continue
+        for j in range(occ.bRepBodies.count):
+            bodies.append(occ.bRepBodies.item(j))
+    return [b for b in bodies if b.isSolid]
+
+
+def _faces(bodies: list[Any]) -> list[Any]:
+    out = []
+    for b in bodies:
+        for i in range(b.faces.count):
+            out.append(b.faces.item(i))
+    return out
+
+
+def _normal(face: Any) -> Any:
+    ok, n = face.evaluator.getNormalAtPoint(face.pointOnFace)
+    return n if ok else None
+
+
+def _is_plane(face: Any) -> bool:
+    import adsk.core  # type: ignore
+
+    return face.geometry.surfaceType == adsk.core.SurfaceTypes.PlaneSurfaceType
+
+
+def _planar_faces_at(bodies: list[Any], z_mm: float, up: bool = True) -> list[Any]:
+    out = []
+    for f in _faces(bodies):
+        if not _is_plane(f):
+            continue
+        n = _normal(f)
+        if n is None or (n.z < 0.999 if up else n.z > -0.999):
+            continue
+        if abs(f.pointOnFace.z / CM - z_mm) <= 0.02:
+            out.append(f)
+    return out
+
+
+def _face_contains(face: Any, x_mm: float, y_mm: float) -> bool:
+    import adsk.core  # type: ignore
+
+    pt = adsk.core.Point3D.create(x_mm * CM, y_mm * CM, face.pointOnFace.z)
+    ok, param = face.evaluator.getParameterAtPoint(pt)
+    return bool(ok and face.evaluator.isParameterOnFace(param))
+
+
+def _loop_box_contains(loop: Any, x_mm: float, y_mm: float) -> bool:
+    bb = loop.boundingBox
+    return bb.minPoint.x / CM - 0.01 <= x_mm <= bb.maxPoint.x / CM + 0.01 and bb.minPoint.y / CM - 0.01 <= y_mm <= bb.maxPoint.y / CM + 0.01
+
+
+def _loop_area(loop: Any) -> float:
+    bb = loop.boundingBox
+    return (bb.maxPoint.x - bb.minPoint.x) * (bb.maxPoint.y - bb.minPoint.y)
+
+
+def _edges(loop: Any) -> list[Any]:
+    return [loop.edges.item(i) for i in range(loop.edges.count)]
+
+
+def resolve_selector(bodies: list[Any], sel: dict[str, Any], part: dict[str, Any]) -> dict[str, Any]:
+    """{'pockets': [faces], 'chains': [[edges]], 'silhouette': [bodies], 'holes': [faces]} for one selector."""
+    kind = sel.get("kind")
+    out: dict[str, Any] = {"pockets": [], "chains": [], "silhouette": [], "holes": [], "missing": []}
+    if kind == "silhouette":
+        out["silhouette"] = list(bodies)
+    elif kind == "outline_loop":  # the outer edge loop of the bottom face = the part's outer contour as a chain
+        T = float(part.get("thickness_z", 0))
+        for f in _planar_faces_at(bodies, -T, up=False):
+            for i in range(f.loops.count):
+                lp = f.loops.item(i)
+                if lp.isOuter:
+                    out["chains"].append(_edges(lp))
+        if not out["chains"]:
+            out["missing"].append(f"geen ondervlak op Z{-T:g}")
+    elif kind in ("pocket_floor", "floor_outer_loop", "floor_inner_loops", "floor_wall_edges"):
+        x, y = sel["pt"]
+        floors = [f for f in _planar_faces_at(bodies, float(sel["z"])) if _face_contains(f, x, y)]
+        if not floors:
+            out["missing"].append(f"geen vloer op Z{sel['z']:g} bij ({x:g}, {y:g})")
+            return out
+        floor = floors[0]
+        loops = [floor.loops.item(i) for i in range(floor.loops.count)]
+        if kind == "pocket_floor":
+            out["pockets"].append(floor)
+        elif kind == "floor_outer_loop":
+            out["chains"] += [_edges(lp) for lp in loops if lp.isOuter]
+        elif kind == "floor_inner_loops":
+            out["chains"] += [_edges(lp) for lp in loops if not lp.isOuter]
+        else:  # open step: only the wall edges, not the ones on the stock boundary
+            L, W = float(part.get("length_x", 0)), float(part.get("width_y", 0))
+            walls = []
+            for lp in loops:
+                for e in _edges(lp):
+                    bb = e.boundingBox
+                    x0, x1, y0, y1 = bb.minPoint.x / CM, bb.maxPoint.x / CM, bb.minPoint.y / CM, bb.maxPoint.y / CM
+                    on_edge = (abs(x0) < 0.02 and abs(x1) < 0.02) or (abs(x0 - L) < 0.02 and abs(x1 - L) < 0.02) or \
+                              (abs(y0) < 0.02 and abs(y1) < 0.02) or (abs(y0 - W) < 0.02 and abs(y1 - W) < 0.02)
+                    if not on_edge:
+                        walls.append(e)
+            if walls:
+                out["chains"].append(walls)
+    elif kind == "through_loop":
+        x, y = sel["pt"]
+        T = float(part.get("thickness_z", 0))
+        cands = []
+        for f in _planar_faces_at(bodies, -T, up=False):
+            for i in range(f.loops.count):
+                lp = f.loops.item(i)
+                if not lp.isOuter and _loop_box_contains(lp, x, y):
+                    cands.append(lp)
+        if cands:
+            out["chains"].append(_edges(min(cands, key=_loop_area)))
+        else:
+            out["missing"].append(f"geen doorgaande lus bij ({x:g}, {y:g})")
+    elif kind == "holes":
+        cyl = []
+        import adsk.core  # type: ignore
+
+        for f in _faces(bodies):
+            if f.geometry.surfaceType == adsk.core.SurfaceTypes.CylinderSurfaceType:
+                g = f.geometry
+                if abs(abs(g.axis.z) - 1.0) < 1e-3:
+                    cyl.append((f, g.origin.x / CM, g.origin.y / CM, g.radius / CM, f.boundingBox.maxPoint.z / CM))
+        for it in sel.get("items", []):
+            hits = [c for c in cyl if abs(c[3] - it["d"] / 2) <= 0.03 and abs(c[1] - it["x"]) <= 0.05 and abs(c[2] - it["y"]) <= 0.05]
+            if hits:
+                out["holes"].append(max(hits, key=lambda c: c[4])[0])  # topmost face of the bore
+            else:
+                out["missing"].append(f"geen gat Ø{it['d']:g} op ({it['x']:g}, {it['y']:g})")
+    elif kind == "top_face_loops":
+        for f in _planar_faces_at(bodies, 0.0):
+            for i in range(f.loops.count):
+                out["chains"].append(_edges(f.loops.item(i)))
+    elif kind == "chamfer_faces":
+        # modelled 45 deg chamfers (inclined planes / cones whose top lies on an up-facing face): their LOWER edges
+        lower: list[Any] = []
+        for f in _faces(bodies):
+            n = _normal(f)
+            if n is None or not (0.3 < n.z < 0.95):
+                continue
+            ztop = f.boundingBox.maxPoint.z
+            for i in range(f.edges.count):
+                e = f.edges.item(i)
+                if e.boundingBox.maxPoint.z < ztop - 1e-4:  # strictly below the chamfer's top
+                    lower.append(e)
+        # group connected lower edges into chains (one closed rim per pocket / hole / outline)
+        groups: list[list[Any]] = []
+        for e in lower:
+            ends = {(round(e.startVertex.geometry.x, 5), round(e.startVertex.geometry.y, 5), round(e.startVertex.geometry.z, 5)),
+                    (round(e.endVertex.geometry.x, 5), round(e.endVertex.geometry.y, 5), round(e.endVertex.geometry.z, 5))}
+            hit = [g for g in groups if ends & g[0]]
+            if hit:
+                merged = [hit[0][0] | ends, hit[0][1] + [e]]
+                for g in hit[1:]:
+                    merged = [merged[0] | g[0], merged[1] + g[1]]
+                groups = [g for g in groups if g not in hit] + [merged]
+            else:
+                groups.append([ends, [e]])
+        out["chains"] += [g[1] for g in groups]
+        out["modelled_chamfer"] = bool(groups)
+    return out
+
+
+def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bodies: list[Any], part: dict[str, Any],
+                    warnings: list[str], op_name: str) -> bool:
+    """Resolve the selectors and put them on the operation input. False -> nothing to machine."""
+    got: dict[str, list] = {"pockets": [], "chains": [], "silhouette": [], "holes": [], "missing": []}
+    for s in sels:
+        r = resolve_selector(bodies, s, part)
+        if s.get("kind") == "chamfer_faces" and not r.get("modelled_chamfer") and s.get("fallback"):
+            r = resolve_selector(bodies, {"kind": s["fallback"]}, part)  # no modelled chamfer: sharp rims + width
+        elif s.get("kind") == "chamfer_faces" and r.get("modelled_chamfer"):
+            _set_fusion_param_expr(params_of(op_input), "chamferWidth", "0 mm")
+            _set_fusion_param_expr(params_of(op_input), "chamferClearance", "0 mm")
+            op_input_modelled.add(id(op_input))
+        for k in got:
+            got[k] += r[k]
+    for m in got["missing"]:
+        warnings.append(f"{op_name}: {m}")
+    params = op_input.parameters
+    if strategy == "drill":
+        if not got["holes"]:
+            return False
+        p = params.itemByName("holeFaces")
+        p.value.value = got["holes"]
+        return True
+    pname = "pockets" if strategy in ("adaptive2d", "pocket2d") else "contours"
+    p = params.itemByName(pname)
+    if p is None:
+        warnings.append(f"{op_name}: parameter '{pname}' ontbreekt voor {strategy}")
+        return False
+    val = p.value
+    cs = val.getCurveSelections()
+    n = 0
+    for face in got["pockets"]:
+        ps = cs.createNewPocketSelection()
+        ps.inputGeometry = [face]
+        n += 1
+    for chain in got["chains"]:
+        if chain:
+            ch = cs.createNewChainSelection()
+            ch.inputGeometry = chain
+            n += 1
+    for body in got["silhouette"]:
+        ss = cs.createNewSilhouetteSelection()
+        ss.inputGeometry = [body]
+        n += 1
+    val.applyCurveSelections(cs)
+    return n > 0
 
 
 def execute_sop_operations(
     setup: Any,
     fusion_sop_ops: list[dict[str, Any]],
     warnings: list[str],
+    bodies: Optional[list[Any]] = None,
+    part: Optional[dict[str, Any]] = None,
 ) -> list[str]:
     """Programmatically build the standardized 7-step CAM SOP on Fusion's main UI thread (SPEC_V5_5 §4.2).
 
@@ -269,80 +544,124 @@ def execute_sop_operations(
             if hasattr(op_input, "displayName"):
                 op_input.displayName = op_name
             params = getattr(op_input, "parameters", None)
+            if strategy not in _DUMPED and params is not None:  # diagnostics: the real parameter names per strategy
+                _DUMPED.add(strategy)
+                keys = ("lead", "stock", "comp", "step", "height", "ramp", "direction", "pass", "load", "tool_",
+                        "chamfer", "cycle", "drill", "finish", "multiple", "side", "peck", "tip")
+                try:
+                    names = [params.item(i).name for i in range(params.count)]
+                    _DIAG.append(f"params[{strategy}]: " + ", ".join(n for n in names if any(k in n.lower() for k in keys)))
+                except Exception:
+                    pass  # diagnostics only
             p_cfg = op_spec.get("parameters") or {}
             tool_cfg = op_spec.get("tool") or {}
             heights = op_spec.get("heights") or {}
+            phase = str(op_spec.get("sub_phase", ""))
+
+            # v6.1: the tool from the shop library (Fusion needs one to generate anything)
+            tool_json = op_spec.get("fusion_tool")
+            if tool_json:
+                import adsk.cam  # type: ignore
+
+                try:
+                    op_input.tool = adsk.cam.Tool.createFromJson(json.dumps(tool_json))
+                except Exception as exc:
+                    warnings.append(f"{op_name}: gereedschap niet aangemaakt ({exc})")
+
+            # v6.1: the geometry to machine (resolved from the backend's datum-mm selectors)
+            sels = op_spec.get("selectors")
+            if sels is not None and strategy != "face":
+                if not _apply_geometry(op_input, strategy, sels, bodies or [], part or {}, warnings, op_name):
+                    warnings.append(f"{op_name}: geen geometrie gevonden - bewerking overgeslagen")
+                    continue
 
             # Tool feeds & spindle speed
             if tool_cfg.get("rpm"):
                 _set_fusion_param_expr(params, "tool_spindleSpeed", f"{int(tool_cfg['rpm'])} rpm")
-            if tool_cfg.get("feed_cutting_mm_min"):
+                if params is not None and params.itemByName("tool_rampSpindleSpeed") is not None:
+                    _set_fusion_param_expr(params, "tool_rampSpindleSpeed", f"{int(tool_cfg['rpm'])} rpm")
+            if tool_cfg.get("feed_cutting_mm_min") and phase != "hole_tap":
                 _set_fusion_param_expr(params, "tool_feedCutting", f"{float(tool_cfg['feed_cutting_mm_min']):.1f} mm/min")
-            if tool_cfg.get("feed_plunge_mm_min"):
+            if tool_cfg.get("feed_plunge_mm_min") and phase != "hole_tap":
                 _set_fusion_param_expr(params, "tool_feedPlunge", f"{float(tool_cfg['feed_plunge_mm_min']):.1f} mm/min")
 
-            # Heights (top / bottom relative to datum Z0)
-            if "top_mm" in heights:
-                _set_fusion_param_expr(params, "topHeight_mode", "'from stock top'" if float(heights["top_mm"]) > 0 else "'from model top'")
-                _set_fusion_param_expr(params, "topHeight_offset", f"{float(heights['top_mm']):.3f} mm")
-            if "bottom_mm" in heights:
-                _set_fusion_param_expr(params, "bottomHeight_mode", "'from model top'")
-                _set_fusion_param_expr(params, "bottomHeight_offset", f"{float(heights['bottom_mm']):.3f} mm")
+            # Heights: the selected geometry defines them, except where the SOP limits the depth
+            if phase in ("perimeter_rough", "perimeter_finish") and "bottom_mm" in heights:
+                # WCS Z0 = finished top face: stop above the vise jaws
+                if _set_first(params, "bottomHeight_mode", ["'from wcs'", "'from top'"]):
+                    _set_fusion_param_expr(params, "bottomHeight_offset", f"{float(heights['bottom_mm']):.3f} mm")
+            elif phase in ("hole_spot", "hole_countersink") and "bottom_mm" in heights:
+                if _set_first(params, "bottomHeight_mode", ["'from hole top'", "'from top'", "'from wcs'"]):
+                    _set_fusion_param_expr(params, "bottomHeight_offset", f"{float(heights['bottom_mm']):.3f} mm")
+            elif phase in ("hole_drill", "hole_peck_drill", "hole_ream"):
+                _set_fusion_param_expr(params, "drillTipThroughBottom", "true")
+                _set_fusion_param_expr(params, "breakThroughDepth", "1 mm")
 
             # Strategy-specific SOP parameters
+            # (parameter names verified against Fusion 2706: see the params[...] dump in bridge.log)
+            def _stock(r_stock: float, a_stock: float) -> None:
+                _set_fusion_param_expr(params, "useStockToLeave", "true" if (r_stock > 0 or a_stock > 0) else "false")
+                if r_stock > 0 or a_stock > 0:
+                    _set_fusion_param_expr(params, "stockToLeave", f"{r_stock:.3f} mm")
+                    _set_fusion_param_expr(params, "verticalStockToLeave", f"{a_stock:.3f} mm")
+
+            stepdown = float(op_spec.get("stepdown_mm") or p_cfg.get("maximumRoughingStepdown_mm")
+                             or p_cfg.get("maximumStepdown_mm") or 0)
             if strategy == "face":
-                _set_fusion_param_expr(params, "passDirection", f"'{p_cfg.get('passDirection', 'oneWay')}'")
-                _set_fusion_param_expr(params, "direction", f"'{p_cfg.get('direction', 'climb')}'")
+                _set_first(params, "direction", ["'climb'"])
                 if p_cfg.get("passExtension_mm") is not None:
                     _set_fusion_param_expr(params, "passExtension", f"{float(p_cfg['passExtension_mm']):.2f} mm")
-                if p_cfg.get("maximumStepdown_mm") is not None:
+                if p_cfg.get("maximumStepdown_mm"):
                     _set_fusion_param_expr(params, "doMultipleDepths", "true")
                     _set_fusion_param_expr(params, "maximumStepdown", f"{float(p_cfg['maximumStepdown_mm']):.3f} mm")
 
             elif strategy == "contour2d":
-                r_stock = float(p_cfg.get("stockToLeave_mm", 0.0))
-                a_stock = float(p_cfg.get("verticalStockToLeave_mm", 0.0))
-                _set_fusion_param_expr(params, "doStockToLeave", "true" if (r_stock > 0 or a_stock > 0) else "false")
-                _set_fusion_param_expr(params, "stockToLeave", f"{r_stock:.3f} mm")
-                _set_fusion_param_expr(params, "verticalStockToLeave", f"{a_stock:.3f} mm")
-                _set_fusion_param_expr(params, "compensationType", f"'{p_cfg.get('compensationType', 'computer')}'")
+                _stock(float(p_cfg.get("stockToLeave_mm", 0.0)), float(p_cfg.get("verticalStockToLeave_mm", 0.0)))
+                comp = str(p_cfg.get("compensationType", "computer"))
+                _set_first(params, "compensationType", [f"'{comp}'", "'computer'"])
                 if p_cfg.get("doSpringPass"):
-                    _set_fusion_param_expr(params, "numberOfFinishingStepovers", "2")
-                if p_cfg.get("leadInRadius_mm") is not None:
-                    _set_fusion_param_expr(params, "leadRadius", f"{float(p_cfg['leadInRadius_mm']):.2f} mm")
-                if p_cfg.get("maximumRoughingStepdown_mm") is not None:
+                    _set_fusion_param_expr(params, "doMultipleFinishingPasses", "true")
+                    _set_fusion_param_expr(params, "numberOfFinishingStepovers", "1")
+                    _set_fusion_param_expr(params, "nullPass", "true")
+                # short tangential leads: the default radius does not fit next to vise / neighbouring walls
+                if "leadInRadius_mm" in p_cfg:
+                    d_tool = float((op_spec.get("tool") or {}).get("diameter_mm") or 10.0)
+                    lead = round(min(float(p_cfg["leadInRadius_mm"]), max(0.5, d_tool * 0.25)), 2)
+                    _set_fusion_param_expr(params, "leadInRadius", f"{lead} mm")
+                    _set_fusion_param_expr(params, "leadOutRadius", f"{lead} mm")
+                if stepdown > 0:
                     _set_fusion_param_expr(params, "doMultipleDepths", "true")
-                    _set_fusion_param_expr(params, "maximumRoughingStepdown", f"{float(p_cfg['maximumRoughingStepdown_mm']):.3f} mm")
+                    _set_fusion_param_expr(params, "maximumStepdown", f"{stepdown:.3f} mm")
 
             elif strategy in ("adaptive2d", "pocket2d"):
-                r_stock = float(p_cfg.get("stockToLeave_mm", 0.0))
-                a_stock = float(p_cfg.get("verticalStockToLeave_mm", 0.0))
-                _set_fusion_param_expr(params, "doStockToLeave", "true" if (r_stock > 0 or a_stock > 0) else "false")
-                _set_fusion_param_expr(params, "stockToLeave", f"{r_stock:.3f} mm")
-                _set_fusion_param_expr(params, "verticalStockToLeave", f"{a_stock:.3f} mm")
+                _stock(float(p_cfg.get("stockToLeave_mm", 0.0)), float(p_cfg.get("verticalStockToLeave_mm", 0.0)))
                 if p_cfg.get("rampType"):
-                    _set_fusion_param_expr(params, "rampType", f"'{p_cfg['rampType']}'")
-                if p_cfg.get("optimalLoad_mm") is not None:
+                    _set_first(params, "rampType", [f"'{p_cfg['rampType']}'", "'helix'"])
+                if p_cfg.get("optimalLoad_mm") is not None and strategy == "adaptive2d":
                     _set_fusion_param_expr(params, "optimalLoad", f"{float(p_cfg['optimalLoad_mm']):.3f} mm")
-                if p_cfg.get("compensationType"):
-                    _set_fusion_param_expr(params, "compensationType", f"'{p_cfg['compensationType']}'")
-                if p_cfg.get("maximumRoughingStepdown_mm") is not None:
+                if stepdown > 0:
                     _set_fusion_param_expr(params, "doMultipleDepths", "true")
-                    _set_fusion_param_expr(params, "maximumRoughingStepdown", f"{float(p_cfg['maximumRoughingStepdown_mm']):.3f} mm")
+                    _set_fusion_param_expr(params, "maximumStepdown", f"{stepdown:.3f} mm")
 
             elif strategy == "drill":
                 cycle_type = str(p_cfg.get("cycleType", "drilling"))
-                _set_fusion_param_expr(params, "cycleType", f"'{cycle_type}'")
+                _set_first(params, "cycleType", [f"'{cycle_type}'"])
                 if cycle_type == "deep-drilling" and p_cfg.get("peckDepth_mm") is not None:
                     _set_fusion_param_expr(params, "peckingDepth", f"{float(p_cfg['peckDepth_mm']):.3f} mm")
 
             elif strategy == "chamfer2d":
-                if p_cfg.get("chamferWidth_mm") is not None:
+                _set_first(params, "compensationType", ["'computer'"])
+                modelled = id(op_input) in op_input_modelled
+                if p_cfg.get("chamferWidth_mm") is not None and not modelled:
                     _set_fusion_param_expr(params, "chamferWidth", f"{float(p_cfg['chamferWidth_mm']):.3f} mm")
                 if p_cfg.get("chamferTipOffset_mm") is not None:
                     _set_fusion_param_expr(params, "chamferTipOffset", f"{float(p_cfg['chamferTipOffset_mm']):.3f} mm")
-                if p_cfg.get("chamferClearance_mm") is not None:
+                if p_cfg.get("chamferClearance_mm") is not None and not modelled:
                     _set_fusion_param_expr(params, "chamferClearance", f"{float(p_cfg['chamferClearance_mm']):.3f} mm")
+
+            # raw overrides last (experiments / per-op tuning): {"paramName": "expression"}
+            for k, v in (op_spec.get("param_overrides") or {}).items():
+                _set_fusion_param_expr(params, k, str(v))
 
             created_op = ops_coll.add(op_input)
             if created_op is not None and hasattr(created_op, "name"):
@@ -357,9 +676,46 @@ def execute_sop_operations(
     return created_names
 
 
+SHOP_LIBRARY_NAME = "PDF-to-STEP shop"
+
+
+def sync_shop_tool_library(base_url: str, logger: logging.Logger, timeout: float = 30.0) -> str:
+    """Mirror the server's shop tool library (tools.json) into a local Fusion library 'PDF-to-STEP shop'."""
+    import adsk.cam  # type: ignore
+    import adsk.core  # type: ignore
+
+    with urllib.request.urlopen(f"{base_url}/api/tools/export/fusion.json", timeout=timeout) as resp:
+        lib_json = resp.read().decode("utf-8")
+    lib = adsk.cam.ToolLibrary.createFromJson(lib_json)
+    libs = adsk.cam.CAMManager.get().libraryManager.toolLibraries
+    local = libs.urlByLocation(adsk.cam.LibraryLocations.LocalLibraryLocation)
+    existing = None
+    for u in libs.childAssetURLs(local):
+        if u.leafName in (SHOP_LIBRARY_NAME, f"{SHOP_LIBRARY_NAME}.json", f"{SHOP_LIBRARY_NAME}.tools"):
+            existing = u
+            break
+    if existing is not None:
+        libs.updateToolLibrary(existing, lib)
+        logger.info("Fusion tool library '%s' updated (%d tools)", SHOP_LIBRARY_NAME, lib.count)
+        return "updated"
+    libs.importToolLibrary(lib, local, SHOP_LIBRARY_NAME)
+    logger.info("Fusion tool library '%s' created (%d tools)", SHOP_LIBRARY_NAME, lib.count)
+    return "created"
+
+
 def _resolve_post_path(cam: Any, post_filename: str, custom_post_dir: str) -> str:
-    if custom_post_dir:
-        candidate = Path(custom_post_dir) / post_filename
+    """custom dir -> Fusion's post cache -> the posts shipped with the installed build (path follows updates)."""
+    import adsk  # type: ignore
+
+    dirs = [custom_post_dir] if custom_post_dir else []
+    dirs.append(cam.genericPostFolder)
+    try:  # .../webdeploy/production/<build>/Api/Python/packages/adsk -> <build>/Applications/CAM360/Data/Posts
+        build = Path(adsk.__file__).resolve().parents[4]
+        dirs.append(str(build / "Applications" / "CAM360" / "Data" / "Posts"))
+    except Exception:
+        pass
+    for d in dirs:
+        candidate = Path(d) / post_filename
         if candidate.exists():
             return str(candidate)
     return os.path.join(cam.genericPostFolder, post_filename)
@@ -381,9 +737,14 @@ def execute_cam_task_on_main_thread(
     base_url = config["api_base_url"].rstrip("/")
     timeout = float(config.get("request_timeout_sec", 30.0))
     warnings: list[str] = []
+    _DIAG.clear()
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"f360_cam_{task_id}_"))
     doc = None
+    try:  # the shop tools are also wanted in Fusion's own library (manual CAM work)
+        sync_shop_tool_library(base_url, logger, timeout=timeout)
+    except Exception as exc:
+        warnings.append(f"Fusion-gereedschapsbibliotheek niet gesynchroniseerd: {exc}")
     try:
         # 1. Download STEP (and optional template + softjaws)
         step_url = task["step_download_url"]
@@ -424,9 +785,16 @@ def execute_cam_task_on_main_thread(
                     fixture_bodies.add(b)
 
         # 3. Switch to Manufacture / CAM product
-        cam_product = doc.products.itemByProductType("CAMProductType")
-        if cam_product is None:
-            cam_product = doc.products.add("CAMProductType")
+        cam_product = None
+        try:
+            cam_product = doc.products.itemByProductType("CAMProductType")
+        except Exception:
+            cam_product = None
+        if cam_product is None:  # the CAM product only exists once the Manufacture workspace was opened
+            ws = app.userInterface.workspaces.itemById("CAMEnvironment")
+            if ws is not None:
+                ws.activate()
+            cam_product = doc.products.itemByProductType("CAMProductType")
         cam = adsk.cam.CAM.cast(cam_product)
         if cam is None:
             raise RuntimeError("Could not initialize Fusion CAMProductType.")
@@ -514,6 +882,10 @@ def execute_cam_task_on_main_thread(
             )
             setup_input = cam.setups.createInput(op_type)
             setup_input.name = f"OP{setup_index}_{'TURN' if is_turning else 'MILL'}_{task.get('part_name', 'PART')}"
+            try:  # the part body is the model (fixtures stay fixtures)
+                setup_input.models = _all_bodies(root)
+            except Exception as exc:
+                _DIAG.append(f"setup models niet gezet: {exc}")
             if fixture_bodies.count > 0:
                 setup_input.fixtureEnabled = True
                 setup_input.fixtures = fixture_bodies
@@ -535,21 +907,20 @@ def execute_cam_task_on_main_thread(
                     back_mm = float(stock_cfg.get("chuck_grip_mm", stock_cfg.get("z_bottom", 25.0)))
                     params.itemByName("job_stockOffsetBack").expression = f"{back_mm} mm"
             else:
-                if params.itemByName("job_stockMode"):
-                    params.itemByName("job_stockMode").expression = "'relativebox'"
-                if params.itemByName("job_stockOffsetSides"):
-                    side_mm = float(stock_cfg.get("x_each_side", 1.0))
-                    params.itemByName("job_stockOffsetSides").expression = f"{side_mm} mm"
-                if params.itemByName("job_stockOffsetTop"):
-                    top_mm = float(stock_cfg.get("z_top", 1.0))
-                    params.itemByName("job_stockOffsetTop").expression = f"{top_mm} mm"
-                if params.itemByName("job_stockOffsetBottom"):
-                    bot_mm = float(stock_cfg.get("z_bottom", 2.0))
-                    params.itemByName("job_stockOffsetBottom").expression = f"{bot_mm} mm"
+                _set_first(params, "job_stockMode", ["'relativebox'", "'relative box'", "'default'"])
+                _set_fusion_param_expr(params, "job_stockOffsetSides", f"{float(stock_cfg.get('x_each_side', 1.0))} mm")
+                _set_fusion_param_expr(params, "job_stockOffsetTop", f"{float(stock_cfg.get('z_top', 1.0))} mm")
+                _set_fusion_param_expr(params, "job_stockOffsetBottom", f"{float(stock_cfg.get('z_bottom', 2.0))} mm")
+
+            # v6.1: work coordinate system = the PartSpec datum (model origin: X/Y lower-left, Z0 finished top face)
+            if task.get("wcs"):
+                _set_first(params, "wcs_origin_mode", ["'modelOrigin'", "'model origin'", "'origin'"])
+                _set_first(params, "wcs_orientation_mode", ["'modelOrientation'", "'model orientation'", "'model'"])
 
             # 5. Apply v5.5 7-Step SOP operations OR .f3dhsm-template
             if task.get("mode") == "sop_7step" and isinstance(task.get("fusion_sop_operations"), list):
-                built_sop_names = execute_sop_operations(setup, task["fusion_sop_operations"], warnings)
+                built_sop_names = execute_sop_operations(setup, task["fusion_sop_operations"], warnings,
+                                                         bodies=_all_bodies(root), part=task.get("part") or {})
                 logger.info("v5.5 7-Step SOP built %d operations: %s", len(built_sop_names), built_sop_names)
             elif local_template and local_template.exists():
                 setup.createFromTemplate(str(local_template))
@@ -591,6 +962,18 @@ def execute_cam_task_on_main_thread(
                         warnings.append(f"Kon machinetijd niet uitlezen voor Op {st_idx}: {exc}")
             if total_sec > 0:
                 estimated_cycle_sec = round(total_sec, 2)
+            # v6.1: per-operation status in the report (what generated, what Fusion complained about)
+            for _, st_obj in created_setups:
+                for i in range(st_obj.allOperations.count):
+                    op = st_obj.allOperations.item(i)
+                    state = "FOUT" if getattr(op, "hasError", False) else "waarschuwing" if getattr(op, "hasWarning", False) else "ok"
+                    msg = str(getattr(op, "error", "") or getattr(op, "warning", "") or "").strip()
+                    logger.info("op %s: %s %s", op.name, state, msg)
+                    if state != "ok":
+                        warnings.append(f"{op.name}: {state} {msg}"[:300])
+        warnings.extend(f"diagnose: {d}" for d in dict.fromkeys(_DIAG))
+        for d in dict.fromkeys(_DIAG):
+            logger.info("diag: %s", d)
 
         # 7. Post-process NC file ONLY if allowed (85%-Handoff Guard: never blind-post 5-ax / ERROR collisions!)
         out_nc_path: Optional[Path] = None

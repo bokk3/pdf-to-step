@@ -26,7 +26,10 @@ from typing import Any, Optional
 
 import adsk.core  # type: ignore
 
-from .cam_executor import execute_cam_task_on_main_thread, post_json
+import importlib
+
+from . import cam_executor
+from .cam_executor import post_json
 
 ADDIN_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = ADDIN_DIR / "config.json"
@@ -70,7 +73,11 @@ class _ExecuteTaskEventHandler(adsk.core.CustomEventHandler):
             task = json.loads(args.additionalInfo)
             task_id = str(task.get("task_id", "unknown"))
             self._logger.info("Main thread starting CAM task %s", task_id)
-            execute_cam_task_on_main_thread(
+            try:  # pick up executor changes without restarting the add-in
+                importlib.reload(cam_executor)
+            except Exception as exc:
+                self._logger.warning("cam_executor reload failed (using loaded version): %s", exc)
+            cam_executor.execute_cam_task_on_main_thread(
                 app=_app,
                 task=task,
                 config=self._config,
