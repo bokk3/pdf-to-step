@@ -119,6 +119,14 @@ def build_part_spec(rd: VectorReading, sem: dict | None = None, *, name: str | N
         cut = {"through_all": True} if s.get("through") or not s.get("depth") else {"depth": float(s["depth"])}
         note = {"source_note": f"{li.id} (vector, {li.snap or li.shape['shape']})"}
         sh = li.shape
+        if sh["shape"] == "circle" and not s.get("tolerance"):  # a fit written on the circle always counts
+            dia_txt = [t for t in li.texts if f"{sh['diameter']:g}" in t]
+            fit = FIT_RE.search(" ".join(dia_txt).replace("Ø", " "))
+            if fit and fit.group(1)[0] in "HJKGFEDN":
+                s = {**s, "tolerance": fit.group(1) + fit.group(2)}
+        if sh["shape"] == "circle" and role == "pocket" and s.get("tolerance"):
+            role = "hole"  # a toleranced round seat (Ø36H7) is a bore: keep the fit -> ream / bore in CAM
+            amb.append(f"{li.id}: Ø{sh['diameter']:g} {s['tolerance']} als passing (boring) gemodelleerd, niet als kamer.")
         if sh["shape"] == "circle" and role == "hole":
             stack = sorted(stacks.get(li.group, [li]), key=lambda x: x.shape["diameter"])
             d_small = stack[0].shape["diameter"]
