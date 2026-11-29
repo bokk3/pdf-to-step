@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "template_id": "fixture_subplate",
+  "name": "Fixture Subplate",
+  "name_nl": "Opspanplaat (subplate)",
+  "category": "fixtures",
+  "description": "Modular workshop fixture subplate with a configurable M8 / M10 tapped grid and two H7 dowel pin holes in the margins.",
+  "parameters": [
+    { "key": "length", "label": "Length X (mm)", "label_nl": "Lengte X (mm)", "type": "number", "default": 300.0, "min": 100.0, "max": 1000.0, "step": 5.0, "unit": "mm" },
+    { "key": "width", "label": "Width Y (mm)", "label_nl": "Breedte Y (mm)", "type": "number", "default": 200.0, "min": 80.0, "max": 800.0, "step": 5.0, "unit": "mm" },
+    { "key": "thickness", "label": "Thickness Z (mm)", "label_nl": "Dikte Z (mm)", "type": "number", "default": 20.0, "min": 10.0, "max": 60.0, "step": 1.0, "unit": "mm" },
+    { "key": "thread", "label": "Grid thread", "label_nl": "Rasterdraad", "type": "enum", "options": ["M8", "M10"], "default": "M8" },
+    { "key": "pitch", "label": "Grid pitch (mm)", "label_nl": "Rastersteek (mm)", "type": "number", "default": 50.0, "min": 20.0, "max": 200.0, "step": 5.0, "unit": "mm" },
+    { "key": "margin", "label": "Edge margin (mm)", "label_nl": "Randmarge (mm)", "type": "number", "default": 25.0, "min": 12.0, "max": 100.0, "step": 1.0, "unit": "mm" },
+    { "key": "dowel_dia", "label": "Dowel hole Ø H7 (mm)", "label_nl": "Paspengat Ø H7 (mm)", "type": "number", "default": 10.0, "min": 4.0, "max": 20.0, "step": 1.0, "unit": "mm" },
+    { "key": "material", "label": "Material", "label_nl": "Materiaal", "type": "enum", "options": ["AlMgSi1 (6082-T6)", "S355J2 / C45"], "default": "AlMgSi1 (6082-T6)" }
+  ],
+  "constraints": [
+    { "expr": "length - 2.0 * margin >= 0 and width - 2.0 * margin >= 0",
+      "error_en": "Margins larger than the plate.",
+      "error_nl": "Randmarges groter dan de plaat." },
+    { "expr": "(int((length - 2.0 * margin) / pitch) + 1) * (int((width - 2.0 * margin) / pitch) + 1) <= 400",
+      "error_en": "Too many grid holes (maximum 400): increase the pitch.",
+      "error_nl": "Te veel rastergaten (maximaal 400): vergroot de steek." },
+    { "expr": "margin >= dowel_dia + 6.0",
+      "error_en": "Margin too small for the dowel holes (dowel Ø + 6 mm).",
+      "error_nl": "Randmarge te klein voor de paspengaten (pen-Ø + 6 mm)." },
+    { "expr": "pitch >= (8.0 if thread == 'M8' else 10.0) + 6.0",
+      "error_en": "Grid pitch too small for the thread.",
+      "error_nl": "Rastersteek te klein voor de draad." }
+  ],
+  "part_spec_blueprint": {
+    "schema_version": "2.0",
+    "part_name": "{{ 'Subplate_' + str(int(length)) + 'x' + str(int(width)) + '_' + thread + '_' + str(int(pitch)) }}",
+    "material": "{{ material }}",
+    "general_tolerance": "ISO 2768-mK",
+    "stock": { "length_x": "{{ length }}", "width_y": "{{ width }}", "thickness_z": "{{ thickness }}", "confidence": 1.0 },
+    "features": [
+      { "id": "dowel_1", "type": "hole", "face": "top", "center_x": "{{ margin / 2.0 }}", "center_y": "{{ width / 2.0 }}",
+        "diameter": "{{ dowel_dia }}", "through_all": true, "tolerance": "H7", "confidence": 1.0 },
+      { "id": "dowel_2", "type": "hole", "face": "top", "center_x": "{{ length - margin / 2.0 }}", "center_y": "{{ width / 2.0 }}",
+        "diameter": "{{ dowel_dia }}", "through_all": true, "tolerance": "H7", "confidence": 1.0 }
+    ],
+    "edge_treatments": [
+      { "id": "E1", "type": "chamfer", "size": 1.0, "target": "top_outer_edges", "confidence": 1.0 }
+    ],
+    "patterns": [
+      {
+        "kind": "grid_pattern",
+        "id_prefix": "grid",
+        "count_x": "{{ int((length - 2.0 * margin) / pitch) + 1 }}",
+        "count_y": "{{ int((width - 2.0 * margin) / pitch) + 1 }}",
+        "pitch_x": "{{ pitch }}",
+        "pitch_y": "{{ pitch }}",
+        "center_x": "{{ length / 2.0 }}",
+        "center_y": "{{ width / 2.0 }}",
+        "feature_template": {
+          "type": "hole", "face": "top", "diameter": "{{ 8.0 if thread == 'M8' else 10.0 }}", "thread": "{{ thread }}",
+          "through_all": true, "confidence": 1.0
+        }
+      }
+    ]
+  }
+}

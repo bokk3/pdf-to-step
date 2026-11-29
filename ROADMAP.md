@@ -5,10 +5,10 @@ Each version has its own contract document; this file tracks what is built. Stat
 | Version | Contract | Theme | Status |
 |---|---|---|---|
 | v1.0 | [ARCHITECTURE.md](ARCHITECTURE.md) | PDF → PartSpec → native B-Rep STEP, DFM gate, self-healing, operator UI, Tailscale | ✅ |
-| v1.1 | [DRAWING_SPEC.md](DRAWING_SPEC.md) | EN ISO 2D drawings, round-trip benchmark, sketch / DXF / STEP intake | ✅ |
-| v1.5 | [SPEC_V1_5_CAM_SHOPFLOOR.md](SPEC_V1_5_CAM_SHOPFLOOR.md) | CAM-ready packages: tool library DFM, XCAF colours, stock + setup sheet, QR shopfloor view, batch intake, telemetry | ✅ |
-| v2.0 | [SPEC_V2_0_MULTISIDE_FIXTURING.md](SPEC_V2_0_MULTISIDE_FIXTURING.md) | multi-sided & 3+2 machining, setup planner, softjaws, 3D revision diff, quoting | ✅ |
-| v2.5 | – | self-learning loop on the operator-correction telemetry captured from v1.5 | ⏳ |
+| v1.1 | [DRAWING_SPEC.md](docs/specs/DRAWING_SPEC.md) | EN ISO 2D drawings, round-trip benchmark, sketch / DXF / STEP intake | ✅ |
+| v1.5 | [SPEC_V1_5_CAM_SHOPFLOOR.md](docs/specs/SPEC_V1_5_CAM_SHOPFLOOR.md) | CAM-ready packages: tool library DFM, XCAF colours, stock + setup sheet, QR shopfloor view, batch intake, telemetry | ✅ |
+| v2.0 | [SPEC_V2_0_MULTISIDE_FIXTURING.md](docs/specs/SPEC_V2_0_MULTISIDE_FIXTURING.md) | multi-sided & 3+2 machining, setup planner, softjaws, 3D revision diff, quoting | ✅ |
+| v2.5 | [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](docs/specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md) | self-learning feedback loop, parametric workshop templates, interactive 2D sketchpad | ✅ |
 
 Versions are built in order: v1.1 is finished (all phases) before v1.5 starts, because v1.5 lists v1.1 as its
 prerequisite. `SPEC_V1_5_CAM_SHOPFLOOR.md` and the v2.0 spec refer to the v1.1 contract as `DRAWING_ENGINE_SPEC.md`;
@@ -68,3 +68,27 @@ system (face colours → machining strategies).
 Open with the workshop: import a coloured multi-side STEP and `softjaws.step` into the CAM package (tilted-plane
 work offsets, emerald pocket faces), calibrate `shop_rates.json` (MRR, finishing rates) against real cycle times,
 and extract a real drawing with an inclined face to check the vision model's plane origins / angles.
+
+## v2.5 — self-learning loop, templates, 2D sketchpad (SPEC_V2_5_SELFLEARNING_TEMPLATES.md §6)
+
+| Stream | Scope | Status |
+|---|---|---|
+| A | `feedback_analytics.py` (per-feature precision / recall / exact match / MAE, untouched-pass rate, failure-mode tags), `golden_dataset.py` (promote a verified correction: source drawing, AI spec, verified spec, lesson, tags, `index.json` + FTS5 side index), `few_shot_retriever.py` (tag signature, Jaccard + bm25, leave-one-out, <= 2 cases, <= 1200 tokens, text only), `prompt_versions.json` registry (jobs record `prompt_version` + `few_shot_ids`), `roundtrip_bench --include-golden --few-shot on,off --record-score`, `/api/feedback/*`, `/api/prompts`, `/api/benchmarks/run-golden` | ✅ `test_feedback_analytics.py`, `test_few_shot.py` (incl. a golden A/B run) |
+| B | `safe_expr.py` (whitelist-only AST evaluator, never eval / exec), `template_engine.py` (typed parameters, constraints NL / EN, `{{ }}` rendering, `when` items, polar / grid / mirror patterns, job -> custom template), 5 built-in templates, `/api/templates/*`, `POST /api/jobs/blank` | ✅ `test_safe_expr.py` (25 injection attempts), `test_template_engine.py` (all 5: valid STEP + ISO drawing < 2 s, zero AI) |
+| C | `Sketchpad2D.tsx` + `SketchpadToolbar.tsx` + `BoltCircleModal.tsx`: face switcher (6 faces + tilted planes), grid / centre-line / alignment snap, drag + resize handles, live datum dimensions (double-click for an exact value), hidden opposite-face outlines, confidence halos and DFM badges, quick-add palette, shared 50-step undo / redo with the form (`useSpecHistory`), auto-rebuild 600 ms after pointer-up | ✅ checked in the browser: blank 150 x 80 x 20 plate + pocket + 6-hole bolt circle, rebuilt in 0.7 s |
+| D | `/templates` gallery (live constraint errors + 2D preview, one-click job), `/accuracy` dashboard (per-type table, failure modes, corrections with golden promotion, prompt activation, golden benchmark), "Als sjabloon" dialog in the job view | ✅ |
+
+Open with the workshop: promote real corrections, then run the golden benchmark with DeepSeek (few-shot on / off)
+before activating a new prompt version; tune the built-in templates to the workshop's standard parts.
+
+## v5.6 — consolidatie na de v2.5–v5.5 sprint (november 2026)
+
+- Repo-root opgeruimd: versie-specs naar `docs/specs/`, agent-handoffs naar `docs/archive/`.
+- Desktop-jobpagina in 4 werkstap-tabbladen (Tekening & 3D · PartSpec · CAM & NC · QC & offerte) i.p.v. één kolom van
+  ~6000 px; NC-skelet nu ook op de desktop; acties gebundeld in menu's.
+- ArUco-schetsinvoer: multi-scale detectie, 3 van 4 markers volstaan, zachte terugval naar de tekeningroute.
+- Kompas `docs/ARCHITECTUUR_FILOSOFIE_V6.md`: 5-lagen beslisboom, laag-0 face-binding, ProfileGroove-robuustheid,
+  harde invarianten, scope (schooloefeningen eerst) en bouwvolgorde v6.0a → v6.0b → v6.0c → v6.5.
+- Geverifieerd: 387 backendtests groen; NC-pad op een echt testonderdeel (bracket): TNC 640 / TNC 620 / ISO,
+  veiligheidsheader, tappen `F = S × spoed`, opspanningen volgens het opspanplan.
+- Open: echte schooloefeningen door het volledige pad halen (tekening → STEP → SOP → NC in de simulator).

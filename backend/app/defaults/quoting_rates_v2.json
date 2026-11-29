@@ -1,0 +1,145 @@
+{
+  "schema_version": "2.0",
+  "currency": "EUR",
+  "default_overhead_margin_factor": 1.25,
+  "programming_rate_eur_hr": 85.0,
+  "qc_rate_eur_hr": 70.0,
+  "qc_minutes_per_critical_feature": 1.5,
+  "tool_change_seconds": 18.0,
+  "cam_verified_shopfloor_buffer": 1.15,
+  "quantity_breaks": [
+    1,
+    5,
+    10,
+    25,
+    50,
+    100
+  ],
+  "machines": {
+    "lathe_2ax": {
+      "label": "CNC Draaibank 2-Assig",
+      "hourly_rate_eur": 75.0,
+      "setup_minutes": 30.0,
+      "programming_minutes_base": 20.0,
+      "part_load_unload_minutes": 1.5,
+      "base_mrr_cm3_min": 45.0,
+      "surface_finish_cm2_min": 180.0
+    },
+    "mill_3ax": {
+      "label": "CNC Freesmachine 3-Assig",
+      "hourly_rate_eur": 80.0,
+      "setup_minutes": 35.0,
+      "programming_minutes_base": 25.0,
+      "part_load_unload_minutes": 2.0,
+      "base_mrr_cm3_min": 35.0,
+      "surface_finish_cm2_min": 140.0
+    },
+    "mill_5ax": {
+      "label": "CNC Freesmachine 5-Assig (3+2 / Simultaan)",
+      "hourly_rate_eur": 125.0,
+      "setup_minutes": 55.0,
+      "programming_minutes_base": 45.0,
+      "part_load_unload_minutes": 2.5,
+      "base_mrr_cm3_min": 40.0,
+      "surface_finish_cm2_min": 120.0
+    },
+    "turnmill_cy": {
+      "label": "Turn-Mill Centrum (C/Y-As)",
+      "hourly_rate_eur": 115.0,
+      "setup_minutes": 45.0,
+      "programming_minutes_base": 40.0,
+      "part_load_unload_minutes": 1.5,
+      "base_mrr_cm3_min": 42.0,
+      "surface_finish_cm2_min": 150.0
+    }
+  },
+  "materials": {
+    "aluminum": {
+      "keywords": [
+        "alu",
+        "6082",
+        "6061",
+        "7075",
+        "almgsi",
+        "alsi"
+      ],
+      "density_kg_dm3": 2.7,
+      "raw_cost_eur_kg": 7.5,
+      "machinability_time_factor": 1.0
+    },
+    "steel": {
+      "keywords": [
+        "s235",
+        "s355",
+        "c45",
+        "st52",
+        "1.0570",
+        "staal",
+        "steel"
+      ],
+      "density_kg_dm3": 7.85,
+      "raw_cost_eur_kg": 3.2,
+      "machinability_time_factor": 1.65
+    },
+    "alloy_steel": {
+      "keywords": [
+        "42crmo4",
+        "1.7225",
+        "16mncr5",
+        "tool steel"
+      ],
+      "density_kg_dm3": 7.85,
+      "raw_cost_eur_kg": 5.4,
+      "machinability_time_factor": 2.1
+    },
+    "stainless": {
+      "keywords": [
+        "rvs",
+        "304",
+        "316",
+        "1.4301",
+        "1.4404",
+        "stainless",
+        "inox"
+      ],
+      "density_kg_dm3": 7.95,
+      "raw_cost_eur_kg": 8.8,
+      "machinability_time_factor": 2.45
+    },
+    "titanium": {
+      "keywords": [
+        "ti-6al-4v",
+        "grade 5",
+        "titanium",
+        "3.7165"
+      ],
+      "density_kg_dm3": 4.43,
+      "raw_cost_eur_kg": 65.0,
+      "machinability_time_factor": 3.8
+    },
+    "plastic": {
+      "keywords": [
+        "pom",
+        "delrin",
+        "peek",
+        "pa6",
+        "nylon",
+        "ptfe",
+        "hdpe"
+      ],
+      "density_kg_dm3": 1.41,
+      "raw_cost_eur_kg": 14.0,
+      "machinability_time_factor": 0.75
+    }
+  },
+  "complexity_finish_multiplier": {
+    "prismatic_2_5d": 1.0,
+    "indexed_3plus2": 1.45,
+    "simultaneous_5ax": 2.1
+  },
+  "holder_clearance": {
+    "max_safe_ld_ratio_warning": 5.0,
+    "max_safe_ld_ratio_error": 7.5,
+    "min_holder_clearance_mm": 1.5
+  }
+}

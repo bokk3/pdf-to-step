@@ -47,9 +47,9 @@ def spec_diff(before: dict, after: dict) -> dict[str, Any]:
     """Structured diff of two PartSpec dicts (features / edge treatments paired by id)."""
     diffs: list[dict] = []
     types: set[str] = set()
-    for key, kind in (("features", None), ("edge_treatments", "edge_treatment")):
-        b = {f["id"]: f for f in before.get(key, [])}
-        a = {f["id"]: f for f in after.get(key, [])}
+    for key, kind in (("features", None), ("edge_treatments", "edge_treatment"), ("tilted_planes", "tilted_planes")):
+        b = {f["id"]: f for f in (before.get(key) or [])}
+        a = {f["id"]: f for f in (after.get(key) or [])}
         for fid in sorted(set(b) | set(a)):
             ftype = kind or (a.get(fid) or b.get(fid) or {}).get("type", "feature")
             if fid not in a:

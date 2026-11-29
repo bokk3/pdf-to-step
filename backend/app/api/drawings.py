@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import io
 from pathlib import Path
-
 from typing import Literal
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.api.jobs import MAX_UPLOAD_BYTES, _artifact_urls, _pipeline, _require_job, _store
 
 router = APIRouter(prefix="/api", tags=["intake"])
-IMAGE_TYPES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
+IMAGE_TYPES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp", b"BM": ".bmp"}
 
 
 @router.get("/templates/sketch-a4.pdf")
@@ -83,6 +83,58 @@ async def from_step(request: Request, file: UploadFile = File(...)) -> dict:
     return {"job_id": job["id"], "status": "queued", "filename": name}
 
 
+def _image_bytes_to_pdf(data: bytes) -> tuple[bytes, int, int]:
+    """Convert a screenshot/photo (PNG/JPEG/WebP/BMP) into a crisp 1-page PDF for the Vision pipeline."""
+    import pymupdf
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(data)) as raw:
+            im = ImageOps.exif_transpose(raw)
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.getchannel("A"))
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            w, h = im.size
+            if w <= 0 or h <= 0:
+                raise ValueError("lege afbeeldingsafmetingen")
+            png_buf = io.BytesIO()
+            im.save(png_buf, format="PNG")
+            png_bytes = png_buf.getvalue()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(415, f"ongeldige afbeelding: {exc}") from exc
+
+    # Align PDF page size with parse_pdf's 300 DPI rasterizer:
+    # - large images (>= 2400 px long edge) render 1:1 at 300 DPI without upscaling bloat
+    # - smaller screenshots scale neatly to an A4-like 576 pt long edge for crisp tiles & viewer display
+    long_edge = max(w, h)
+    if long_edge >= 2400:
+        scale_pt = 72.0 / 300.0
+    else:
+        scale_pt = (2400.0 * 72.0 / 300.0) / float(long_edge)
+    page_w, page_h = max(72.0, w * scale_pt), max(72.0, h * scale_pt)
+
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=page_w, height=page_h)
+        page.insert_image(page.rect, stream=png_bytes)
+        pdf_bytes = doc.tobytes(deflate=True)
+    finally:
+        doc.close()
+    return pdf_bytes, w, h
+
+
+async def _start_sketch_upload(request: Request, name: str, ext: str, data: bytes) -> dict:
+    upload = f"sketch_upload{ext}"
+    job = await _new_job(request, name, {upload: data})
+    await _store(request).add_event(job["id"], "queued", f"{name} ontvangen ({len(data) / 1024:.0f} KB)", progress=0.01)
+    _pipeline(request).start_sketch_job(job["id"], name, upload)
+    return {"job_id": job["id"], "status": "queued", "filename": name, "resolved_mode": "sketch"}
+
+
 @router.post("/jobs/from-sketch", status_code=202)
 async def from_sketch(request: Request, file: UploadFile = File(...)) -> dict:
     """Photo / scan of the A4 sketch template: ArUco rectification + sketch extraction, confidence <= 0.75."""
@@ -90,22 +142,82 @@ async def from_sketch(request: Request, file: UploadFile = File(...)) -> dict:
     data = await _read(file)
     ext = next((e for magic, e in IMAGE_TYPES.items() if data.startswith(magic)), None)
     if ext is None:
-        raise HTTPException(415, "afbeelding verwacht (JPEG, PNG of WebP; zet HEIC op de telefoon om naar JPEG)")
-    from app.services.sketch_ingestor import SketchError, decode_image, detect_markers
+        raise HTTPException(415, "afbeelding verwacht (JPEG, PNG, WebP of BMP; zet HEIC op de telefoon om naar JPEG)")
+    from app.services.sketch_ingestor import MIN_MARKERS, SketchError, decode_image, detect_markers
 
-    try:  # fail fast (before a job exists) when the markers are not visible
+    try:  # decide before a job exists: enough markers -> sketch pipeline, otherwise a normal drawing (soft fallback)
         found = await asyncio.to_thread(lambda: detect_markers(decode_image(data)))
     except SketchError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, str(exc)) from exc  # unreadable / tiny image: nothing to fall back to
+    if len(found) >= MIN_MARKERS:
+        return await _start_sketch_upload(request, name, ext, data)
     missing = sorted({0, 1, 2, 3} - set(found))
-    if missing:
-        raise HTTPException(422, f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele schetssjabloon "
-                                 "met de 4 hoekmerkers scherp in beeld.")
-    upload = f"sketch_upload{ext}"
-    job = await _new_job(request, name, {upload: data})
-    await _store(request).add_event(job["id"], "queued", f"{name} ontvangen ({len(data) / 1024:.0f} KB)", progress=0.01)
-    _pipeline(request).start_sketch_job(job["id"], name, upload)
-    return {"job_id": job["id"], "status": "queued", "filename": name}
+    out = await _start_image_as_pdf(request, name, ext, data,
+                                    note=f"ArUco-merker(s) {missing} niet gevonden: verwerkt als gewone tekening (foto → PDF)")
+    return {**out, "fallback": "image_as_pdf", "markers_found": sorted(found)}
+
+
+@router.post("/jobs/from-image", status_code=202)
+async def from_image(
+    request: Request,
+    file: UploadFile = File(...),
+    mode: Literal["auto", "pdf", "sketch"] = Query(
+        "auto",
+        description="auto = detect A4 ArUco sketch markers, else treat as PDF drawing; pdf = always treat as PDF; sketch = require A4 ArUco markers",
+    ),
+) -> dict:
+    """Smart image intake: screenshots/scans -> lossless 1-page PDF (full Vision pipeline), A4 ArUco photos -> sketch pipeline."""
+    name = Path(file.filename or "screenshot.png").name
+    data = await _read(file)
+    ext = next((e for magic, e in IMAGE_TYPES.items() if data.startswith(magic)), None)
+    if ext is None:
+        raise HTTPException(415, "afbeelding verwacht (PNG, JPEG, WebP of BMP; zet HEIC op de telefoon om naar JPEG)")
+
+    note = ""
+    if mode in ("auto", "sketch"):
+        from app.services.sketch_ingestor import MIN_MARKERS, SketchError, decode_image, detect_markers
+
+        try:
+            found = await asyncio.to_thread(lambda: detect_markers(decode_image(data)))
+        except SketchError as exc:
+            if mode == "sketch":
+                raise HTTPException(422, str(exc)) from exc
+            found = {}
+        if len(found) >= MIN_MARKERS:
+            return await _start_sketch_upload(request, name, ext, data)
+        if mode == "sketch":  # soft fallback: still a usable job, the operator sees why
+            note = (f"ArUco-merker(s) {sorted({0, 1, 2, 3} - set(found))} niet gevonden: verwerkt als gewone tekening "
+                    "(foto → PDF). Fotografeer het hele schetssjabloon voor de schetsroute.")
+    out = await _start_image_as_pdf(request, name, ext, data, note=note)
+    return {**out, **({"fallback": "image_as_pdf"} if note else {})}
+
+
+async def _start_image_as_pdf(request: Request, name: str, ext: str, data: bytes, note: str = "") -> dict:
+    """Treat an image (screenshot / scanned drawing / photo) as a 1-page PDF drawing (full vision pipeline)."""
+    pdf_bytes, w, h = await asyncio.to_thread(_image_bytes_to_pdf, data)
+    store, pipeline = _store(request), _pipeline(request)
+    job = await _new_job(request, name, {"original.pdf": pdf_bytes, f"original_image{ext}": data})
+    await store.add_event(
+        job["id"],
+        "queued",
+        f"{name} ontvangen ({w}×{h} px afbeelding → PDF, {len(pdf_bytes) / 1024:.0f} KB)",
+        progress=0.01,
+    )
+    if note:
+        await store.add_event(job["id"], "queued", note, level="warning", progress=0.01)
+    try:
+        from app.services.webhooks import emit_webhook_event
+
+        await emit_webhook_event(
+            pipeline.s,
+            store,
+            "job.created",
+            {"job_id": job["id"], "filename": name, "source": "image_as_pdf"},
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    pipeline.start_new_job(job["id"], name)
+    return {"job_id": job["id"], "status": "queued", "filename": name, "resolved_mode": "pdf"}
 
 
 class DrawingRequest(BaseModel):

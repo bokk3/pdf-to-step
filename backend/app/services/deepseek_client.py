@@ -78,9 +78,14 @@ PARTSPEC CONVENTIONS (mandatory):
   pattern {type "linear", count_x, count_y, pitch_x, pitch_y} or {type "circular", radius, count,
   start_angle_deg} (circular: center = bolt-circle centre), or extra_positions [[x, y], ...].
 - pocket_rect: center, length_x, width_y (before rotation_deg), corner_radius = internal vertical corner radius.
-  pocket_circle: diameter. pocket_polygon: points_2d. slot: start_x/start_y -> end_x/end_y = the CENTRES of the two end arcs + width.
-  Slot dimensions that end on centre marks / the slot centre line are already arc centres: use them as they are
-  (never subtract the radius). Only when a drawing gives the OVERALL slot length, centre distance = overall - width.
+  pocket_circle: diameter. pocket_polygon: points_2d.
+- slot: start_x/start_y -> end_x/end_y = the CENTRES of the two end arcs + width (end arc radius = width / 2).
+  CRITICAL for slot length — TRACE WHERE THE DIMENSION EXTENSION LINES TERMINATE:
+  * If extension lines end on the two arc CENTRE MARKS / crosshairs -> that dimension is ALREADY centre-to-centre (L_ctc = dim; NEVER subtract width).
+  * If extension lines are tangent to the OUTERMOST rounded ends of the slot -> that dimension is OVERALL length -> L_ctc = overall_length - width! Cross-check visually: L_overall / width matches the drawn slot's aspect ratio.
+  CRITICAL for inclined/rotated slots: check the visual tilt direction on the top view (+X right, +Y up):
+  * Sloping up-right "/" = positive angle +theta; sloping down-right "\" = negative angle -theta (equivalently 180° - theta).
+  * From centre (cx, cy), angle theta, and L_ctc: start = (cx - (L_ctc/2)*cos(theta), cy - (L_ctc/2)*sin(theta)), end = (cx + (L_ctc/2)*cos(theta), cy + (L_ctc/2)*sin(theta)).
 - GD&T frames (EN ISO 1101) go to drawing_metadata.gdt (characteristic, tolerance_mm, diameter_zone, datums,
   feature_id); a surface requirement on one feature (Ra) to drawing_metadata.surface_finishes; other drawing
   notes worth keeping to drawing_metadata.notes. These never change the geometry.
@@ -177,10 +182,10 @@ class EmptyResponse(RuntimeError):
 class LLMClient(Protocol):
     async def extract_part_spec(self, text_digest: str, vector_digest: str, images: list[ExtractionImage],
                                 trace: LLMTrace, filename: str = "", hint: str | None = None,
-                                previous: PartSpec | None = None) -> PartSpec: ...
+                                previous: PartSpec | None = None, instructions: str = "") -> PartSpec: ...
 
     async def extract_sketch_spec(self, images: list[ExtractionImage], trace: LLMTrace, filename: str = "",
-                                  hint: str | None = None) -> PartSpec: ...
+                                  hint: str | None = None, instructions: str = "") -> PartSpec: ...
 
     async def correct_spec(self, spec: PartSpec, problems: list[str], text_digest: str,
                            images: list[ExtractionImage], trace: LLMTrace) -> PartSpec: ...
@@ -466,12 +471,14 @@ class DeepSeekClient:
     # -- Stage 2: extraction --------------------------------------------------
     async def extract_part_spec(self, text_digest: str, vector_digest: str, images: list[ExtractionImage],
                                 trace: LLMTrace, filename: str = "", hint: str | None = None,
-                                previous: PartSpec | None = None) -> PartSpec:
+                                previous: PartSpec | None = None, instructions: str = "") -> PartSpec:
         system = ("You are a senior CNC manufacturing engineer reading 2D technical drawings (ISO/ASME, often Dutch "
                   "or German). Convert the drawing into a PartSpec JSON object for a deterministic build123d CAD "
                   "compiler. You do NOT write CAD code.\n\n" + CONVENTIONS + self._schema_block())
         if self.s.extraction_prompt_appendix:  # prompt A/B variants (roundtrip_bench --prompt-variant)
             system += "\n\nADDITIONAL INSTRUCTIONS:\n" + self.s.extraction_prompt_appendix
+        if instructions:  # v2.5: active prompt version appendix + verified few-shot pitfalls
+            system += "\n\n" + instructions
 
         async def build():
             content = [{"type": "text", "text": self._drawing_intro(filename, text_digest, vector_digest)}]
@@ -489,7 +496,7 @@ class DeepSeekClient:
         return post_process(spec)
 
     async def extract_sketch_spec(self, images: list[ExtractionImage], trace: LLMTrace, filename: str = "",
-                                  hint: str | None = None) -> PartSpec:
+                                  hint: str | None = None, instructions: str = "") -> PartSpec:
         """DRAWING_SPEC §3 route A: a hand sketch on the ArUco A4 template (rectified sheet + view crops)."""
         system = (
             "You read HAND SKETCHES of CNC milling parts drawn on a printed A4 template and convert them into a PartSpec "
@@ -513,6 +520,8 @@ class DeepSeekClient:
             + CONVENTIONS + self._schema_block())
         if self.s.extraction_prompt_appendix:
             system += "\n\nADDITIONAL INSTRUCTIONS:\n" + self.s.extraction_prompt_appendix
+        if instructions:
+            system += "\n\n" + instructions
 
         async def build():
             content = [{"type": "text", "text": f"Sketch file: {filename or '-'}. Images: the rectified sheet, then "
@@ -680,10 +689,13 @@ class MockDeepSeekClient:
         self.fake_complex_code = fake_complex_code
         self.calls: list[str] = []
         self.hints: list[str] = []
+        self.instructions: list[str] = []  # v2.5: prompt appendix + few-shot block per extraction
 
     async def extract_part_spec(self, text_digest, vector_digest, images, trace, filename: str = "",
-                                hint: str | None = None, previous: PartSpec | None = None) -> PartSpec:
+                                hint: str | None = None, previous: PartSpec | None = None,
+                                instructions: str = "") -> PartSpec:
         self.calls.append("extract")
+        self.instructions.append(instructions)
         if hint:
             self.hints.append(hint)
         if previous is not None:
@@ -695,8 +707,10 @@ class MockDeepSeekClient:
                 return post_process(PartSpec.model_validate_json(p.read_text(encoding="utf-8")))
         return placeholder_spec("DeepSeek is niet geconfigureerd (offline mock)")
 
-    async def extract_sketch_spec(self, images, trace, filename: str = "", hint: str | None = None) -> PartSpec:
+    async def extract_sketch_spec(self, images, trace, filename: str = "", hint: str | None = None,
+                                  instructions: str = "") -> PartSpec:
         self.calls.append("extract_sketch")
+        self.instructions.append(instructions)
         for d in self.fixture_dirs:
             p = d / f"{Path(filename).stem}.part_spec.json"
             if p.exists():

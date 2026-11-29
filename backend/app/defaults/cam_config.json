@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "freecad_cmd": "",
+  "freecad_timeout_sec": 180,
+  "freecad_post_processors": {
+    "heidenhain_klartext": "heidenhain",
+    "iso_gcode": "fanuc"
+  },
+  "fusion_templates_dir": "fusion_templates",
+  "freecad_toolbits_dir": "freecad_toolbits",
+  "fusion_heartbeat_ttl_sec": 15
+}

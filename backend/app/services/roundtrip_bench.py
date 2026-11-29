@@ -386,6 +386,7 @@ class Variant:
     thinking: str | None = None
     prompt_appendix: str = ""
     sketch_ocr: str = "off"
+    few_shot: bool | None = None  # v2.5 A/B: golden-dataset hints on / off (None = settings default)
     results: list[dict] = field(default_factory=list)
 
 
@@ -440,6 +441,27 @@ def prepare_fixtures(fixture_dir: Path, oracle_dir: Path, root: Path | None = No
     return cases
 
 
+def prepare_golden(base: Settings, oracle_dir: Path, root: Path | None = None) -> list[Case]:
+    """v2.5: every promoted golden case (real workshop mistake + operator-verified PartSpec) as a benchmark case."""
+    from app.services.cad_compiler import compile_part
+    from app.services.golden_dataset import benchmark_cases
+
+    cases = []
+    for gc, src, verified in benchmark_cases(base):
+        spec = PartSpec.model_validate_json(verified.read_text(encoding="utf-8"))
+        if spec.requires_complex_3d_fallback:
+            continue
+        shutil.copyfile(verified, oracle_dir / f"{gc.case_id}.part_spec.json")
+        gt = shape_metrics(compile_part(spec).shape)
+        if root is not None:
+            d = root / "cases" / gc.case_id
+            d.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(verified, d / "ground_truth.part_spec.json")
+        kind = "golden"
+        cases.append(Case(gc.case_id, kind, src, spec, gt))
+    return cases
+
+
 def _usage(job_dir: Path) -> dict[str, int]:
     tot = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0, "cache_hit_tokens": 0}
     for p in sorted((job_dir / "llm").glob("trace_*.json")):
@@ -471,8 +493,18 @@ async def run_variant(variant: Variant, cases: list[Case], base: Settings, llm_k
         upd["deepseek_thinking"] = variant.thinking
     if critic is not None:
         upd["critic_enabled"] = critic
+    if variant.few_shot is not None:
+        upd["enable_few_shot_hints"] = variant.few_shot
     s = base.model_copy(update=upd)
     s.jobs_dir.mkdir(parents=True, exist_ok=True)
+    # the variant runs on its own data dir: give it the workshop's golden dataset and prompt registry
+    for rel in ("golden_dataset", "config/prompt_versions.json"):
+        src_p, dst_p = base.data_dir / rel, data / rel
+        if src_p.is_dir() and not dst_p.exists():
+            shutil.copytree(src_p, dst_p)
+        elif src_p.is_file() and not dst_p.exists():
+            dst_p.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src_p, dst_p)
     store = JobStore(s.db_path)
     await store.init()
     llm = MockDeepSeekClient([oracle_dir]) if llm_kind == "oracle" else DeepSeekClient(s)
@@ -486,7 +518,7 @@ async def run_variant(variant: Variant, cases: list[Case], base: Settings, llm_k
             jd = s.jobs_dir / job["id"]
             jd.mkdir(parents=True, exist_ok=True)
             t0 = time.monotonic()
-            if case.kind == "sketch":
+            if case.kind == "sketch" or (case.kind == "golden" and case.pdf.suffix.lower() in IMAGE_SUFFIXES):
                 upload = f"sketch_upload{case.pdf.suffix.lower()}"
                 shutil.copyfile(case.pdf, jd / upload)
                 await pipe.start_sketch_job(job["id"], fname, upload)
@@ -497,7 +529,9 @@ async def run_variant(variant: Variant, cases: list[Case], base: Settings, llm_k
             job = await store.get_job(job["id"]) or {}
             out: dict[str, Any] = {"case": case.name, "kind": case.kind, "job_id": job.get("id"),
                                    "status": job.get("status"), "latency_s": round(dt, 2), "usage": _usage(jd),
-                                   "heal_iterations": len(pipe.iteration_logs(job.get("id", "")))}
+                                   "heal_iterations": len(pipe.iteration_logs(job.get("id", ""))),
+                                   "prompt_version": job.get("prompt_version"),
+                                   "few_shot_ids": json.loads(job.get("few_shot_ids") or "[]")}
             pred_spec = None
             cdir = root / "cases" / case.name
             cdir.mkdir(parents=True, exist_ok=True)
@@ -552,6 +586,7 @@ def summarise(results: list[dict], price_in: float | None = None, price_out: flo
         "per_type": {t: {**v, "precision": round(v["tp"] / v["pred"], 3) if v["pred"] else None,
                          "recall": round(v["tp"] / v["gt"], 3) if v["gt"] else None} for t, v in sorted(per_type.items())},
         "latency_mean_s": round(statistics.mean(lat), 2), "latency_median_s": round(statistics.median(lat), 2),
+        "few_shot_cases": sum(1 for r in results if r.get("few_shot_ids")),
         "usage": usage, "cost": round(cost, 4) if cost is not None else None,
     }
 
@@ -570,6 +605,8 @@ def render_report(meta: dict, variants: list[Variant], price: tuple[float | None
         lines += ["> **Oracle run**: the mock client replays the ground-truth PartSpec, so this validates the harness "
                   "(drawing → parse → compile → verify → diff), not the model.", ""]
     sections = [("Synthetic EN ISO drawings", "synthetic"), ("Fixture / workshop PDFs", "fixture")]
+    if any(r["kind"] == "golden" for v in variants for r in v.results):
+        sections.append(("Golden dataset (real workshop corrections)", "golden"))
     if any(r["kind"] == "sketch" for v in variants for r in v.results):
         sections.append(("Hand-sketch photos (A4 template)", "sketch"))
     for section, kind in sections:
@@ -638,6 +675,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--price-in", type=float, default=None, help="USD per 1M prompt tokens")
     ap.add_argument("--price-out", type=float, default=None, help="USD per 1M completion tokens")
     ap.add_argument("--out", type=Path, default=None, help="default data/benchmarks/<timestamp>")
+    ap.add_argument("--include-golden", action="store_true", help="add every promoted golden-dataset case (v2.5)")
+    ap.add_argument("--few-shot", default="", help="comma list of on,off: A/B the golden-dataset hints (v2.5)")
+    ap.add_argument("--record-score", action="store_true",
+                    help="store the golden score of the active prompt version in prompt_versions.json")
     return ap.parse_args(argv)
 
 
@@ -652,26 +693,38 @@ async def run(args: argparse.Namespace, base: Settings | None = None) -> Path:
     cases = prepare_synthetic(specs, root, oracle)
     if not args.no_fixtures and args.fixtures.exists():
         cases += prepare_fixtures(args.fixtures, oracle, root)
+    if getattr(args, "include_golden", False):
+        cases += prepare_golden(base, oracle, root)
+    few = [f.strip() for f in getattr(args, "few_shot", "").split(",") if f.strip() in ("on", "off")]
     thinking = [t.strip() for t in args.thinking.split(",") if t.strip()] if args.llm == "deepseek" else []
     prompts: list[tuple[str, str]] = [("base", "")]
     for pv in args.prompt_variant:
         name, _, path = pv.partition("=")
         prompts.append((name.strip(), Path(path).read_text(encoding="utf-8")))
     ocrs = [o.strip() for o in args.sketch_ocr.split(",") if o.strip()] if args.llm == "deepseek" else ["off"]
-    variants = [Variant(f"{p}" + (f"-thinking-{t}" if t else "") + (f"-ocr-{o}" if len(ocrs) > 1 or o != "off" else ""),
-                        t or None, text, o)
-                for p, text in prompts for t in (thinking or [""]) for o in (ocrs or ["off"])]
+    variants = [Variant(f"{p}" + (f"-thinking-{t}" if t else "") + (f"-ocr-{o}" if len(ocrs) > 1 or o != "off" else "")
+                        + (f"-fewshot-{fs}" if fs else ""), t or None, text, o,
+                        None if not fs else fs == "on")
+                for p, text in prompts for t in (thinking or [""]) for o in (ocrs or ["off"]) for fs in (few or [""])]
     for v in variants:
         print(f"[bench] variant {v.name}: {len(cases)} case(s)", flush=True)
         await run_variant(v, cases, base, args.llm, oracle, root, args.concurrency,
                           critic=False if args.no_critic else None)
     meta = {"timestamp": ts, "llm": args.llm, "seed": args.seed, "synthetic": len(specs),
+            "golden": sum(c.kind == "golden" for c in cases),
             "fixtures": sum(c.kind == "fixture" for c in cases), "sketches": sum(c.kind == "sketch" for c in cases), "args": {k: str(v) for k, v in vars(args).items()},
             "vision_model": base.deepseek_vision_model if args.llm == "deepseek" else "mock"}
     md, js = render_report(meta, variants, (args.price_in, args.price_out))
     (root / "report.md").write_text(md, encoding="utf-8")
     (root / "report.json").write_text(json.dumps(js, indent=1, default=str), encoding="utf-8")
     print(f"[bench] report: {root / 'report.md'}", flush=True)
+    if getattr(args, "record_score", False) and meta["golden"]:
+        from app.services.prompt_registry import load_prompts, record_score
+
+        score = {"run": ts, "llm": args.llm, "variants": {
+            name: {k: v.get(k) for k in ("cases", "precision", "recall", "volume_ok", "latency_mean_s", "few_shot_cases")}
+            for name, kinds in js["variants"].items() for k2, v in kinds.items() if k2 == "golden"}}
+        record_score(base, load_prompts(base).active.version, score)
     return root
 
 

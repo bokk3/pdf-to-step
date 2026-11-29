@@ -2,17 +2,21 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { navigate } from '../router'
 import type { JobDetail } from '../types/partSpec'
+import SaveTemplateModal from './SaveTemplateModal'
 import SoftjawModal from './SoftjawModal'
 
 /** v2.0 job actions: Op 2 softjaws, quote calculator and "compare with previous rev" (same part number). */
-export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen, full = false }: {
+export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen, full = false, hostSoftjawModal = true }: {
   job: JobDetail
   running: boolean
   softjawsOpen: boolean
   setSoftjawsOpen: (open: boolean) => void
   full?: boolean
+  /** false: the caller renders the softjaw dialog itself (e.g. outside a dropdown menu) */
+  hostSoftjawModal?: boolean
 }) {
   const [previous, setPrevious] = useState<{ id: string; rev: string | null } | null>(null)
+  const [saveTpl, setSaveTpl] = useState(false)
   const built = !!job.artifacts['model.step'] && job.status === 'ready'
 
   useEffect(() => {
@@ -37,6 +41,18 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
       <a className={cls} href={`/quote/${job.job_id}`} onClick={(e) => { e.preventDefault(); navigate(`/quote/${job.job_id}`) }}>
         Offerte
       </a>
+      <a className={cls} href={`/jobs/${job.job_id}/qc`} onClick={(e) => { e.preventDefault(); navigate(`/jobs/${job.job_id}/qc`) }}
+        title="EN ISO 286 Eindcontrole (QC) invoeren">
+        QC
+      </a>
+      <a className={cls} href={`/api/jobs/${job.job_id}/export/erp.csv?version=${job.version}`} download
+        title="Werkorder & zaagmaat exporteren als ERP CSV (;)">
+        ERP CSV
+      </a>
+      <a className={cls} href={`/api/jobs/${job.job_id}/export/erp.json?version=${job.version}`} target="_blank" rel="noreferrer"
+        title="Werkorder & BOM als ERP JSON">
+        ERP JSON
+      </a>
       {previous && (
         <a className={`${cls} border-violet-700 text-violet-200`} href={`/compare/${previous.id}/${job.job_id}`}
           onClick={(e) => { e.preventDefault(); navigate(`/compare/${previous.id}/${job.job_id}`) }}
@@ -44,7 +60,9 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
           Vergelijk met rev {previous.rev ?? 'vorige'}
         </a>
       )}
-      {softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
+      <button className={cls} onClick={() => setSaveTpl(true)} title="Deze job als herbruikbaar sjabloon met parameters">Als sjabloon</button>
+      {saveTpl && job.part_spec && <SaveTemplateModal job={job} onClose={() => setSaveTpl(false)} />}
+      {hostSoftjawModal && softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
     </>
   )
 }

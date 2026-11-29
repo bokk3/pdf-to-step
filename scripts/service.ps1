@@ -35,6 +35,7 @@ $TaskName = 'PDF-to-STEP service'
 $LogDir = Join-Path $Root 'logs'
 $LogFile = Join-Path $LogDir 'service.log'
 $PidFile = Join-Path $LogDir 'api.pid'
+$CfPidFile = Join-Path $LogDir 'cloudflared.pid'
 $StateFile = Join-Path $LogDir 'service.state.json'
 $Py = Join-Path $Root 'backend\.venv\Scripts\python.exe'
 New-Item -ItemType Directory -Force $LogDir | Out-Null
@@ -66,6 +67,9 @@ function Read-DotEnv {
 $Cfg = Read-DotEnv
 $Port = if ($Cfg.PORT) { [int]$Cfg.PORT } else { 8620 }
 $TsPort = if ($Cfg.TAILSCALE_HTTPS_PORT) { [int]$Cfg.TAILSCALE_HTTPS_PORT } else { 8445 }
+$CfTunnelName = if ($Cfg.CLOUDFLARE_TUNNEL_NAME) { $Cfg.CLOUDFLARE_TUNNEL_NAME } else { '' }
+$CfTunnelToken = if ($Cfg.CLOUDFLARE_TUNNEL_TOKEN) { $Cfg.CLOUDFLARE_TUNNEL_TOKEN } else { '' }
+$PublicBridgeUrl = if ($Cfg.PUBLIC_BRIDGE_URL) { $Cfg.PUBLIC_BRIDGE_URL.TrimEnd('/') } else { '' }
 $Target = "http://127.0.0.1:$Port"
 
 function Get-Tailscale {
@@ -73,6 +77,20 @@ function Get-Tailscale {
     if ($c) { return $c.Source }
     $p = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
     if (Test-Path $p) { return $p }
+    return $null
+}
+
+function Get-Cloudflared {
+    $c = Get-Command cloudflared -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'cloudflared\cloudflared.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'cloudflared\cloudflared.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\cloudflared.exe')
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path $p)) { return $p }
+    }
     return $null
 }
 
@@ -271,6 +289,95 @@ function Confirm-Serve {
 }
 
 # ------------------------------------------------------------------------------------------------
+# cloudflared tunnel (optional public HTTPS bridge behind Cloudflare Worker gateway)
+# ------------------------------------------------------------------------------------------------
+
+function Get-CloudflaredProcesses {
+    Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            if ($CfTunnelName) { $_.CommandLine -match [regex]::Escape($CfTunnelName) -or $_.CommandLine -match "--url\s+http://127\.0\.0\.1:$Port(\s|$)" }
+            else { $_.CommandLine -match 'tunnel\s+.*run' }
+        }
+}
+
+function Test-Cloudflared {
+    if (Test-Path $CfPidFile) {
+        $id = [int](Get-Content $CfPidFile -Raw).Trim()
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { return $id }
+    }
+    $p = Get-CloudflaredProcesses | Select-Object -First 1
+    if ($p) { return [int]$p.ProcessId }
+    return $null
+}
+
+function Confirm-Cloudflared {
+    if (-not $CfTunnelName -and -not $CfTunnelToken) { return $true }
+    $exe = Get-Cloudflared
+    if (-not $exe) {
+        Write-Log 'CLOUDFLARE_TUNNEL_* is set in .env, but cloudflared.exe was not found (install via: winget install Cloudflare.cloudflared)' 'ERROR'
+        return $false
+    }
+    $runningPid = Test-Cloudflared
+    if ($runningPid) {
+        Write-Log "cloudflared tunnel running (pid $runningPid)" 'OK'
+        return $true
+    }
+
+    $outLog = Join-Path $LogDir 'cloudflared.out.log'
+    $errLog = Join-Path $LogDir 'cloudflared.err.log'
+    Limit-Log $outLog; Limit-Log $errLog
+    Remove-Item $CfPidFile -ErrorAction SilentlyContinue
+
+    if ($CfTunnelToken) {
+        $argExpr = "'tunnel','--no-autoupdate','run'"
+        $env:TUNNEL_TOKEN = $CfTunnelToken
+    } else {
+        $safeName = $CfTunnelName.Replace("'", "''")
+        $argExpr = "'tunnel','--no-autoupdate','run','--url','$Target','$safeName'"
+    }
+
+    $safeExe = $exe.Replace("'", "''")
+    $inner = "`$p = Start-Process -FilePath '$safeExe' -WorkingDirectory '$Root' -WindowStyle Hidden -PassThru " +
+        "-ArgumentList $argExpr -RedirectStandardOutput '$outLog' -RedirectStandardError '$errLog'; " +
+        "Set-Content -Path '$CfPidFile' -Value `$p.Id"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
+    try {
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory $Root `
+            -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc
+        $deadline = (Get-Date).AddSeconds(15)
+        while (-not (Test-Path $CfPidFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    } finally {
+        $env:TUNNEL_TOKEN = $null
+    }
+
+    Start-Sleep -Seconds 2
+    $cfPid = Test-Cloudflared
+    if ($cfPid) {
+        Write-Log "cloudflared tunnel started (pid $cfPid) -> $Target" 'OK'
+        return $true
+    }
+    Write-Log 'cloudflared failed to stay running; see logs\cloudflared.err.log' 'ERROR'
+    return $false
+}
+
+function Stop-Cloudflared {
+    $pids = @(Get-CloudflaredProcesses | ForEach-Object { $_.ProcessId })
+    if (Test-Path $CfPidFile) {
+        try { $pids += [int](Get-Content $CfPidFile -Raw).Trim() } catch {}
+    }
+    $stopped = 0
+    foreach ($id in ($pids | Sort-Object -Unique)) {
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+            & taskkill.exe /PID $id /T /F 2>&1 | Out-Null
+            $stopped++
+        }
+    }
+    Remove-Item $CfPidFile -ErrorAction SilentlyContinue
+    if ($stopped) { Write-Log "cloudflared stopped ($stopped process(es))" }
+    return $stopped
+}
+
+# ------------------------------------------------------------------------------------------------
 # scheduled task
 # ------------------------------------------------------------------------------------------------
 
@@ -303,16 +410,22 @@ function Show-Status {
     $ts = Get-TailnetInfo
     $proxy = if ($ts) { Get-ServeProxy $ts } else { $null }
     $e2e = if ($ts -and $ts.Running) { Invoke-Curl "https://$($ts.Dns):$TsPort/api/health" } else { '-' }
+    $cfConfigured = [bool]($CfTunnelName -or $CfTunnelToken)
+    $cfPid = if ($cfConfigured) { Test-Cloudflared } else { $null }
+    $bridgeEdge = if ($PublicBridgeUrl) { Invoke-Curl "$PublicBridgeUrl/auth/health" } else { '-' }
+    $bridgeGate = if ($PublicBridgeUrl) { Invoke-Curl "$PublicBridgeUrl/api/health" } else { '-' }
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     $info = if ($task) { Get-ScheduledTaskInfo -TaskName $TaskName } else { $null }
     [pscustomobject][ordered]@{
-        'API'             = "$Target  healthy=$api  listener=$(if ($owner) { "$($owner.Name)/$($owner.Pid)" } else { 'none' })"
-        'Tailnet URL'     = if ($ts) { "https://$($ts.Dns):$TsPort" } else { 'tailscale not available' }
-        'Tailscale'       = if ($ts) { "connected=$($ts.Running)" } else { '-' }
-        'Serve mapping'   = if ($proxy) { "$proxy$(if ($proxy -eq $Target) { '  (OK)' } else { '  (MISMATCH)' })" } else { 'not published' }
-        'End-to-end'      = "HTTP $e2e"
-        'Scheduled task'  = if ($task) { "$($task.State), last run $($info.LastRunTime) result $($info.LastTaskResult), next $($info.NextRunTime)" } else { 'not installed' }
-        'Logs'            = $LogDir
+        'API'               = "$Target  healthy=$api  listener=$(if ($owner) { "$($owner.Name)/$($owner.Pid)" } else { 'none' })"
+        'Tailnet URL'       = if ($ts) { "https://$($ts.Dns):$TsPort" } else { 'tailscale not available' }
+        'Tailscale'         = if ($ts) { "connected=$($ts.Running)" } else { '-' }
+        'Serve mapping'     = if ($proxy) { "$proxy$(if ($proxy -eq $Target) { '  (OK)' } else { '  (MISMATCH)' })" } else { 'not published' }
+        'Tailnet E2E'       = "HTTP $e2e"
+        'Cloudflared'       = if (-not $cfConfigured) { 'not configured' } elseif ($cfPid) { "running (pid $cfPid)" } else { 'STOPPED' }
+        'Public Bridge URL' = if ($PublicBridgeUrl) { "$PublicBridgeUrl  edge=HTTP $bridgeEdge  unauth-api=HTTP $bridgeGate$(if ($bridgeGate -eq '401') { ' (LOCKED OK)' } else { '' })" } else { 'not configured' }
+        'Scheduled task'    = if ($task) { "$($task.State), last run $($info.LastRunTime) result $($info.LastTaskResult), next $($info.NextRunTime)" } else { 'not installed' }
+        'Logs'              = $LogDir
     } | Format-List | Out-String | Write-Host
 }
 
@@ -323,25 +436,33 @@ switch ($Action) {
         Write-Log "ensure: API $Target, tailnet :$TsPort"
         $okApi = Start-Api
         $okServe = Confirm-Serve
-        if (-not ($okApi -and $okServe)) { exit 1 }
+        $okCf = Confirm-Cloudflared
+        if (-not ($okApi -and $okServe -and $okCf)) { exit 1 }
     }
     'status' { Show-Status }
-    'stop' { Stop-Api | Out-Null }
+    'stop' {
+        Stop-Cloudflared | Out-Null
+        Stop-Api | Out-Null
+    }
     'restart' {
+        Stop-Cloudflared | Out-Null
         Stop-Api | Out-Null
         $okApi = Start-Api
         $okServe = Confirm-Serve
-        if (-not ($okApi -and $okServe)) { exit 1 }
+        $okCf = Confirm-Cloudflared
+        if (-not ($okApi -and $okServe -and $okCf)) { exit 1 }
     }
     'install' {
         if (-not (Install-Task)) { exit 1 }
         $okApi = Start-Api
         $okServe = Confirm-Serve
-        if (-not ($okApi -and $okServe)) { exit 1 }
+        $okCf = Confirm-Cloudflared
+        if (-not ($okApi -and $okServe -and $okCf)) { exit 1 }
     }
     'uninstall' {
         Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
         Write-Log "scheduled task '$TaskName' removed"
+        Stop-Cloudflared | Out-Null
         Stop-Api | Out-Null
         $ts = Get-TailnetInfo
         if ($ts -and (Get-ServeProxy $ts) -eq $Target) {

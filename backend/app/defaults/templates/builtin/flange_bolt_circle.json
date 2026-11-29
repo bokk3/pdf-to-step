@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "template_id": "flange_bolt_circle",
+  "name": "Bolt-Circle Flange",
+  "name_nl": "Flens met steekcirkel",
+  "category": "flanges",
+  "description": "Circular or square mounting flange with precision center bore, optional pilot boss and polar bolt pattern (through or counterbored).",
+  "parameters": [
+    { "key": "shape", "label": "Shape", "label_nl": "Vorm", "type": "enum", "options": ["round", "square"], "default": "round" },
+    { "key": "outer_size", "label": "Outer Width/Dia (mm)", "label_nl": "Buitenmaat / Ø (mm)", "type": "number", "default": 120.0, "min": 30.0, "max": 500.0, "step": 1.0, "unit": "mm" },
+    { "key": "thickness", "label": "Plate Thickness Z (mm)", "label_nl": "Plaatdikte Z (mm)", "type": "number", "default": 20.0, "min": 4.0, "max": 120.0, "step": 1.0, "unit": "mm" },
+    { "key": "center_bore_dia", "label": "Center Bore Ø (mm)", "label_nl": "Middengat Ø (mm)", "type": "number", "default": 40.0, "min": 6.0, "max": 400.0, "step": 0.5, "unit": "mm" },
+    { "key": "center_bore_fit", "label": "Center Bore Tolerance", "label_nl": "Tolerantie middengat", "type": "enum", "options": ["NONE", "H7", "H8"], "default": "H7" },
+    { "key": "bolt_circle_dia", "label": "Bolt Circle Ø (mm)", "label_nl": "Steekcirkel Ø (mm)", "type": "number", "default": 85.0, "min": 20.0, "max": 450.0, "step": 1.0, "unit": "mm" },
+    { "key": "bolt_count", "label": "Number of Bolts", "label_nl": "Aantal bouten", "type": "integer", "default": 6, "min": 3, "max": 24, "step": 1 },
+    { "key": "bolt_dia", "label": "Bolt Hole Ø (mm)", "label_nl": "Boutgat Ø (mm)", "type": "number", "default": 9.0, "min": 2.5, "max": 30.0, "step": 0.1, "unit": "mm" },
+    { "key": "counterbored", "label": "Counterbored bolt holes", "label_nl": "Verzonken boutgaten", "type": "boolean", "default": false },
+    { "key": "pilot_height", "label": "Pilot boss height (0 = none)", "label_nl": "Centreerkraag hoogte (0 = geen)", "type": "number", "default": 0.0, "min": 0.0, "max": 30.0, "step": 0.5, "unit": "mm" },
+    { "key": "pilot_dia", "label": "Pilot boss Ø (mm)", "label_nl": "Centreerkraag Ø (mm)", "type": "number", "default": 60.0, "min": 10.0, "max": 450.0, "step": 0.5, "unit": "mm" },
+    { "key": "material", "label": "Material", "label_nl": "Materiaal", "type": "enum", "options": ["AlMgSi1 (6082-T6)", "S355J2 / C45", "RVS 304", "POM-C"], "default": "AlMgSi1 (6082-T6)" }
+  ],
+  "constraints": [
+    { "expr": "bolt_circle_dia > center_bore_dia + bolt_dia + 6.0",
+      "error_en": "Bolt circle is too close to the center bore (minimum 3 mm wall required).",
+      "error_nl": "Steekcirkel ligt te dicht bij het middengat (minimaal 3 mm wanddikte vereist)." },
+    { "expr": "outer_size >= bolt_circle_dia + bolt_dia + 8.0",
+      "error_en": "Outer size is too small for the selected bolt circle and hole diameter.",
+      "error_nl": "Buitenmaat is te klein voor de gekozen steekcirkel en gatdiameter." },
+    { "expr": "not counterbored or bolt_dia * 0.9 + 0.5 < thickness - 2.0",
+      "error_en": "Plate too thin for counterbored bolt holes.",
+      "error_nl": "Plaat te dun voor verzonken boutgaten." },
+    { "expr": "pilot_height == 0 or (pilot_dia >= center_bore_dia + 6.0 and pilot_dia <= bolt_circle_dia - (bolt_dia * 1.8 if counterbored else bolt_dia) - 4.0)",
+      "error_en": "Pilot boss must clear the center bore (3 mm wall) and stay inside the bolt holes.",
+      "error_nl": "Centreerkraag moet om het middengat passen (3 mm wand) en binnen de boutgaten blijven." }
+  ],
+  "part_spec_blueprint": {
+    "schema_version": "2.0",
+    "part_name": "{{ 'Flens_BC' + str(int(bolt_circle_dia)) + '_' + str(bolt_count) + 'x' }}",
+    "material": "{{ material }}",
+    "general_tolerance": "ISO 2768-mK",
+    "stock": { "length_x": "{{ outer_size }}", "width_y": "{{ outer_size }}", "thickness_z": "{{ thickness }}", "confidence": 1.0 },
+    "outer_profile": {
+      "type": "{{ 'rounded_rectangle' if shape == 'round' else 'rectangle' }}",
+      "corner_radius": "{{ outer_size / 2.0 - 0.01 if shape == 'round' else 0.0 }}",
+      "confidence": 1.0
+    },
+    "features": [
+      { "when": "{{ pilot_height > 0 }}", "id": "pilot", "type": "boss_circle", "face": "top",
+        "center_x": "{{ outer_size / 2.0 }}", "center_y": "{{ outer_size / 2.0 }}",
+        "diameter": "{{ pilot_dia }}", "height": "{{ pilot_height }}", "confidence": 1.0 },
+      { "id": "center_bore", "type": "hole", "face": "bottom",
+        "center_x": "{{ outer_size / 2.0 }}", "center_y": "{{ outer_size / 2.0 }}",
+        "diameter": "{{ center_bore_dia }}", "through_all": true,
+        "tolerance": "{{ null if center_bore_fit == 'NONE' else center_bore_fit }}", "confidence": 1.0 }
+    ],
+    "edge_treatments": [
+      { "id": "E1", "type": "chamfer", "size": 0.5, "target": "top_outer_edges", "confidence": 1.0 }
+    ],
+    "patterns": [
+      {
+        "kind": "polar_pattern",
+        "id_prefix": "bolt",
+        "count": "{{ bolt_count }}",
+        "center_x": "{{ outer_size / 2.0 }}",
+        "center_y": "{{ outer_size / 2.0 }}",
+        "radius": "{{ bolt_circle_dia / 2.0 }}",
+        "start_angle_deg": 0.0,
+        "feature_template": {
+          "type": "hole",
+          "face": "top",
+          "diameter": "{{ bolt_dia }}",
+          "through_all": true,
+          "counterbore": "{{ {'diameter': round(bolt_dia * 1.8, 1), 'depth': round(bolt_dia * 0.9 + 0.5, 1)} if counterbored else null }}",
+          "confidence": 1.0
+        }
+      }
+    ]
+  }
+}

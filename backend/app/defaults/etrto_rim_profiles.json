@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.0",
+  "j_flange_standard_mm": {
+    "flange_height_mm": 17.5,
+    "flange_radius_mm": 9.5,
+    "bead_seat_angle_deg": 5.0,
+    "hump_height_mm": 1.2,
+    "min_barrel_wall_mm": 4.5,
+    "valve_hole_diameter_mm": 11.3,
+    "drop_well_depth_mm": 18.0
+  },
+  "supported_diameters_inch": [
+    17,
+    18,
+    19,
+    20,
+    21,
+    22
+  ],
+  "supported_widths_j": [
+    7.0,
+    7.5,
+    8.0,
+    8.5,
+    9.0,
+    9.5,
+    10.0,
+    10.5,
+    11.0,
+    11.5,
+    12.0
+  ],
+  "common_bolt_presets": {
+    "VAG_5x112_66_6": {
+      "lug_count": 5,
+      "pcd_mm": 112.0,
+      "centerbore_mm": 66.6,
+      "lug_seat": "ball_r13"
+    },
+    "VAG_5x112_57_1": {
+      "lug_count": 5,
+      "pcd_mm": 112.0,
+      "centerbore_mm": 57.1,
+      "lug_seat": "ball_r13"
+    },
+    "BMW_5x120_72_6": {
+      "lug_count": 5,
+      "pcd_mm": 120.0,
+      "centerbore_mm": 72.6,
+      "lug_seat": "cone_60"
+    },
+    "PORSCHE_5x130_71_6": {
+      "lug_count": 5,
+      "pcd_mm": 130.0,
+      "centerbore_mm": 71.6,
+      "lug_seat": "ball_r14"
+    },
+    "JDM_5x114_3_60_1": {
+      "lug_count": 5,
+      "pcd_mm": 114.3,
+      "centerbore_mm": 60.1,
+      "lug_seat": "cone_60"
+    }
+  },
+  "fem_materials": {
+    "AlSi1MgMn (6061-T6)": {
+      "youngs_modulus_mpa": 68900.0,
+      "poisson_nu": 0.33,
+      "yield_rp02_mpa": 276.0,
+      "density_kg_m3": 2700.0
+    },
+    "AlMgSi1 (6082-T6)": {
+      "youngs_modulus_mpa": 70000.0,
+      "poisson_nu": 0.33,
+      "yield_rp02_mpa": 260.0,
+      "density_kg_m3": 2700.0
+    },
+    "AlZn5.5MgCu (7075-T6)": {
+      "youngs_modulus_mpa": 71700.0,
+      "poisson_nu": 0.33,
+      "yield_rp02_mpa": 503.0,
+      "density_kg_m3": 2810.0
+    },
+    "S355J2": {
+      "youngs_modulus_mpa": 210000.0,
+      "poisson_nu": 0.3,
+      "yield_rp02_mpa": 355.0,
+      "density_kg_m3": 7850.0
+    },
+    "42CrMo4": {
+      "youngs_modulus_mpa": 210000.0,
+      "poisson_nu": 0.29,
+      "yield_rp02_mpa": 650.0,
+      "density_kg_m3": 7850.0
+    },
+    "RVS 304 (1.4301)": {
+      "youngs_modulus_mpa": 193000.0,
+      "poisson_nu": 0.29,
+      "yield_rp02_mpa": 215.0,
+      "density_kg_m3": 7950.0
+    },
+    "Ti-6Al-4V (Grade 5)": {
+      "youngs_modulus_mpa": 113800.0,
+      "poisson_nu": 0.34,
+      "yield_rp02_mpa": 880.0,
+      "density_kg_m3": 4430.0
+    }
+  }
+}

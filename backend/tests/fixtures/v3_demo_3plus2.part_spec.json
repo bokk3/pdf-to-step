@@ -1,0 +1,25 @@
+{
+  "schema_version": "2.0",
+  "part_number": "PTS-V3-DEMO",
+  "revision": "A",
+  "part_name": "V3 Demo Plaat 3+2",
+  "material": "AlMgSi1 (6082-T6)",
+  "general_tolerance": "ISO 2768-mK",
+  "datum_origin": "bottom_left_top_face",
+  "stock": {"length_x": 120.0, "width_y": 80.0, "thickness_z": 20.0},
+  "tilted_planes": [
+    {"id": "P30", "name": "Schuin vlak 30 graden", "origin_x": 60.0, "origin_y": 80.0, "origin_z": -5.0,
+     "rot_a_deg": 30.0, "rot_b_deg": 0.0, "rot_c_deg": 0.0}
+  ],
+  "features": [
+    {"id": "P1", "type": "pocket_rect", "face": "top", "center_x": 60.0, "center_y": 40.0,
+     "length_x": 50.0, "width_y": 30.0, "corner_radius": 5.0, "depth": 8.0},
+    {"id": "M8", "type": "hole", "face": "top", "center_x": 10.0, "center_y": 10.0, "diameter": 8.0,
+     "thread": "M8", "thread_depth": 14.0, "depth": 18.0,
+     "pattern": {"type": "linear", "count_x": 2, "count_y": 2, "pitch_x": 100.0, "pitch_y": 60.0}},
+    {"id": "H7", "type": "hole", "face": "top", "center_x": 25.0, "center_y": 40.0, "diameter": 10.0,
+     "tolerance": "H7", "through_all": true, "extra_positions": [[95.0, 40.0]]},
+    {"id": "TP1", "type": "hole", "face": "plane:P30", "center_x": 10.0, "center_y": 5.0, "diameter": 6.8,
+     "depth": 10.0}
+  ]
+}

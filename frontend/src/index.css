@@ -87,3 +87,19 @@ body {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* ---- v2.5 2D Sketchpad low-confidence (< 0.85) amber pulsing halo ------------------ */
+@keyframes sk-halo-pulse {
+  0%, 100% {
+    stroke: #f59e0b;
+    filter: drop-shadow(0 0 3px rgba(245, 158, 11, 0.75));
+  }
+  50% {
+    stroke: #fde68a;
+    filter: drop-shadow(0 0 7px rgba(251, 191, 36, 0.95));
+  }
+}
+.sk-halo {
+  stroke: #fbbf24;
+  animation: sk-halo-pulse 1.8s ease-in-out infinite;
+}

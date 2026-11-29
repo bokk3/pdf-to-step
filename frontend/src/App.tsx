@@ -4,8 +4,18 @@ import DfmWarningsPanel from './components/DfmWarningsPanel'
 import FeatureEditor from './components/FeatureEditor'
 import IsoDrawing, { DrawingSourceToggle, withTick, type DrawingSource } from './components/IsoDrawing'
 import JobList from './components/JobList'
+import Accessibility5AxPanel from './components/Accessibility5AxPanel'
+import CamOrchestratorPanel from './components/CamOrchestratorPanel'
+import Dfm3DOverlayPanel, { type DfmHighlightMap } from './components/Dfm3DOverlayPanel'
+import DualInputUpload, { ComplexityGatekeeperBanner } from './components/DualInputUpload'
+import FemStressOverlay from './components/FemStressOverlay'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
+import MultiSetupHandoffCard from './components/MultiSetupHandoffCard'
+import QcReportPanel from './components/QcReportPanel'
+import QuoteV2Panel from './components/QuoteV2Panel'
+import StepFaceBinder from './components/StepFaceBinder'
 import StepImportNote from './components/StepImportNote'
+import TurnMillSetupPanel, { TurnMillUploadCard } from './components/TurnMillSetupPanel'
 import MobileShell from './components/MobileShell'
 import PdfViewer from './components/PdfViewer'
 import PipelineProgress, { STATUS_LABEL } from './components/PipelineProgress'
@@ -15,7 +25,11 @@ import { NavLinks } from './components/BatchDashboard'
 import VerifyButton from './components/VerifyButton'
 import SetupPlanPanel from './components/SetupPlanPanel'
 import V2Actions from './components/V2Actions'
+import Menu, { MenuLabel } from './components/Menu'
+import NcSkeletonPanel from './components/NcSkeletonPanel'
+import SoftjawModal from './components/SoftjawModal'
 import { MOBILE_QUERY, useMediaQuery } from './hooks/useMediaQuery'
+import { navigate } from './router'
 import type { JobDetail, JobSummary, PipelineEvent } from './types/partSpec'
 import { TERMINAL } from './types/partSpec'
 
@@ -29,6 +43,8 @@ const SOURCE_LABEL: Record<string, string> = {
   dxf: 'DXF-import',
   step: 'STEP-import',
   sketch: 'schets',
+  template: 'sjabloon',
+  manual: '2D-schetsbord',
 }
 
 function readHashJob(): string | null {
@@ -48,7 +64,26 @@ export default function App() {
   const [renderTick, setRenderTick] = useState(0)
   const [drawingSource, setDrawingSource] = useState<DrawingSource>('original')
   const [softjawsOpen, setSoftjawsOpen] = useState(false)
+  const [dfmHighlights, setDfmHighlights] = useState<DfmHighlightMap>({})
+  const [accFaceColors, setAccFaceColors] = useState<Record<number, string>>({})
+  const [femStressUrl, setFemStressUrl] = useState<string | null>(null)
+  const [femOverlayOn, setFemOverlayOn] = useState(false)
+  const [qcTick, setQcTick] = useState(0)
+  const [quoteTick, setQuoteTick] = useState(0)
   const refreshTimer = useRef<number | undefined>(undefined)
+  const [tab, setTabState] = useState<JobTab>(() => {
+    try {
+      return (localStorage.getItem('pts.jobTab') as JobTab) || 'drawing'
+    } catch {
+      return 'drawing'
+    }
+  })
+  const setTab = (t: JobTab) => {
+    setTabState(t)
+    try { localStorage.setItem('pts.jobTab', t) } catch { /* private mode */ }
+  }
+  const [showLog, setShowLog] = useState(false)
+  const [newModal, setNewModal] = useState<'dual' | 'turn' | null>(null)
 
   const loadJobs = useCallback(() => api.listJobs().then(setJobs).catch(() => undefined), [])
   const loadJob = useCallback(async () => {
@@ -74,6 +109,10 @@ export default function App() {
   useEffect(() => {
     window.location.hash = jobId ? `job=${jobId}` : ''
     setSelectedFeature(null)
+    setDfmHighlights({})
+    setAccFaceColors({})
+    setFemOverlayOn(false)
+    setFemStressUrl(null)
   }, [jobId])
 
   useEffect(() => { // shared links / back button: #job=<id> selects that job without a reload
@@ -170,61 +209,86 @@ export default function App() {
     )
   }
 
+  const mode = job?.input_mode ?? 'pdf'
+  const classic = !!job && mode !== 'dual_input' && mode !== 'turn_mill' && mode !== 'parametric_family'
+  const built = !!job && job.current_version > 0 && job.status === 'ready'
+  const tabs: { key: JobTab; label: string; enabled: boolean; hint?: string }[] = [
+    { key: 'drawing', label: classic ? '1 · Tekening & 3D' : mode === 'dual_input' ? '1 · STEP & vlakken' : mode === 'turn_mill' ? '1 · Draaiprofiel & 3D' : '1 · Model & FEM', enabled: true },
+    ...(classic ? [{ key: 'spec' as JobTab, label: '2 · PartSpec & controle', enabled: !!spec, hint: 'De PartSpec verschijnt na de extractie' }] : []),
+    { key: 'cam', label: `${classic ? 3 : 2} · CAM & NC`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
+    { key: 'qc', label: `${classic ? 4 : 3} · QC & offerte`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
+  ]
+  const activeTab: JobTab = tabs.find((t) => t.key === tab && t.enabled) ? tab : 'drawing'
+  const failed = !!job && job.status === 'failed'
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
-        <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
-        <div className="min-w-0">
-          <h1 className="text-sm font-semibold text-slate-100">PDF → STEP · CNC-generator</h1>
-          <p className="truncate text-[11px] text-slate-500">2D-tekening → PartSpec → native B-Rep (build123d / OCCT) → STEP {health?.step_schema ?? 'AP214'}</p>
-        </div>
+        <a href="/" className="flex items-center gap-2" onClick={(e) => { e.preventDefault(); setJobId(null); navigate('/') }}>
+          <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
+          <span className="text-sm font-semibold text-slate-100">PDF → STEP</span>
+        </a>
         <NavLinks />
-        <div className="flex flex-wrap items-center justify-end gap-1.5 text-[11px]">
-          <Chip ok={!!health?.occt?.ok} label={health?.occt?.ok ? `OCCT · build123d ${health.occt.build123d}` : 'OCCT ?'} />
-          <Chip
-            ok={!!health && !health.deepseek.mock && health.deepseek.reachable !== false}
-            warn={!!health?.deepseek.mock}
-            label={!health ? 'API offline' : health.deepseek.mock ? 'DeepSeek niet geconfigureerd (offline)' : `DeepSeek · ${health.deepseek.vision_model} / ${health.deepseek.code_model}`}
-          />
+        <div className="flex items-center gap-2 text-[11px]" aria-label="Systeemstatus">
+          <Dot ok={!!health?.occt?.ok} label="CAD" title={health?.occt?.ok ? `OCCT · build123d ${health.occt.build123d}` : 'CAD-kernel niet bereikbaar'} />
+          <Dot ok={!!health && !health.deepseek.mock && health.deepseek.reachable !== false} warn={!!health?.deepseek.mock} label="AI"
+            title={!health ? 'API offline' : health.deepseek.mock ? 'DeepSeek niet geconfigureerd (offline mock)' : `DeepSeek · ${health.deepseek.vision_model}`} />
+          {!health && <span className="text-rose-300">API offline</span>}
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-72 flex-col gap-3 border-r border-slate-800 p-3">
-          <UploadDropzone onUploaded={onUploaded} />
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <aside className="scroll-thin flex w-72 shrink-0 flex-col gap-2 overflow-y-auto border-r border-slate-800 p-3">
+          <UploadDropzone onUploaded={onUploaded} showBlank={false} />
+          <Menu label="+ Nieuw onderdeel" align="left" title="Zonder tekening beginnen, of een STEP / draaiwerk inlezen">
+            <MenuLabel>Zonder AI</MenuLabel>
+            <button className="btn" onClick={() => {
+              void api.blankJob().then((r) => {
+                try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
+                setTab('spec')
+                onUploaded(r.job_id)
+              })
+            }}>Leeg onderdeel (2D-schetsbord)</button>
+            <a className="btn" href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates') }}>Uit een sjabloon</a>
+            <a className="btn" href="/families" onClick={(e) => { e.preventDefault(); navigate('/families') }}>Productfamilie</a>
+            <MenuLabel>Andere invoer</MenuLabel>
+            <button className="btn" onClick={() => setNewModal('dual')}>STEP + PDF (klant-3D)</button>
+            <button className="btn" onClick={() => setNewModal('turn')}>Draaiwerk / turn-mill</button>
+          </Menu>
+          <div className="mt-1 min-h-0 flex-1">
             <JobList jobs={jobs} selectedId={jobId} onSelect={selectJob} />
           </div>
         </aside>
 
-        <main className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {!job ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-500">
-              <p className="text-lg text-slate-300">Upload een 2D-werktekening om te beginnen</p>
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-slate-500">
+              <p className="text-lg text-slate-300">Sleep een werktekening links in het uploadvak</p>
               <p className="max-w-lg text-sm">
-                Tekstlaag, vectoren en 300 DPI-tegels gaan naar het vision-model, dat een getypeerde PartSpec invult. Een
-                deterministische build123d-compiler maakt daar een native B-Rep STEP van; de verifier controleert geometrie en
-                maakbaarheid.
+                PDF, foto, schets, DXF of STEP. De AI leest de tekening; daarna bouwt deterministische code de STEP, de
+                ISO-tekening, het CAM-plan en de NC. Of begin zonder tekening via <em>+ Nieuw onderdeel</em>.
               </p>
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-base font-semibold text-slate-100">{job.filename}</h2>
-                <span className={`rounded px-1.5 py-0.5 text-[11px] ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : job.status === 'awaiting_dimensions' ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
+              {/* job header: identity, version, the 3 everyday actions; everything else under "Acties" */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
+                <h2 className="max-w-[40ch] truncate text-base font-semibold text-slate-100" title={job.filename}>{job.filename}</h2>
+                <span className={`rounded px-1.5 py-0.5 text-[11px] ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
                   {STATUS_LABEL[job.status] ?? job.status}
                 </span>
-                {spec?.part_name && <span className="font-mono text-xs text-slate-400">{spec.part_name}</span>}
+                {mode === 'dual_input' && <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-[11px] text-indigo-200">STEP+PDF</span>}
+                {mode === 'turn_mill' && <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-[11px] text-cyan-200">Draaiwerk</span>}
+                {spec?.part_name && <span className="truncate font-mono text-xs text-slate-400">{spec.part_name}</span>}
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                  {job.versions.length > 0 && (
-                    <select className="sel-input" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
+                  {classic && job.versions.length > 0 && (
+                    <select className="sel-input" aria-label="Versie" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
                       <option value="">actueel (v{job.current_version})</option>
                       {[...job.versions].reverse().map((v) => (
                         <option key={v.version} value={v.version}>v{v.version} · {SOURCE_LABEL[v.source] ?? v.source}</option>
                       ))}
                     </select>
                   )}
-                  <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />
                   {art['model.step'] && (
                     <a className="btn btn-primary" href={art['model.step']}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
@@ -234,82 +298,155 @@ export default function App() {
                       STEP v{job.version}
                     </a>
                   )}
-                  {art['setup_sheet.pdf'] && (
-                    <a className="btn" href={bust(art['setup_sheet.pdf'])} target="_blank" rel="noreferrer">Instelblad</a>
-                  )}
-                  <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer" title="Alleen-lezen weergave voor tablet / telefoon aan de machine">Werkplaats</a>
-                  <VerifyButton job={job} running={running} onDone={() => void loadJob()} />
-                  <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} />
-                  <button className="btn btn-danger" disabled={running} onClick={() => void onDelete()}>
-                    Verwijderen
+                  {classic && <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />}
+                  {classic && <VerifyButton job={job} running={running} onDone={() => void loadJob()} />}
+                  <Menu label="Acties">
+                    {art['setup_sheet.pdf'] && <a className="btn" href={bust(art['setup_sheet.pdf'])} target="_blank" rel="noreferrer">Instelblad (PDF)</a>}
+                    {classic && <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer">Werkplaatsweergave (tablet)</a>}
+                    {classic && <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} full hostSoftjawModal={false} />}
+                    <button className="btn" onClick={() => setShowLog((s) => !s)}>{showLog ? 'Verberg pipeline-log' : 'Toon pipeline-log'}</button>
+                    <button className="btn btn-danger" disabled={running} onClick={() => void onDelete()}>Job verwijderen</button>
+                  </Menu>
+                </div>
+              </div>
+
+              <div className="space-y-2 px-3 pt-2">
+                {failed && job.error && (
+                  <div className="rounded-md border border-rose-800 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{job.error}</div>
+                )}
+                <ComplexityGatekeeperBanner job={job} onReload={() => { setEpoch((e) => e + 1); void loadJob(); void loadJobs() }} />
+                <MissingDimensionsModal job={job} onRebuilt={onRebuilt} />
+                {job.step_import && <StepImportNote complete={job.step_import.complete} />}
+                {running || failed || showLog ? (
+                  <PipelineProgress job={job} events={events} live={live} iterations={job.iteration_logs} />
+                ) : (
+                  <button className="flex w-full items-center gap-2 rounded-md border border-slate-800 bg-slate-900/60 px-3 py-1.5 text-left text-xs text-slate-400 hover:bg-slate-800/60"
+                    onClick={() => setShowLog(true)} title="Pipeline-log tonen">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    {job.message ?? 'Klaar'}
+                    <span className="ml-auto text-slate-500">log ▸</span>
                   </button>
-                </div>
+                )}
               </div>
 
-              {job.status === 'failed' && job.error && (
-                <div className="rounded-md border border-rose-800 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{job.error}</div>
-              )}
-              <MissingDimensionsModal job={job} onRebuilt={onRebuilt} />
-              {job.step_import && <StepImportNote complete={job.step_import.complete} />}
+              <div className="flex flex-wrap gap-1 border-b border-slate-800 px-3 pt-2" role="tablist" aria-label="Werkstappen">
+                {tabs.map((t) => (
+                  <button key={t.key} role="tab" aria-selected={activeTab === t.key} disabled={!t.enabled} title={t.enabled ? undefined : t.hint}
+                    onClick={() => setTab(t.key)}
+                    className={`-mb-px rounded-t-md border px-3 py-1.5 text-sm transition ${activeTab === t.key
+                      ? 'border-slate-700 border-b-slate-950 bg-slate-950 font-medium text-slate-100'
+                      : 'border-transparent text-slate-400 hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40'}`}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
 
-              <PipelineProgress job={job} events={events} live={live} iterations={job.iteration_logs} />
-
-              <div className="grid gap-3 xl:grid-cols-2">
-                <div className="h-[55vh] min-h-[320px]">
-                  {pdfUrl ? (
-                    <PdfViewer url={pdfUrl} header={sourceToggle} />
+              <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3" role="tabpanel">
+                {activeTab === 'drawing' && (
+                  mode === 'dual_input' ? (
+                    <div className="space-y-3">
+                      <StepFaceBinder job={job} dfmHighlights={dfmHighlights} extraFaceColors={accFaceColors}
+                        onBindingsUpdated={() => void loadJob()}
+                        onXcafExported={() => { setQcTick((t) => t + 1); void loadJob() }} />
+                      <Dfm3DOverlayPanel jobId={job.job_id} onHighlightsChange={setDfmHighlights} />
+                    </div>
+                  ) : mode === 'turn_mill' ? (
+                    <div className="grid h-full gap-3 2xl:grid-cols-2">
+                      <TurnMillSetupPanel job={job} onCompiled={() => { setRenderTick((t) => t + 1); setQcTick((t) => t + 1); void loadJob() }} />
+                      <div className="h-[60vh] min-h-[320px]"><Step3DViewer glbUrl={bust(art['preview.glb'])} hideOrtho /></div>
+                    </div>
+                  ) : mode === 'parametric_family' ? (
+                    <div className="grid h-full gap-3 xl:grid-cols-[1fr_380px]">
+                      <div className="h-full min-h-[340px]">
+                        <Step3DViewer glbUrl={femOverlayOn && femStressUrl ? bust(femStressUrl) : bust(art['preview.glb'])}
+                          keepMaterials={femOverlayOn && !!femStressUrl} hideOrtho />
+                      </div>
+                      <FemStressOverlay jobId={job.job_id} showStressOverlay={femOverlayOn}
+                        onToggleStressOverlay={(active, url) => { setFemOverlayOn(active); setFemStressUrl(url) }} />
+                    </div>
                   ) : (
-                    <section className="panel flex h-full items-center justify-center p-4 text-sm text-slate-500">
-                      {running ? 'De ISO-tekening wordt gemaakt…' : 'Geen tekening voor deze versie.'}
-                    </section>
-                  )}
-                </div>
-                <div className="h-[55vh] min-h-[320px]">
-                  <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={bust(art['ortho_check.png'])} bboxMax={bboxMax}
-                    floorZ={g?.bbox_min_mm[2] ?? 0} />
-                </div>
-              </div>
+                    <div className="grid gap-3 xl:h-full xl:min-h-[420px] xl:grid-cols-2">
+                      <div className="h-[62vh] min-h-[360px] xl:h-full">
+                        {pdfUrl ? <PdfViewer url={pdfUrl} header={sourceToggle} /> : (
+                          <section className="panel flex h-full items-center justify-center p-4 text-sm text-slate-500">
+                            {running ? 'De ISO-tekening wordt gemaakt…' : 'Geen tekening voor deze versie.'}
+                          </section>
+                        )}
+                      </div>
+                      <div className="h-[62vh] min-h-[360px] xl:h-full">
+                        <Step3DViewer glbUrl={art['preview.glb']} orthoUrl={bust(art['ortho_check.png'])} bboxMax={bboxMax} floorZ={g?.bbox_min_mm[2] ?? 0} />
+                      </div>
+                    </div>
+                  )
+                )}
 
-              <div className="grid gap-3 xl:grid-cols-3">
-                <div className="min-h-[320px] xl:col-span-2">
-                  {spec ? (
-                    <FeatureEditor
-                      jobId={job.job_id}
-                      spec={spec}
-                      version={job.version}
-                      report={report}
-                      selectedId={selectedFeature}
-                      onSelect={setSelectedFeature}
-                      busy={running}
-                      onRebuilt={onRebuilt}
-                      onReextract={onReextract}
-                    />
-                  ) : (
-                    <section className="panel p-3 text-sm text-slate-500">De PartSpec verschijnt na de extractie.</section>
-                  )}
-                </div>
-                <div className="flex max-h-[85vh] min-h-[320px] flex-col gap-3">
-                  {job.current_version > 0 && job.status === 'ready' && (
-                    <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />
-                  )}
-                  <DfmWarningsPanel
-                    report={report}
-                    ambiguities={spec?.ambiguities ?? []}
-                    critic={viewVersion === null ? job.critic : null}
-                    selectedFeature={selectedFeature}
-                    onSelectFeature={setSelectedFeature}
-                  />
-                </div>
+                {activeTab === 'spec' && classic && (
+                  <div className="grid h-full min-h-[480px] gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+                    <div className="h-full min-h-[480px]">
+                      {spec ? (
+                        <FeatureEditor jobId={job.job_id} spec={spec} version={job.version} report={report}
+                          selectedId={selectedFeature} onSelect={setSelectedFeature} busy={running}
+                          onRebuilt={onRebuilt} onReextract={onReextract} />
+                      ) : <section className="panel p-3 text-sm text-slate-500">De PartSpec verschijnt na de extractie.</section>}
+                    </div>
+                    <div className="h-full min-h-[320px]">
+                      <DfmWarningsPanel report={report} ambiguities={spec?.ambiguities ?? []}
+                        critic={viewVersion === null ? job.critic : null} selectedFeature={selectedFeature} onSelectFeature={setSelectedFeature} />
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'cam' && built && (
+                  <div className="space-y-3">
+                    {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
+                    <div className="grid gap-3 2xl:grid-cols-2">
+                      <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
+                      {mode !== 'turn_mill' && <NcSkeletonPanel jobId={job.job_id} version={job.version} />}
+                    </div>
+                    <details className="panel" open={mode === 'dual_input'}>
+                      <summary className="panel-title cursor-pointer select-none">Geavanceerd: 5-assig bereik &amp; multi-setup overdracht</summary>
+                      <div className="grid gap-3 p-3 xl:grid-cols-2">
+                        <Accessibility5AxPanel jobId={job.job_id} onFaceColorsChange={mode === 'dual_input' ? setAccFaceColors : undefined} />
+                        <MultiSetupHandoffCard jobId={job.job_id} onHandoffChanged={() => setQuoteTick((t) => t + 1)} />
+                      </div>
+                    </details>
+                  </div>
+                )}
+
+                {activeTab === 'qc' && built && (
+                  <div className="grid gap-3 2xl:grid-cols-2">
+                    <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
+                    <QuoteV2Panel jobId={job.job_id} refreshKey={quoteTick} />
+                  </div>
+                )}
               </div>
+              {softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
             </>
           )}
         </main>
       </div>
+
+      {newModal && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" onClick={() => setNewModal(null)}>
+          <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            {newModal === 'dual'
+              ? <DualInputUpload onUploaded={(id) => { setNewModal(null); onUploaded(id) }} />
+              : <TurnMillUploadCard onUploaded={(id) => { setNewModal(null); onUploaded(id) }} />}
+            <button className="btn mt-2 w-full" onClick={() => setNewModal(null)}>Sluiten</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
-function Chip({ ok, warn, label }: { ok: boolean; warn?: boolean; label: string }) {
-  const cls = ok ? 'border-emerald-800 text-emerald-300' : warn ? 'border-amber-700 text-amber-200' : 'border-rose-800 text-rose-300'
-  return <span className={`rounded-full border px-2 py-0.5 ${cls}`}>{label}</span>
+type JobTab = 'drawing' | 'spec' | 'cam' | 'qc'
+
+function Dot({ ok, warn, label, title }: { ok: boolean; warn?: boolean; label: string; title: string }) {
+  const color = ok ? 'bg-emerald-400' : warn ? 'bg-amber-400' : 'bg-rose-500'
+  return (
+    <span className="flex items-center gap-1 text-slate-400" title={title}>
+      <span className={`h-2 w-2 rounded-full ${color}`} aria-hidden />{label}
+    </span>
+  )
 }

@@ -288,6 +288,7 @@ export interface DFMReport {
   review_items: string[]
   colored_faces: Record<string, number>
   stats: Record<string, number>
+  tool_checks?: { feature_id: string; operation: string; status: 'ok' | 'info' | 'warning'; message: string; suggested_fix?: string | null }[]
 }
 
 // ---- Jobs (§7) --------------------------------------------------------------------
@@ -297,12 +298,22 @@ export type JobStatus =
   | 'parsing_pdf'
   | 'extracting_features'
   | 'awaiting_dimensions'
+  | 'awaiting_step'
   | 'compiling_cad'
   | 'verifying'
   | 'retrying'
   | 'ready'
   | 'failed'
-export const TERMINAL: JobStatus[] = ['ready', 'failed', 'awaiting_dimensions']
+export const TERMINAL: JobStatus[] = ['ready', 'failed', 'awaiting_dimensions', 'awaiting_step']
+
+export type ComplexityVerdict = 'PRISMATIC_OK' | 'WARN_COMPLEX' | 'BLOCK_REQUIRES_STEP'
+export interface ComplexityReport {
+  verdict: ComplexityVerdict
+  score: number
+  spline_ratio: number
+  reasons: string[]
+  recommended_action: string
+}
 
 export interface JobSummary {
   job_id: string
@@ -315,6 +326,7 @@ export interface JobSummary {
   current_version: number
   error?: string | null
   running: boolean
+  input_mode?: string
   dfm: { passed: boolean; errors: number; warnings: number; needs_review: boolean; ambiguities: number } | null
   verified_at?: number | null
   batch_id?: string | null
@@ -324,7 +336,7 @@ export interface JobSummary {
 
 export interface SpecVersion {
   version: number
-  source: 'extraction' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch'
+  source: 'extraction' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch' | 'template' | 'manual'
   reason: string
   created_at: number
 }
@@ -356,6 +368,8 @@ export interface JobDetail extends JobSummary {
   drawing?: DrawingInfo | null
   /** STEP intake: is the recognised PartSpec a complete description (else edits keep the uploaded geometry)? */
   step_import?: { complete: boolean; offset_mm: number[]; volume_step_mm3: number; volume_spec_mm3: number | null } | null
+  complexity_report?: ComplexityReport | null
+  part_spec_v3?: Record<string, unknown> | null
   duration_s?: number
 }
 

@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "profiles": [
+    {
+      "id": "hh_tnc640_5ax",
+      "name": "Heidenhain TNC 640 (3+2 Assig)",
+      "dialect": "heidenhain_klartext",
+      "file_extension": ".h",
+      "axes": 5,
+      "supports_tilted_planes": true,
+      "tilted_plane_syntax": "PLANE_SPATIAL_STAY",
+      "max_rpm": 18000,
+      "max_feed_mm_min": 8000,
+      "rapid_z_clearance_mm": 50.0,
+      "setup_clearance_mm": 2.0,
+      "default_preset_number": 1,
+      "travel_limits_mm": {
+        "x": 800.0,
+        "y": 600.0,
+        "z": 500.0
+      },
+      "coolant_m_code": "M8",
+      "coolant_off_m_code": "M9",
+      "spindle_cw_m_code": "M3",
+      "program_end_m_code": "M30"
+    },
+    {
+      "id": "hh_tnc620_3ax",
+      "name": "Heidenhain TNC 620 (3-Asser)",
+      "dialect": "heidenhain_klartext",
+      "file_extension": ".h",
+      "axes": 3,
+      "supports_tilted_planes": false,
+      "tilted_plane_syntax": null,
+      "max_rpm": 12000,
+      "max_feed_mm_min": 6000,
+      "rapid_z_clearance_mm": 50.0,
+      "setup_clearance_mm": 2.0,
+      "default_preset_number": 1,
+      "travel_limits_mm": {
+        "x": 750.0,
+        "y": 500.0,
+        "z": 450.0
+      },
+      "coolant_m_code": "M8",
+      "coolant_off_m_code": "M9",
+      "spindle_cw_m_code": "M3",
+      "program_end_m_code": "M30"
+    },
+    {
+      "id": "iso_haas_3ax",
+      "name": "Haas / Fanuc 3-Asser (ISO)",
+      "dialect": "iso_gcode",
+      "file_extension": ".nc",
+      "axes": 3,
+      "supports_tilted_planes": false,
+      "tilted_plane_syntax": null,
+      "max_rpm": 12000,
+      "max_feed_mm_min": 6000,
+      "rapid_z_clearance_mm": 50.0,
+      "setup_clearance_mm": 2.0,
+      "default_work_offset": "G54",
+      "travel_limits_mm": {
+        "x": 762.0,
+        "y": 406.0,
+        "z": 508.0
+      },
+      "coolant_m_code": "M08",
+      "coolant_off_m_code": "M09",
+      "spindle_cw_m_code": "M03",
+      "program_end_m_code": "M30"
+    }
+  ]
+}

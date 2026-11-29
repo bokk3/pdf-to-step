@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import SpecPreview2D from './SpecPreview2D'
+import Sketchpad2D from './Sketchpad2D'
+import { useSpecHistory } from '../hooks/useSpecHistory'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { api, validationLines } from '../api/client'
-import type { DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec, TiltedPlane, XY } from '../types/partSpec'
+import type { DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec, Slot, TiltedPlane, XY } from '../types/partSpec'
 import { DATUMS, EDGE_TARGETS, FACES, REVIEW_CONFIDENCE_THRESHOLD, needsReview } from '../types/partSpec'
 
 // ---- field model ------------------------------------------------------------------
@@ -174,7 +176,9 @@ interface Props {
 }
 
 export default function FeatureEditor({ jobId, spec, version, report, selectedId, onSelect, busy, onRebuilt, onReextract }: Props) {
-  const [draft, setDraft] = useState<PartSpec>(spec)
+  const { draft, setDraft, undo, redo, reset, canUndo, canRedo } = useSpecHistory(spec)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const [mode, setMode] = useState<'table' | 'json'>('table')
   const [jsonText, setJsonText] = useState('')
   const [jsonError, setJsonError] = useState<string | null>(null)
@@ -191,6 +195,30 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
       return true
     }
   })
+  const [sketch, setSketch] = useState<boolean>(() => {
+    if (spec.input_source === 'manual' && spec.features.length === 0) return true
+    try {
+      return localStorage.getItem('pts.sketchpad') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [autoRebuild, setAutoRebuildState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pts.autoRebuild') === '1'
+    } catch {
+      return false
+    }
+  })
+  const remember = (k: string, v: boolean) => {
+    try {
+      localStorage.setItem(k, v ? '1' : '0')
+    } catch {
+      /* private mode */
+    }
+  }
+  const toggleSketch = () => setSketch((s) => { remember('pts.sketchpad', !s); return !s })
+  const setAutoRebuild = (v: boolean) => { remember('pts.autoRebuild', v); setAutoRebuildState(v) }
   const togglePreview = () => {
     setPreview((p) => {
       try {
@@ -204,9 +232,33 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   useEffect(() => {
-    setDraft(spec)
+    reset(spec)
     setErrors([])
-  }, [spec, version])
+    if (spec.input_source === 'manual' && spec.features.length === 0) setSketch(true)
+  }, [jobId, spec, version, reset])
+
+  // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) on the shared PartSpec history; text fields keep their own undo
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      const k = e.key.toLowerCase()
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() }
+      else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo])
+
+  // v2.5 §2.4: auto-rebuild 600 ms after the last sketchpad edit (pointer-up)
+  const rebuildTimer = useRef<number | undefined>(undefined)
+  const onSketchCommit = () => {
+    if (!autoRebuild) return
+    window.clearTimeout(rebuildTimer.current)
+    rebuildTimer.current = window.setTimeout(() => void rebuild(), 600)
+  }
+  useEffect(() => () => window.clearTimeout(rebuildTimer.current), [])
 
   useEffect(() => {
     if (selectedId) rowRefs.current[selectedId]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -222,9 +274,11 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
     (needsReview(draft.outer_profile.confidence) ? 1 : 0)
 
   const updFeature = (idx: number, path: string, value: unknown) =>
-    setDraft((d) => ({ ...d, features: d.features.map((f, i) => (i === idx ? setPath(f, path, value) : f)) }))
+    setDraft((d) => ({ ...d, features: d.features.map((f, i) => (i === idx ? setPath(f, path, value) : f)) }), { group: `f${idx}:${path}` })
+  const patchFeature = (idx: number, patch: Partial<Feature>, groupKey = 'patch') =>
+    setDraft((d) => ({ ...d, features: d.features.map((f, i) => (i === idx ? ({ ...f, ...patch } as Feature) : f)) }), { group: `f${idx}:${groupKey}` })
   const updEdge = (idx: number, path: string, value: unknown) =>
-    setDraft((d) => ({ ...d, edge_treatments: d.edge_treatments.map((e, i) => (i === idx ? setPath(e, path, value) : e)) }))
+    setDraft((d) => ({ ...d, edge_treatments: d.edge_treatments.map((e, i) => (i === idx ? setPath(e, path, value) : e)) }), { group: `e${idx}:${path}` })
 
   function nextId(prefix: string) {
     const used = new Set([...draft.features.map((f) => f.id), ...draft.edge_treatments.map((e) => e.id)])
@@ -276,7 +330,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
     setErrors([])
     try {
       const t0 = performance.now()
-      const detail = await api.patchSpec(jobId, draft)
+      const detail = await api.patchSpec(jobId, draftRef.current)
       setLastBuild(`v${detail.version} · ${((performance.now() - t0) / 1000).toFixed(1)} s`)
       onRebuilt(detail)
     } catch (e) {
@@ -327,6 +381,10 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
           )}
         </span>
         <div className="flex gap-1 normal-case tracking-normal">
+          <button className="btn" disabled={!canUndo} onClick={undo} title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken">↶</button>
+          <button className="btn" disabled={!canRedo} onClick={redo} title="Opnieuw (Ctrl+Shift+Z)" aria-label="Opnieuw">↷</button>
+          <button className={`btn ${sketch ? 'btn-primary' : ''}`} onClick={toggleSketch} aria-pressed={sketch}
+            title="Interactief 2D-schetsblok: tekenen, slepen, snappen per vlak">Schets</button>
           <button className={`btn ${preview ? 'btn-primary' : ''}`} onClick={togglePreview} aria-pressed={preview}
             title="Live 2D-voorbeeld (voor- en bovenaanzicht)">2D</button>
           <button className={`btn ${mode === 'table' ? 'btn-primary' : ''}`} onClick={() => switchMode('table')}>Formulier</button>
@@ -334,7 +392,14 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
         </div>
       </div>
 
-      {preview && mode === 'table' && (
+      {sketch && mode === 'table' && (
+        <div className="shrink-0 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
+          <Sketchpad2D spec={draft} setDraft={setDraft} selectedId={selectedId} onSelect={onSelect} report={report}
+            onCommit={onSketchCommit} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
+            autoRebuild={autoRebuild} setAutoRebuild={setAutoRebuild} height={narrow ? 320 : 420} />
+        </div>
+      )}
+      {preview && !sketch && mode === 'table' && (
         <div className="shrink-0 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
           <SpecPreview2D spec={draft} selectedId={selectedId} onSelect={onSelect} height={narrow ? 170 : 260} />
         </div>
@@ -436,12 +501,20 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                   </button>
                 </span>
               </div>
-              <div className={GRID}>
-                {FIELDS[f.type]
-                  .filter((fd) => !fd.show || fd.show(f as unknown as Rec))
-                  .map((fd) => <FieldInput key={fd.key} def={fd.key === 'face' ? { ...fd, options: faceOptions(draft, f.type) } : fd}
-                    rec={f as unknown as Rec} onChange={(path, v) => updFeature(idx, path, v)} />)}
-              </div>
+              {f.type === 'slot' ? (
+                <SlotEditorFields
+                  slot={f}
+                  faces={faceOptions(draft, f.type)}
+                  onPatch={(patch, groupKey) => patchFeature(idx, patch, groupKey)}
+                />
+              ) : (
+                <div className={GRID}>
+                  {FIELDS[f.type]
+                    .filter((fd) => !fd.show || fd.show(f as unknown as Rec))
+                    .map((fd) => <FieldInput key={fd.key} def={fd.key === 'face' ? { ...fd, options: faceOptions(draft, f.type) } : fd}
+                      rec={f as unknown as Rec} onChange={(path, v) => updFeature(idx, path, v)} />)}
+                </div>
+              )}
               {('extra_positions' in f && (f.extra_positions?.length ?? 0) > 0) || f.type === 'complex_3d' || f.source_note || failed.has(f.id) ? (
                 <div className="mt-2 space-y-0.5 text-xs">
                   {'extra_positions' in f && (f.extra_positions?.length ?? 0) > 0 && (
@@ -713,6 +786,264 @@ function LazyText<T>({ value, parse, onCommit, className }: { value: string; par
       }}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
     />
+  )
+}
+
+type SlotEditMode = 'center' | 'start_angle' | 'endpoints'
+
+function round3(v: number): number {
+  const r = Math.round(v * 1000) / 1000
+  return r === 0 ? 0 : r
+}
+
+function normAngleDeg(deg: number): number {
+  let a = ((((deg + 180) % 360) + 360) % 360) - 180
+  if (a <= -180) a += 360
+  return round3(a)
+}
+
+function SlotEditorFields({
+  slot,
+  faces,
+  onPatch,
+}: {
+  slot: Slot
+  faces: readonly string[]
+  onPatch: (patch: Partial<Slot>, groupKey?: string) => void
+}) {
+  const [editMode, setEditMode] = useState<SlotEditMode>('center')
+
+  const cx = round3((slot.start_x + slot.end_x) / 2)
+  const cy = round3((slot.start_y + slot.end_y) / 2)
+  const dx = slot.end_x - slot.start_x
+  const dy = slot.end_y - slot.start_y
+  const ctc = round3(Math.hypot(dx, dy))
+  const width = slot.width
+  const overall = round3(ctc + width)
+  const radius = round3(width / 2)
+
+  const lastAngleRef = useRef<number>(0)
+  const angleDeg = ctc > 1e-6 ? normAngleDeg((Math.atan2(dy, dx) * 180) / Math.PI) : lastAngleRef.current
+  if (ctc > 1e-6) lastAngleRef.current = angleDeg
+  const anglePos360 = round3(((angleDeg % 360) + 360) % 360)
+
+  const applyFromCenter = (ncx: number, ncy: number, nAngleDeg: number, nCtc: number, extra: Partial<Slot> = {}, groupKey = 'slot_geom') => {
+    const a = normAngleDeg(nAngleDeg)
+    lastAngleRef.current = a
+    const rad = (a * Math.PI) / 180
+    const half = Math.max(0, nCtc) / 2
+    onPatch(
+      {
+        start_x: round3(ncx - half * Math.cos(rad)),
+        start_y: round3(ncy - half * Math.sin(rad)),
+        end_x: round3(ncx + half * Math.cos(rad)),
+        end_y: round3(ncy + half * Math.sin(rad)),
+        ...extra,
+      },
+      groupKey,
+    )
+  }
+
+  const applyFromStart = (nsx: number, nsy: number, nAngleDeg: number, nCtc: number, extra: Partial<Slot> = {}, groupKey = 'slot_geom') => {
+    const a = normAngleDeg(nAngleDeg)
+    lastAngleRef.current = a
+    const rad = (a * Math.PI) / 180
+    const len = Math.max(0, nCtc)
+    onPatch(
+      {
+        start_x: round3(nsx),
+        start_y: round3(nsy),
+        end_x: round3(nsx + len * Math.cos(rad)),
+        end_y: round3(nsy + len * Math.sin(rad)),
+        ...extra,
+      },
+      groupKey,
+    )
+  }
+
+  const setAngle = (nextAngle: number) => {
+    if (editMode === 'start_angle') applyFromStart(slot.start_x, slot.start_y, nextAngle, ctc, {}, 'slot_angle')
+    else applyFromCenter(cx, cy, nextAngle, ctc, {}, 'slot_angle')
+  }
+
+  const setCtcLength = (nextCtc: number) => {
+    const len = Math.max(0, nextCtc)
+    if (editMode === 'start_angle') applyFromStart(slot.start_x, slot.start_y, angleDeg, len, {}, 'slot_len')
+    else applyFromCenter(cx, cy, angleDeg, len, {}, 'slot_len')
+  }
+
+  const setOverallLength = (nextOverall: number) => {
+    setCtcLength(Math.max(0, nextOverall - width))
+  }
+
+  const MODES: { id: SlotEditMode; label: string; title: string }[] = [
+    { id: 'center', label: 'Middelpunt + Hoek', title: 'Definieer via middelpunt (Cx, Cy), hoek en lengte (H.o.H. of totaal)' },
+    { id: 'start_angle', label: 'Start + Hoek', title: 'Definieer via startboog-middelpunt, hoek en lengte' },
+    { id: 'endpoints', label: 'Start + Eind', title: 'Definieer direct via beide boogmiddelpunten (Start X,Y en Eind X,Y)' },
+  ]
+
+  return (
+    <div className="space-y-2.5">
+      {/* Mode bar + live orientation mini-preview */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800/80 bg-slate-950/60 px-2 py-1.5">
+        <div className="inline-flex flex-wrap gap-0.5 rounded bg-slate-900 p-0.5" role="group" aria-label="Sleuf invoermodus">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              title={m.title}
+              onClick={(e) => {
+                e.stopPropagation()
+                setEditMode(m.id)
+              }}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                editMode === m.id ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-slate-400" title="Visuele stand van de sleuf in bovenaanzicht (+X rechts, +Y omhoog)">
+          <svg width="28" height="28" viewBox="0 0 28 28" className="shrink-0 rounded bg-slate-900/90 border border-slate-800" aria-hidden>
+            <line x1="2" y1="14" x2="26" y2="14" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
+            <line x1="14" y1="2" x2="14" y2="26" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
+            <g transform={`rotate(${-angleDeg} 14 14)`}>
+              <rect x="5" y="10.5" width="18" height="7" rx="3.5" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="1.4" />
+              <circle cx="8.5" cy="14" r="1" fill="#38bdf8" />
+              <circle cx="19.5" cy="14" r="1" fill="#38bdf8" />
+            </g>
+          </svg>
+          <span className="font-mono text-slate-300">{angleDeg}°</span>
+        </div>
+      </div>
+
+      {/* Main fields grid */}
+      <div className={GRID}>
+        <Field label="vlak">
+          <select className="sel-input w-full" value={slot.face} onChange={(e) => onPatch({ face: e.target.value as Slot['face'] }, 'face')}>
+            {faces.map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
+        </Field>
+
+        {editMode === 'center' && (
+          <Field label="middelpunt x, y">
+            <LazyText
+              className="txt-input w-full text-right"
+              value={fmtPair(cx, cy)}
+              parse={parsePair}
+              onCommit={([nx, ny]) => applyFromCenter(nx, ny, angleDeg, ctc, {}, 'slot_center')}
+            />
+          </Field>
+        )}
+
+        {editMode === 'start_angle' && (
+          <Field label="startboog x, y">
+            <LazyText
+              className="txt-input w-full text-right"
+              value={fmtPair(slot.start_x, slot.start_y)}
+              parse={parsePair}
+              onCommit={([nx, ny]) => applyFromStart(nx, ny, angleDeg, ctc, {}, 'slot_start')}
+            />
+          </Field>
+        )}
+
+        {editMode === 'endpoints' && (
+          <>
+            <Field label="start x, y">
+              <LazyText
+                className="txt-input w-full text-right"
+                value={fmtPair(slot.start_x, slot.start_y)}
+                parse={parsePair}
+                onCommit={([nx, ny]) => onPatch({ start_x: round3(nx), start_y: round3(ny) }, 'slot_start')}
+              />
+            </Field>
+            <Field label="eind x, y">
+              <LazyText
+                className="txt-input w-full text-right"
+                value={fmtPair(slot.end_x, slot.end_y)}
+                parse={parsePair}
+                onCommit={([nx, ny]) => onPatch({ end_x: round3(nx), end_y: round3(ny) }, 'slot_end')}
+              />
+            </Field>
+          </>
+        )}
+
+        {editMode !== 'endpoints' && (
+          <>
+            <Field label="hoek ° (+X → CCW)">
+              <NumberField value={angleDeg} optional={false} onChange={(v) => v !== null && setAngle(v)} />
+            </Field>
+            <Field label="H.o.H. lengte">
+              <NumberField value={ctc} optional={false} onChange={(v) => v !== null && setCtcLength(v)} />
+            </Field>
+            <Field label="totaallengte">
+              <NumberField value={overall} optional={false} onChange={(v) => v !== null && setOverallLength(v)} />
+            </Field>
+          </>
+        )}
+
+        <Field label={`breedte (R${radius})`}>
+          <NumberField
+            value={width}
+            optional={false}
+            onChange={(v) => v !== null && v > 0 && onPatch({ width: round3(v) }, 'width')}
+          />
+        </Field>
+
+        <Field label="diepte">
+          <NumberField
+            value={slot.depth ?? null}
+            optional
+            placeholder="door"
+            disabled={slot.through_all}
+            onChange={(v) => onPatch({ depth: v }, 'depth')}
+          />
+        </Field>
+
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 self-end pb-1 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-sky-500"
+            checked={Boolean(slot.through_all)}
+            onChange={(e) => onPatch({ through_all: e.target.checked, ...(e.target.checked ? { depth: null } : {}) }, 'through_all')}
+          />
+          <span className="uppercase tracking-wider">door</span>
+        </label>
+
+        <label className="col-span-2 flex min-h-10 cursor-pointer items-center gap-2 self-end pb-1 text-xs text-slate-300">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-sky-500"
+            checked={Boolean(slot.intentional_intersection)}
+            onChange={(e) => onPatch({ intentional_intersection: e.target.checked }, 'intentional_intersection')}
+          />
+          <span className="uppercase tracking-wider">bewust doorbreken</span>
+        </label>
+      </div>
+
+      {/* Quick angle presets & mirror button */}
+      {editMode !== 'endpoints' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-slate-500">Snel draaien:</span>
+          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(0)}>0° (H)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(90)}>90° (V)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(angleDeg + 90)} title="Draai 90° verder">±90°</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(-angleDeg)} title="Spiegel helling (/ ↔ \)">Spiegel (−α)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(180 - angleDeg)} title="Spiegel om Y-as">180°−α</button>
+        </div>
+      )}
+
+      {/* Always-visible live derived geometry summary */}
+      <div className="rounded bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-slate-400">
+        Middelpunt ({cx}, {cy}) · H.o.H. <span className="text-slate-200">{ctc}</span> mm · Totaal{' '}
+        <span className="text-sky-300">{overall}</span> mm · R{radius} · Hoek{' '}
+        <span className="text-slate-200">{angleDeg}°</span>
+        {anglePos360 !== angleDeg ? ` (${anglePos360}°)` : ''} · Start ({slot.start_x}, {slot.start_y}) → Eind ({slot.end_x}, {slot.end_y})
+      </div>
+    </div>
   )
 }
 

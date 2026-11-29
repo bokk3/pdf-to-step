@@ -591,7 +591,29 @@ data/jobs/<job_id>/
   steel rates with a note. Rates live in `data/config/shop_rates.json` (`/settings/rates`).
 * PDFs are written to a temp file and atomically replaced (a QR scan or download never reads a half-written file).
 
-### 11.13 Open items
+### 11.13 Self-learning loop, templates, sketchpad (SPEC_V2_5_SELFLEARNING_TEMPLATES.md, v2.5)
+* **No fine-tuning, no vector DB.** The loop is: operator edits + "Markeer gecontroleerd" (v1.5 telemetry) ->
+  dashboard -> one-click promotion into `data/golden_dataset/<case_id>/` -> few-shot pitfalls in the extraction
+  prompt + the golden cases in `roundtrip_bench`. Retrieval is tag Jaccard (+ a small FTS5 bm25 bonus) over
+  `index.json`; a drawing never retrieves its own case (leave-one-out, also in the benchmark).
+* **Prompt registry**: the built-in prompt is "v2.0"; registered versions add a `system_appendix`. The active
+  version and the few-shot case ids are stored on every job (`jobs.prompt_version`, `jobs.few_shot_ids`), and the
+  dashboard can be filtered by version. `--record-score` writes the golden scores into the registry.
+* **Analytics pairing** is by feature id (the editor keeps ids), which matches how operators correct; MAE is over the
+  numeric fields of paired features. Failure tags are `<type>_<field>_<missed|spurious|changed>`.
+* **Templates**: built-ins ship in `backend/app/defaults/templates/builtin/` (versioned in git, seeded into
+  `data/templates/builtin/` on startup / first load);
+  operator templates live in `data/templates/custom/`. Formulas only run through `safe_expr` (AST whitelist, size /
+  exponent / string limits); subscripts, attributes, lambdas, comprehensions and keyword arguments are rejected.
+  Patterns expand into explicit, editable features. Template and blank jobs use the deterministic `start_from_spec`
+  flow (source "template" / "manual"): STEP, GLB, ISO drawing and setup sheet, zero model calls.
+* **Sketchpad**: draws in the active face's local frame (`lib/frames.ts`, the same frames as the backend), so a
+  feature dropped on "front" gets valid v2.0 front coordinates. Opposite-face features are mapped through the global
+  frame and drawn dashed. The canvas has no state of its own: it edits the editor draft through `useSpecHistory`
+  (shared undo / redo, drags and typing coalesced into one step).
+* The SPA shell (`index.html`) is served with `Cache-Control: no-cache` so a new build is never masked by a cache.
+
+### 11.14 Open items
 * Milestone 1: import the generated STEP files into the workshop CAM package (colours, faces, datum) and add 3
   real workshop example JSONs to `backend/tests/fixtures/`.
 * Milestone 2: add 5–10 real workshop PDFs + expected `*.part_spec.json` as the extraction benchmark (the current

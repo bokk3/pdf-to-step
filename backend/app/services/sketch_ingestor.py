@@ -53,25 +53,54 @@ def decode_image(data: bytes) -> np.ndarray:
     return arr
 
 
+MIN_MARKERS = 3  # 3 markers = 12 corner points: plenty for the homography (one corner covered by a thumb is fine)
+DETECT_SIZES = (2400, 1600, 3200, 1000)  # long side in px; the first pass that finds all 4 markers wins
+
+
+def _detectors():
+    """Default parameters + a relaxed set (wider adaptive threshold windows, smaller / less square markers)."""
+    import cv2
+
+    d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, ARUCO_DICT))
+    std = cv2.aruco.DetectorParameters()
+    std.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    wide = cv2.aruco.DetectorParameters()
+    wide.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    wide.adaptiveThreshWinSizeMin = 3
+    wide.adaptiveThreshWinSizeMax = 73
+    wide.adaptiveThreshWinSizeStep = 6
+    wide.adaptiveThreshConstant = 5
+    wide.minMarkerPerimeterRate = 0.01
+    wide.polygonalApproxAccuracyRate = 0.06
+    wide.perspectiveRemovePixelPerCell = 6
+    return [cv2.aruco.ArucoDetector(d, std), cv2.aruco.ArucoDetector(d, wide)]
+
+
 def detect_markers(bgr: np.ndarray) -> dict[int, np.ndarray]:
+    """Multi-scale ArUco detection on real phone photos: several image sizes x (plain / CLAHE-equalised gray) x
+    (default / relaxed thresholds). Markers found in any pass are merged (first hit per id), positions in the
+    original image's pixels. Stops as soon as all 4 template markers are found."""
     import cv2
 
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, ARUCO_DICT))
-    params = cv2.aruco.DetectorParameters()
-    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
-    det = cv2.aruco.ArucoDetector(d, params)
+    clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
     found: dict[int, np.ndarray] = {}
-    scale = 1.0
-    work = gray
-    if max(gray.shape) > 2400:  # big phone photos: detect on a downscaled copy, refine positions afterwards
-        scale = 2400 / max(gray.shape)
-        work = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    corners, ids, _ = det.detectMarkers(work)
-    if ids is not None:
-        for c, i in zip(corners, ids.flatten()):
-            if int(i) in MARKERS and int(i) not in found:
-                found[int(i)] = c.reshape(4, 2) / scale
+    long_side = max(gray.shape)
+    sizes = sorted({min(s, long_side) for s in DETECT_SIZES}, key=lambda s: DETECT_SIZES.index(s) if s in DETECT_SIZES else -1)
+    for size in sizes:
+        scale = size / long_side
+        base = gray if abs(scale - 1) < 1e-6 else cv2.resize(
+            gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        for work in (base, clahe.apply(base)):
+            for det in _detectors():
+                corners, ids, _ = det.detectMarkers(work)
+                if ids is None:
+                    continue
+                for c, i in zip(corners, ids.flatten()):
+                    if int(i) in MARKERS and int(i) not in found:
+                        found[int(i)] = c.reshape(4, 2) / scale
+                if len(found) == len(MARKERS):
+                    return found
     return found
 
 
@@ -81,9 +110,9 @@ def rectify(data: bytes, out_dir: Path) -> SketchResult:
     bgr = decode_image(data)
     found = detect_markers(bgr)
     missing = sorted(set(MARKERS) - set(found))
-    if missing:
-        raise SketchError(f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele blad met alle 4 de hoekmerkers "
-                          f"scherp in beeld (gebruik het PDF→STEP schetssjabloon).")
+    if len(found) < MIN_MARKERS:
+        raise SketchError(f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele blad met minstens 3 van de 4 "
+                          f"hoekmerkers scherp in beeld (gebruik het PDF→STEP schetssjabloon).")
     src = np.concatenate([found[i] for i in sorted(found)]).astype(np.float32)
     dst = np.concatenate([np.array(marker_corners_mm(i), dtype=np.float32) * PX_PER_MM for i in sorted(found)])
     H, _ = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)

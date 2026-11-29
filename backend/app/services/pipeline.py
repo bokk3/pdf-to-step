@@ -27,6 +27,7 @@ import logging
 import shutil
 import time
 import traceback
+import uuid
 from concurrent.futures import Executor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -39,9 +40,9 @@ from app.services.deepseek_client import ExtractionImage, LLMClient, LLMTrace, M
 
 log = logging.getLogger(__name__)
 
-STAGES = ("queued", "parsing_pdf", "extracting_features", "awaiting_dimensions", "compiling_cad", "verifying",
-          "retrying", "ready", "failed")
-TERMINAL = ("ready", "failed", "awaiting_dimensions")  # awaiting_dimensions: paused until PATCH /spec
+STAGES = ("queued", "parsing_pdf", "extracting_features", "awaiting_dimensions", "awaiting_step",
+          "compiling_cad", "verifying", "retrying", "ready", "failed")
+TERMINAL = ("ready", "failed", "awaiting_dimensions", "awaiting_step")  # paused states: await PATCH /spec or attach-step
 DRAWING_FILES = ("drawing.pdf", "drawing.svg", "drawing.dxf", "drawing.json")
 SHOP_FILES = ("setup_sheet.pdf", "cam_colors.json")  # v1.5
 CURRENT_FILES = ("model.step", "preview.glb", "ortho_check.png", "dfm_report.json") + DRAWING_FILES + SHOP_FILES
@@ -50,6 +51,21 @@ CURRENT_FILES = ("model.step", "preview.glb", "ortho_check.png", "dfm_report.jso
 # --------------------------------------------------------------------------- #
 # Worker functions (run in the process pool; must be top-level / picklable)
 # --------------------------------------------------------------------------- #
+
+
+def _write_text_atomic(path: Path, content: str) -> None:
+    """Atomic text write via .tmp sibling so concurrent GET /api/jobs/{id} polls never read a truncated 0-byte file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _copy_atomic(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.{uuid.uuid4().hex[:8]}.tmp")
+    shutil.copyfile(src, tmp)
+    tmp.replace(dst)
 
 
 def cad_warmup(render: bool = False) -> float:
@@ -117,7 +133,7 @@ def render_drawing(shape, spec: PartSpec, vdir: Path, job_id: str, version: int,
         section_view=o.get("section_view"), qr_url=_qr(public_url, job_id))
     info = {"version": version, "sheet_size": res.sheet_size, "scale": res.scale, "warnings": res.warnings,
             "balloons": res.balloons, "overrides": o, "duration_s": round(time.monotonic() - t, 3)}
-    (vdir / "drawing.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    _write_text_atomic(vdir / "drawing.json", json.dumps(info, indent=1))
     return info
 
 
@@ -191,9 +207,8 @@ def cad_build(job_dir: str, version: int, spec_json: str, settings_data: dict, r
             color_counts = coloring.counts
             export_colored_step(shape, vdir / "model.step", coloring, schema=s.step_schema,
                                 name=spec.part_name or "part")
-            (vdir / "cam_colors.json").write_text(json.dumps(
-                {"counts": color_counts, "palette": coloring.palette.model_dump(mode="json")}, indent=1),
-                encoding="utf-8")
+            _write_text_atomic(vdir / "cam_colors.json", json.dumps(
+                {"counts": color_counts, "palette": coloring.palette.model_dump(mode="json")}, indent=1))
         else:
             export_step_file(shape, vdir / "model.step", schema=s.step_schema)
         files["model.step"] = "model.step"
@@ -211,7 +226,7 @@ def cad_build(job_dir: str, version: int, spec_json: str, settings_data: dict, r
     t = time.monotonic()
     report = build_report(spec, version, shape, statuses, s, color_counts,
                           callout_texts=drawing_callout_texts(jd))
-    (vdir / "dfm_report.json").write_text(report.model_dump_json(indent=1), encoding="utf-8")
+    _write_text_atomic(vdir / "dfm_report.json", report.model_dump_json(indent=1))
     files["dfm_report.json"] = "dfm_report.json"
     timings["verify"] = time.monotonic() - t
 
@@ -310,7 +325,12 @@ class Pipeline:
 
     def history(self, job_id: str) -> list[dict]:
         p = self.job_dir(job_id) / "specs" / "history.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+        if not p.exists():
+            return []
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
 
     def load_spec(self, job_id: str, version: int) -> PartSpec:
         return PartSpec.model_validate_json(self.spec_path(job_id, version).read_text(encoding="utf-8"))
@@ -319,20 +339,24 @@ class Pipeline:
         hist = self.history(job_id)
         version = max((h["version"] for h in hist), default=0) + 1
         p = self.spec_path(job_id, version)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(spec.model_dump_json(indent=1), encoding="utf-8")
+        _write_text_atomic(p, spec.model_dump_json(indent=1))
         hist.append({"version": version, "source": source, "reason": reason[:2000], "created_at": time.time()})
-        (p.parent / "history.json").write_text(json.dumps(hist, indent=1), encoding="utf-8")
+        _write_text_atomic(p.parent / "history.json", json.dumps(hist, indent=1))
         return version
 
     def iteration_logs(self, job_id: str) -> list[dict]:
         p = self.job_dir(job_id) / "iteration_logs.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+        if not p.exists():
+            return []
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
 
     def _log_iteration(self, job_id: str, entry: dict) -> None:
         logs = self.iteration_logs(job_id)
         logs.append({"ts": time.time(), **entry})
-        (self.job_dir(job_id) / "iteration_logs.json").write_text(json.dumps(logs, indent=1), encoding="utf-8")
+        _write_text_atomic(self.job_dir(job_id) / "iteration_logs.json", json.dumps(logs, indent=1))
 
     def is_running(self, job_id: str) -> bool:
         t = self._tasks.get(job_id)
@@ -438,6 +462,12 @@ class Pipeline:
     def start_new_job(self, job_id: str, filename: str) -> asyncio.Task:
         return self._spawn(job_id, self._guard(job_id, lambda tr: self._upload_flow(job_id, filename, tr)))
 
+    def start_force_2_5d(self, job_id: str, filename: str) -> asyncio.Task:
+        """Override v4.0 Complexity Gatekeeper pause and force the normal 2.5D pipeline."""
+        return self._spawn(
+            job_id, self._guard(job_id, lambda tr: self._upload_flow(job_id, filename, tr, force_2_5d=True))
+        )
+
     def start_from_spec(self, job_id: str, spec: PartSpec, source: str, reason: str = "") -> asyncio.Task:
         """Deterministic intake (DXF, confirmed sketch): no LLM, straight to compile / verify / drawing."""
         return self._spawn(job_id, self._guard(job_id, lambda tr: self._spec_flow(job_id, spec, source, reason)))
@@ -493,7 +523,10 @@ class Pipeline:
         finally:
             self._save_trace(job_id, trace)
 
-    async def _upload_flow(self, job_id: str, filename: str, trace: LLMTrace) -> None:
+    async def _upload_flow(self, job_id: str, filename: str, trace: LLMTrace, force_2_5d: bool = False) -> None:
+        from app.schemas.dual_input import ComplexityVerdict
+        from app.services.dual_input.complexity_gatekeeper import evaluate_pdf_complexity, load_gatekeeper_rules
+        from app.services.dual_input.pdf_annotator import extract_pdf_vector_metrics
         from app.services.pdf_parser import parse_pdf
 
         jd = self.job_dir(job_id)
@@ -507,6 +540,34 @@ class Pipeline:
                         data={"vector_stats": parsed.vector_stats, "has_text_layer": parsed.has_text_layer})
         if not parsed.has_text_layer:
             await self.emit(job_id, "parsing_pdf", "Geen tekstlaag (gescande PDF?): alleen vision", 0.12, level="warning")
+
+        # v4.0 Complexity Gatekeeper (deterministic vector/spline guard before AI 3D reconstruction)
+        metrics = await asyncio.to_thread(extract_pdf_vector_metrics, jd / "original.pdf")
+        rules = load_gatekeeper_rules(self.s.data_dir / "dfm_3d_rules.json")
+        comp = evaluate_pdf_complexity(metrics, rules)
+        _write_text_atomic(jd / "complexity_report.json", comp.model_dump_json(indent=1))
+
+        if comp.verdict == ComplexityVerdict.BLOCK_REQUIRES_STEP and not force_2_5d:
+            await self.emit(
+                job_id,
+                "awaiting_step",
+                "Complex vrijgevormd 3D-onderdeel gedetecteerd: upload bij voorkeur het .step-bestand (Dual-Input).",
+                0.15,
+                level="warning",
+                data={"complexity": comp.model_dump(mode="json")},
+            )
+            return
+        if comp.verdict == ComplexityVerdict.WARN_COMPLEX:
+            await self.emit(
+                job_id,
+                "parsing_pdf",
+                f"Waarschuwing complexiteit: {'; '.join(comp.reasons[:2])}",
+                0.14,
+                level="warning",
+                set_status=False,
+                data={"complexity": comp.model_dump(mode="json")},
+            )
+
         (jd / "extraction" / "digest.json").write_text(
             json.dumps({"text": parsed.text_digest(), "vector": parsed.vector_digest(), "filename": filename}),
             encoding="utf-8")
@@ -562,7 +623,9 @@ class Pipeline:
         images = self.drawing_images(job_id)
         model = self.s.deepseek_vision_model if self.llm_is_real else "offline mock"
         await self.emit(job_id, "extracting_features", f"Schets lezen met {model} (alleen geschreven maten tellen)", 0.2)
-        spec = cap_confidence(await self.llm.extract_sketch_spec(images, trace, filename=filename, hint=hint))
+        instructions = await self.prompt_context(job_id, filename, "", "paper_sketch")
+        spec = cap_confidence(await self.llm.extract_sketch_spec(images, trace, filename=filename, hint=hint,
+                                                                 instructions=instructions))
         version = self.save_spec(job_id, spec, source="sketch", reason=hint or "")
         await self.emit(job_id, "extracting_features",
                         f"PartSpec v{version} uit schets: {len(spec.features)} features, alle waarden te controleren "
@@ -587,8 +650,9 @@ class Pipeline:
         model = self.s.deepseek_vision_model if self.llm_is_real else "offline mock"
         await self.emit(job_id, "extracting_features",
                         f"PartSpec extraheren met {model}" + (f" (hint: {hint})" if hint else ""), 0.2)
+        instructions = await self.prompt_context(job_id, filename, d.get("text", ""), "pdf_drawing")
         spec = await self.llm.extract_part_spec(d["text"], d["vector"], images, trace, filename=filename,
-                                                hint=hint, previous=previous)
+                                                hint=hint, previous=previous, instructions=instructions)
         version = self.save_spec(job_id, spec, source="reextract" if (hint or previous) else "extraction",
                                  reason=hint or "")
         await self.emit(job_id, "extracting_features",
@@ -751,7 +815,7 @@ class Pipeline:
             return "failed"
         for name in CURRENT_FILES:  # promote this version to the job's current artifacts
             if (vdir / name).exists():
-                shutil.copyfile(vdir / name, jd / name)
+                _copy_atomic(vdir / name, jd / name)
             elif (jd / name).exists():
                 (jd / name).unlink()
         report = DFMReport.model_validate(result["report"])
@@ -765,6 +829,14 @@ class Pipeline:
         else:
             msg = f"v{version} faalt de geometriecontrole: " + "; ".join(i.message for i in report.errors)[:500]
         await self.emit(job_id, status, msg, 1.0, level="info" if status == "ready" else "error", data=summary)
+        if status == "ready":
+            try:  # v3.0 webhook outbox (best effort, never blocks the pipeline)
+                from app.services.webhooks import emit_webhook_event
+
+                await emit_webhook_event(self.s, self.store, "job.ready",
+                                         {"job_id": job_id, "version": version, "warnings": n_warn})
+            except Exception as exc:  # noqa: BLE001
+                log.debug("job.ready webhook enqueue failed: %s", exc)
         return status
 
     def _summary(self, job_id: str, version: int, result: dict[str, Any], critic) -> dict[str, Any]:
@@ -784,6 +856,37 @@ class Pipeline:
             "timings": result.get("timings"),
             "drawing": result.get("drawing"),
         }
+
+    async def prompt_context(self, job_id: str, filename: str, text: str, input_source: str) -> str:
+        """v2.5 §2.1 / §2.2: active prompt version appendix + bounded few-shot pitfalls from the golden dataset.
+        Records ``prompt_version`` and ``few_shot_ids`` on the job (traceability). Never raises."""
+        parts: list[str] = []
+        version, ids = "v2.0", []
+        try:
+            from app.services.prompt_registry import load_prompts
+
+            active = load_prompts(self.s).active
+            version = active.version
+            if active.system_appendix.strip():
+                parts.append("ADDITIONAL INSTRUCTIONS (" + version + "):\n" + active.system_appendix.strip())
+            if self.s.enable_few_shot_hints and self.s.few_shot_max_examples > 0:
+                from app.services.few_shot_retriever import hints_for
+                from app.services.golden_dataset import golden_dir, load_index
+
+                cases = load_index(self.s)
+                if cases:
+                    block, ids, _ = hints_for(golden_dir(self.s), cases, text, input_source,
+                                              self.s.few_shot_max_examples, self.s.few_shot_max_tokens,
+                                              exclude={job_id, Path(filename).stem})
+                    if block:
+                        parts.append(block)
+        except Exception as exc:  # noqa: BLE001 - hints are an optimisation, extraction must still run
+            log.warning("prompt context for %s failed: %s", job_id, exc)
+        await self.store.update_job(job_id, prompt_version=version, few_shot_ids=json.dumps(ids))
+        if ids:
+            await self.emit(job_id, "extracting_features", f"{len(ids)} geverifieerde valkuil(en) uit de gouden "
+                            f"dataset meegegeven (prompt {version})", None, set_status=False, data={"few_shot_ids": ids})
+        return "\n\n".join(parts)
 
     async def _record_lineage(self, job_id: str, version: int) -> None:
         """v2.0 §3.3: index the job by normalized part_number + revision (from the PartSpec / title block)."""
@@ -827,7 +930,7 @@ class Pipeline:
         vdir = self.job_dir(job_id) / "versions" / f"v{version}"
         for name in names:
             if (vdir / name).exists():
-                shutil.copyfile(vdir / name, self.job_dir(job_id) / name)
+                _copy_atomic(vdir / name, self.job_dir(job_id) / name)
 
     async def _deferred_render(self, job_id: str, version: int, spec: PartSpec) -> None:
         try:

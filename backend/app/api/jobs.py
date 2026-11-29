@@ -63,10 +63,22 @@ def _summary(pipeline: Pipeline, job: dict[str, Any]) -> dict[str, Any]:
     out["batch_id"] = job.get("batch_id")
     out["part_number"] = job.get("part_number")
     out["revision"] = job.get("revision")
+    out["customer"] = job.get("customer")
+    out["order_ref"] = job.get("order_ref")
+    out["input_mode"] = job.get("input_mode") or "single"
     res = job.get("result") or {}
     out["dfm"] = ({k: res.get(k) for k in ("passed", "errors", "warnings", "needs_review", "ambiguities")}
                   if res else None)
     return out
+
+
+def _read_json_opt(path: Path) -> Any:
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None) -> dict[str, Any]:
@@ -76,16 +88,24 @@ def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None)
     v = version or job["current_version"] or (hist[-1]["version"] if hist else 0)
     out["version"] = v
     out["versions"] = hist
-    out["part_spec"] = json.loads(pipeline.spec_path(job_id, v).read_text(encoding="utf-8")) if v else None
+    out["part_spec"] = _read_json_opt(pipeline.spec_path(job_id, v)) if v else None
     rp = pipeline.job_dir(job_id) / "versions" / f"v{v}" / "dfm_report.json"
-    out["dfm_report"] = json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else None
+    out["dfm_report"] = _read_json_opt(rp)
     out["iteration_logs"] = pipeline.iteration_logs(job_id)
     out["critic"] = (job.get("result") or {}).get("critic")
     out["artifacts"] = _artifact_urls(pipeline, job_id, v)
     dp = pipeline.job_dir(job_id) / "versions" / f"v{v}" / "drawing.json"
-    out["drawing"] = json.loads(dp.read_text(encoding="utf-8")) if dp.exists() else None
+    out["drawing"] = _read_json_opt(dp)
     sp = pipeline.job_dir(job_id) / "step_import.json"
-    out["step_import"] = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
+    out["step_import"] = _read_json_opt(sp)
+    cr = pipeline.job_dir(job_id) / "complexity_report.json"
+    out["complexity_report"] = _read_json_opt(cr)
+    if (pipeline.job_dir(job_id) / "dual_input" / "annotated_model.step").is_file():
+        out["artifacts"]["annotated_model.step"] = f"/api/jobs/{job_id}/artifacts/dual_input/annotated_model.step"
+    if (pipeline.job_dir(job_id) / "dual_input" / "preview_faces.glb").is_file():
+        out["artifacts"]["preview_faces.glb"] = f"/api/jobs/{job_id}/artifacts/dual_input/preview_faces.glb"
+    tm_v3 = pipeline.job_dir(job_id) / "turn_mill" / "part_spec_v3.json"
+    out["part_spec_v3"] = _read_json_opt(tm_v3)
     return out
 
 
@@ -119,6 +139,13 @@ async def upload(request: Request, file: UploadFile = File(...)) -> dict:
                 raise HTTPException(413, "PDF groter dan 50 MB")
             fh.write(chunk)
     await store.add_event(job["id"], "queued", f"{name} ontvangen ({size / 1024:.0f} KB)", progress=0.01)
+    try:  # v3.0 webhook outbox: job.created
+        from app.services.webhooks import emit_webhook_event
+
+        await emit_webhook_event(pipeline.s, store, "job.created",
+                                 {"job_id": job["id"], "filename": name, "source": "upload"})
+    except Exception:  # noqa: BLE001
+        pass
     pipeline.start_new_job(job["id"], name)
     return {"job_id": job["id"], "status": "queued", "filename": name}
 
@@ -227,6 +254,15 @@ async def verify(request: Request, job_id: str) -> dict:
     import time
 
     await _store(request).update_job(job_id, verified_at=time.time())
+    try:  # v3.0 webhook outbox: job.approved
+        from app.auth_tailscale import resolve_user
+        from app.services.webhooks import emit_webhook_event
+
+        user = resolve_user(request.headers, pipeline.s)
+        await emit_webhook_event(pipeline.s, _store(request), "job.approved",
+                                 {"job_id": job_id, "version": v, "approved_by": user.login})
+    except Exception:  # noqa: BLE001
+        pass
     return {"job_id": job_id, "version": v, "verified": True, "diff": diff}
 
 

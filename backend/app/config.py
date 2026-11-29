@@ -73,7 +73,33 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = Field(2, ge=1, le=16, description="AI pipelines running at once (batches)")
     batch_part_number_regex: str = Field("", description="extra part-number regexes (group 1), '||'-separated; empty = built-in")
     batch_sheet_regex: str = Field("", description="sheet indicator regex (groups: index, count); empty = built-in")
+    # v2.5 self-learning loop
+    enable_few_shot_hints: bool = Field(True, description="append verified golden-dataset corrections to the extraction prompt")
+    few_shot_max_examples: int = Field(2, ge=0, le=3)
+    few_shot_max_tokens: int = Field(1200, ge=0, le=4000)
     enable_xcaf_cam_colors: bool = Field(True, description="AP214 face colours from data/config/cam_colors.json")
+    # v3.0 CNC bridge, QC & workshop/ERP integrations
+    watchfolder_enabled: bool = Field(True, description="watch data/inbox/incoming for drawings")
+    watchfolder_poll_s: float = Field(1.0, ge=0.05, description="watch-folder poll interval (seconds)")
+    watchfolder_stability_s: float = Field(1.5, ge=0.0, description="file size stability wait before move (seconds)")
+    webhook_worker_enabled: bool = Field(True, description="background SQLite webhook outbox dispatcher")
+    webhook_poll_s: float = Field(2.0, ge=0.1, description="webhook outbox poll interval (seconds)")
+    erp_csv_delimiter: Literal[";", ","] = Field(";", description="default delimiter for ERP CSV exports")
+    # v3.5 3-Tier Hybrid CAM Engine
+    freecad_cmd: str = Field("", description="Optional path to FreeCADCmd executable (auto-detected if empty)")
+    freecad_timeout_s: int = Field(180, ge=15, le=1800, description="Subprocess timeout for headless FreeCAD CAM")
+    fusion_heartbeat_ttl_s: int = Field(15, ge=5, le=300, description="Seconds before Fusion bridge is considered offline")
+    # v5.0 Local Headless FEM Pre-Check (optional; falls back cleanly to analytical pre-check)
+    gmsh_cmd: str = Field("", description="Optional path to gmsh CLI executable (auto-detected if empty)")
+    ccx_cmd: str = Field("", description="Optional path to CalculiX ccx executable (auto-detected if empty)")
+    fem_gmsh_timeout_s: int = Field(30, ge=5, le=300, description="Subprocess timeout for Gmsh 3D meshing")
+    fem_ccx_timeout_s: int = Field(120, ge=10, le=600, description="Subprocess timeout for CalculiX ccx solver")
+    # Public Cloudflare Bridge (Worker + cloudflared tunnel)
+    bridge_shared_secret: str = Field(
+        "", description="HMAC-SHA256 shared secret verified fail-closed on requests arriving via Cloudflare"
+    )
+    bridge_max_skew_s: int = Field(120, ge=10, le=600, description="Max clock skew (seconds) for X-Bridge-Ts")
+    public_bridge_url: str = Field("", description="Public HTTPS URL served by the Cloudflare Worker gateway")
 
     @field_validator("host")
     @classmethod

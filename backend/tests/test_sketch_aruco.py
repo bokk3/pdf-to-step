@@ -55,9 +55,36 @@ def test_tilted_photo_rectifies_and_crops_exactly(tmp_path):
         assert abs(crop.shape[1] - ((bx[2] - bx[0]) + 4) * PX_PER_MM) <= 2  # box + 2 mm margin on both sides
 
 
-def test_missing_marker_is_reported(tmp_path):
-    with pytest.raises(SketchError, match=r"\[2\]"):
-        rectify(photo(drop_marker=2), tmp_path)
+def test_one_covered_marker_still_rectifies(tmp_path):
+    """A thumb over one corner: 3 markers (12 points) are enough for the homography."""
+    res = rectify(photo(drop_marker=2), tmp_path)
+    assert res.markers_found == [0, 1, 3] and res.reprojection_error_px < 1.5
+
+
+def test_two_missing_markers_are_reported(tmp_path):
+    with pytest.raises(SketchError, match=r"\[1, 2\]"):
+        rectify(photo(drop_marker=[1, 2]), tmp_path)
+
+
+@pytest.mark.parametrize("kw", [{"upscale": 2.0}, {"gain": 0.45}, {"tilt": False, "upscale": 0.55}])
+def test_multiscale_detection_on_real_world_photos(kw):
+    """Big 12+ MP photos, dim light and small / far-away sheets all find the 4 markers."""
+    from app.services.sketch_ingestor import decode_image, detect_markers
+
+    assert sorted(detect_markers(decode_image(photo(**kw)))) == [0, 1, 2, 3]
+
+
+def test_sketch_upload_falls_back_to_drawing_without_markers(client_factory):
+    """No template markers on the photo: no hard 422, the image goes through the normal drawing pipeline."""
+    with client_factory() as client:
+        r = client.post("/api/jobs/from-sketch", files={"file": ("foto.jpg", photo(drop_marker=[0, 1, 2]), "image/jpeg")})
+        assert r.status_code == 202, r.text
+        body = r.json()
+        assert body["resolved_mode"] == "pdf" and body["fallback"] == "image_as_pdf" and body["markers_found"] == [3]
+        events = client.get(f"/api/jobs/{body['job_id']}/events/history").json()
+        assert any("niet gevonden" in e["message"] and e["level"] == "warning" for e in events)
+        ok = client.post("/api/jobs/from-sketch", files={"file": ("schets.jpg", photo(drop_marker=2), "image/jpeg")})
+        assert ok.status_code == 202 and ok.json().get("resolved_mode") == "sketch"
 
 
 def test_sketch_values_are_capped_for_review():
