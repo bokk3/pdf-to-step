@@ -27,6 +27,7 @@ from app.schemas.part_spec import (
     PartSpec,
     PocketCircle,
     PocketPolygon,
+    Contour,
     PocketRect,
     Severity,
     Slot,
@@ -571,6 +572,13 @@ class _Checker:
             elif isinstance(f, PocketCircle):
                 depth, through = self.depth(f)
                 self.corner_mill(f.id, "pocket", f.diameter / 2, depth + (0.5 if through else 0), f"Ronde pocket {f.id}")
+            elif isinstance(f, Contour):
+                depth, through = self.depth(f)
+                r_lim, sharp = f.tool_limit()
+                radius = 0.0 if sharp else (r_lim if r_lim is not None else 50.0)
+                what = f"Contourkamer {f.id}" if f.mode == "pocket" else f"Eiland {f.id} (omtrek vrijfrezen)"
+                self.corner_mill(f.id, "pocket" if f.mode == "pocket" else "contour", radius,
+                                 depth + (0.5 if through else 0), what)
             elif isinstance(f, Slot):
                 self.slot(f)
             elif isinstance(f, StepCut):

@@ -168,6 +168,47 @@ CYCL DEF 207 DRAADSN. GS NIEUW ~
     Q204=+Q2   ;2E VEILIGHEIDSAFSTAND
 L Z+Q2 R0 FMAX {{ coolant_on }}
 CALL LBL {{ op.pattern_lbl }}
+{% elif op.kind == "contour" %}
+; SL-CYCLI: CONTOUR IN LBL {{ op.contour_lbls | join(", ") }}{% if op.contour_mode == "island" %} (KADER + EILAND){% endif %}
+
+CYCL DEF 14.0 CONTOUR
+CYCL DEF 14.1 CONTOUR LABEL{{ op.contour_lbls | join("/") }}
+CYCL DEF 20 CONTOURGEGEVENS ~
+    Q1={{ "%+.3f"|format(-1 * (op.depth | abs)) }} ;FREESDIEPTE ~
+    Q2=+1      ;BAANOVERLAPPING ~
+    Q3=+0.2    ;TOEGIFT ZIJKANT ~
+    Q4=+0.2    ;TOEGIFT DIEPTE ~
+    Q5={{ "%+.3f"|format(op.surface_z | default(0.0)) }} ;COORD. OPPERVLAK ~
+    Q6={{ "%+.3f"|format(setup_clearance) }} ;VEILIGHEIDSAFSTAND ~
+    Q7={{ "%+.3f"|format(rapid_z) }} ;VEILIGE HOOGTE ~
+    Q8=+0      ;AFRONDINGSRADIUS ~
+    Q9=+1      ;ROTATIERICHTING
+CYCL DEF 22 RUIMEN ~
+    Q10={{ "%+.3f"|format(op.stepdown) }} ;DIEPTEVERPLAATSING ~
+    Q11={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q12={{ "%+.0f"|format(op.feed) }} ;VOEDING RUIMEN ~
+    Q18=+0     ;VOORRUIMGEREEDSCHAP ~
+    Q19=+0     ;VOEDING PENDELEN ~
+    Q208=+99999 ;VOEDING TERUGTREKKEN ~
+    Q401=+100  ;VOEDINGSFACTOR IN % ~
+    Q404=+0    ;NARUIMSTRATEGIE
+CYCL CALL {{ coolant_on }}
+CYCL DEF 23 NAFREZEN DIEPTE ~
+    Q11={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q12={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING RUIMEN ~
+    Q208=+99999 ;VOEDING TERUGTREKKEN
+CYCL CALL
+CYCL DEF 24 NAFREZEN ZIJKANT ~
+    Q9=+1      ;ROTATIERICHTING ~
+    Q10={{ "%+.3f"|format(op.depth | abs) }} ;DIEPTEVERPLAATSING ~
+    Q11={{ "%+.0f"|format(op.plunge_feed) }} ;VOEDING DIEPTEVERPL. ~
+    Q12={{ "%+.0f"|format(op.finish_feed) }} ;VOEDING RUIMEN ~
+    Q14=+0     ;TOEGIFT ZIJKANT
+CYCL CALL
+; CYCL 20 HEEFT Q1-Q9 OVERSCHREVEN: GLOBALE PARAMETERS HERSTELLEN
+FN 0: Q1 ={{ "%+.3f"|format(setup_clearance) }} ; VEILIGHEIDSAFSTAND
+FN 0: Q2 ={{ "%+.3f"|format(rapid_z) }} ; TERUGTREKHOOGTE Z
+FN 0: Q3 ={{ "%+.3f"|format(rough_allowance) }} ; VOORFREESTOEGIFT WAND/BODEM
 {% else %}
 ; TODO IN CAM: {{ op.feature_id }} — NIET-ONDERSTEUND TYPE ({{ op.kind }})
 {% endif %}
@@ -189,6 +230,21 @@ PLANE RESET STAY
 LBL {{ pat.lbl }}
 {% for pt in pat.points %}
 L X{{ "%+.3f"|format(pt.x) }} Y{{ "%+.3f"|format(pt.y) }} R0 FMAX M99
+{% endfor %}
+LBL 0
+{% endfor %}
+{% for c in contour_programs %}
+; --- CONTOUR-SUBPROGRAMMA: {{ c.description }} ({{ "KAMER, RL" if c.comp == "RL" else "EILAND, RR" }}) ---
+LBL {{ c.lbl }}
+{% for m in c.moves %}
+{% if m.type == "start" %}
+L X{{ "%+.3f"|format(m.x) }} Y{{ "%+.3f"|format(m.y) }} {{ c.comp }}
+{% elif m.type == "line" %}
+L X{{ "%+.3f"|format(m.x) }} Y{{ "%+.3f"|format(m.y) }}
+{% else %}
+CC X{{ "%+.3f"|format(m.cx) }} Y{{ "%+.3f"|format(m.cy) }}
+C X{{ "%+.3f"|format(m.x) }} Y{{ "%+.3f"|format(m.y) }} DR{{ "+" if m.dir == "ccw" else "-" }}
+{% endif %}
 {% endfor %}
 LBL 0
 {% endfor %}

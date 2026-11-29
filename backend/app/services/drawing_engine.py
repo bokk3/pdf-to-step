@@ -32,6 +32,7 @@ from app.schemas.part_spec import (
     PartSpec,
     PocketCircle,
     PocketPolygon,
+    Contour,
     PocketRect,
     Slot,
     StepCut,
@@ -206,6 +207,10 @@ def callout_lines(f, font: DrawingFont, dec: str) -> list[str]:
         return [f"POCKET {len(f.points_2d)}-GON{r} {depth(f)}"]
     if isinstance(f, Slot):
         return [f"SLOT {d(f.width)} {depth(f)}"]
+    if isinstance(f, Contour):
+        if f.mode == "island":
+            return [f"ISLAND H{d(f.depth)}"]
+        return [f"CONTOUR POCKET {depth(f)}"]
     if isinstance(f, BossRect):
         return [f"{pre}BOSS {d(f.length_x)}x{d(f.width_y)} H{d(f.height)}"]
     if isinstance(f, BossCircle):
@@ -260,6 +265,8 @@ def plan_dimensions(spec: PartSpec, font: DrawingFont, dec: str) -> tuple[list[D
                 radius = min(f.length_x, f.width_y) / 2
         elif isinstance(f, PocketPolygon):
             pts = [tuple(p) for p in f.points_2d]
+        elif isinstance(f, Contour):  # dimension the arc centres + start point (the contour itself is drawn exactly)
+            pts = [(f.start_x, f.start_y)] + list(dict.fromkeys((g.cx, g.cy) for g in f.segments if g.type == "arc"))
         elif isinstance(f, Slot):
             pts = [(f.start_x, f.start_y), (f.end_x, f.end_y)]
             radius = f.width / 2
@@ -288,9 +295,11 @@ def plan_dimensions(spec: PartSpec, font: DrawingFont, dec: str) -> tuple[list[D
             top = f.face == "top"
             umax = max(p[0] for p in pts) if pts else x1
             depths: list[tuple[float, float]] = []  # (depth, x extent of the feature)
-            if isinstance(f, (PocketRect, PocketCircle, PocketPolygon, Slot, StepCut)) and not getattr(f, "through_all", False):
+            if isinstance(f, (PocketRect, PocketCircle, PocketPolygon, Contour, Slot, StepCut)) and not getattr(f, "through_all", False):
                 ext = (f.length_x / 2 if isinstance(f, PocketRect) else f.diameter / 2 if isinstance(f, PocketCircle)
                        else f.width / 2 if isinstance(f, Slot) else 0.0)
+                if isinstance(f, Contour):
+                    umax = f.bbox()[2]
                 depths.append((f.depth, umax + ext))
             elif isinstance(f, Hole):
                 if not f.through_all and f.depth:
@@ -941,6 +950,9 @@ def _section_plane(spec: PartSpec) -> float | None:
         elif isinstance(f, PocketPolygon):
             ys = [p[1] for p in f.points_2d]
             spans.append((min(ys), max(ys), w))
+        elif isinstance(f, Contour) and f.mode == "pocket":
+            _, ya_, _, yb_ = f.bbox()
+            spans.append((ya_, yb_, w))
         for i in range(n0, len(spans)):  # local v -> global Y (v2.0 bottom: v runs along -Y)
             a, b, w_ = spans[i]
             ga, gb = float(fr.point(0.0, a)[1]), float(fr.point(0.0, b)[1])

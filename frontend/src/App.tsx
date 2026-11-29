@@ -36,6 +36,7 @@ import { TERMINAL } from './types/partSpec'
 const SOURCE_LABEL: Record<string, string> = {
   extraction: 'AI-extractie',
   reextract: 'AI-herextractie',
+  vector: 'PDF-vectoren',
   self_heal: 'zelfherstel',
   critic: 'visuele correctie',
   complex_code: 'fallbackcode',

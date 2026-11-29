@@ -571,7 +571,100 @@ class Pipeline:
         (jd / "extraction" / "digest.json").write_text(
             json.dumps({"text": parsed.text_digest(), "vector": parsed.vector_digest(), "filename": filename}),
             encoding="utf-8")
+        if await self._vector_reading(job_id, parsed.page_index) and await self._vector_flow(job_id, filename, None, trace):
+            return
         await self._extract_and_build(job_id, filename, None, None, trace)
+
+    # -- v6.1 vector-first extraction -------------------------------------------
+    async def _vector_reading(self, job_id: str, page_index: int) -> bool:
+        """Read the exact view geometry from the PDF vectors (no AI). False when the PDF is not a CAD vector drawing."""
+        from app.services.vector_reader import read_vector_drawing
+        from app.services.vector_semantics import annotate_loops, save_reading
+
+        jd = self.job_dir(job_id)
+        try:
+            rd = await asyncio.to_thread(read_vector_drawing, jd / "original.pdf", page_index)
+        except Exception as exc:  # noqa: BLE001 - the legacy vision path stays available
+            log.warning("vector reader failed for %s: %s", job_id, exc)
+            return False
+        if not rd.ok or not (rd.loops or rd.zones):
+            await self.emit(job_id, "parsing_pdf", f"Geen vectorgeometrie bruikbaar ({rd.reason or 'geen gesloten vormen'}): "
+                            "AI-extractie uit de afbeelding", 0.15, level="warning", set_status=False)
+            return False
+        save_reading(rd, jd / "extraction" / "vector_reading.json")
+        try:
+            await asyncio.to_thread(annotate_loops, rd, jd / "tiles" / "sheet.png", jd / "tiles" / "loops.llm.png",
+                                    self.s.llm_image_max_pixels)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("loop annotation failed: %s", exc)
+        L, W = rd.stock or (0, 0)
+        await self.emit(job_id, "parsing_pdf",
+                        f"Geometrie uit de PDF-vectoren: schaal {rd.scale:g}:1, {L:g} x {W:g}"
+                        + (f" x {rd.thickness:g}" if rd.thickness else "") + f" mm, {len(rd.loops)} vormen, "
+                        f"{len(rd.zones)} hoogtezones, {len(rd.patterns)} patronen (exact, geen AI)", 0.16,
+                        set_status=False, data={"vector_reading": {"scale": rd.scale, "loops": len(rd.loops),
+                                                                    "zones": len(rd.zones)}})
+        return True
+
+    async def _vector_flow(self, job_id: str, filename: str, hint: str | None, trace: LLMTrace) -> bool:
+        """Geometry from the vectors, meaning from the model (or deterministic defaults). False -> legacy path."""
+        from app.services.vector_semantics import load_reading
+        from app.services.vector_spec_builder import build_part_spec
+
+        jd = self.job_dir(job_id)
+        p = jd / "extraction" / "vector_reading.json"
+        if not p.exists():
+            return False
+        rd = load_reading(p)
+        images = self.drawing_images(job_id)
+        model = self.s.deepseek_vision_model if self.llm_is_real else "standaardregels"
+        await self.emit(job_id, "extracting_features", f"Vormen benoemen met {model} (diepte, draad, tolerantie; "
+                        "de geometrie ligt vast)" + (f" - hint: {hint}" if hint else ""), 0.2)
+        try:
+            sem = await self.llm.interpret_vector_drawing(rd, images, trace, filename=filename, hint=hint)
+        except Exception as exc:  # noqa: BLE001 - geometry is exact anyway: fall back to the default roles
+            await self.emit(job_id, "extracting_features", f"Benoemen mislukt ({exc}); standaardregels gebruikt",
+                            0.25, level="warning")
+            sem = {}
+        if sem is None:
+            return False
+        spec = None
+        for attempt, s in enumerate((sem, {})):  # the model's roles first; the deterministic defaults as safety net
+            try:
+                spec_d = build_part_spec(rd, s, name=Path(filename).stem)
+                spec = PartSpec.model_validate(spec_d)
+                break
+            except Exception as exc:  # noqa: BLE001
+                await self.emit(job_id, "extracting_features",
+                                f"Vector-PartSpec {'met AI-rollen' if attempt == 0 else 'met standaardregels'} "
+                                f"ongeldig ({exc})", 0.25, level="warning")
+        if spec is None:
+            return False
+        (jd / "extraction" / "vector_lock.json").write_text(json.dumps(spec.model_dump(mode="json", exclude_none=True)),
+                                                            encoding="utf-8")
+        version = self.save_spec(job_id, spec, source="vector", reason=hint or "")
+        await self.emit(job_id, "extracting_features",
+                        f"PartSpec v{version} uit vectoren: {len(spec.features)} features, "
+                        f"{len(spec.ambiguities)} opmerking(en)", 0.35, data={"version": version})
+        if spec.blocking_missing:
+            await self._await_dimensions(job_id, version, spec)
+            return True
+        await self._heal_loop(job_id, spec, version, self.digest(job_id).get("text", ""), images, trace)
+        return True
+
+    def _relock(self, job_id: str, spec: PartSpec) -> PartSpec:
+        """After an AI correction of a vector-first job: the measured geometry wins again."""
+        from app.services.vector_semantics import relock_geometry
+
+        p = self.job_dir(job_id) / "extraction" / "vector_lock.json"
+        if not p.exists():
+            return spec
+        try:
+            locked = json.loads(p.read_text(encoding="utf-8"))
+            return PartSpec.model_validate(relock_geometry(spec.model_dump(mode="json", exclude_none=True), locked))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("relock failed for %s: %s", job_id, exc)
+            return spec
 
     async def _spec_flow(self, job_id: str, spec: PartSpec, source: str, reason: str,
                          from_upload: bool = False) -> None:
@@ -640,6 +733,8 @@ class Pipeline:
             await self._sketch_flow(job_id, self.digest(job_id).get("filename", ""), "", trace, hint=hint)
             return
         job = await self.store.get_job(job_id)
+        if await self._vector_flow(job_id, (job or {}).get("filename", ""), hint, trace):
+            return
         previous = self.load_spec(job_id, job["current_version"]) if job and job["current_version"] else None
         await self._extract_and_build(job_id, (job or {}).get("filename", ""), hint, previous, trace)
 
@@ -714,7 +809,7 @@ class Pipeline:
                                         f"({self.s.deepseek_vision_model}): {len(errors)} probleem/problemen",
                                         base + 0.1, data={"errors": errors[:20]})
                         try:
-                            spec = await self.llm.correct_spec(spec, errors, digest, images, trace)
+                            spec = self._relock(job_id, await self.llm.correct_spec(spec, errors, digest, images, trace))
                             version = self.save_spec(job_id, spec, source="self_heal", reason="; ".join(errors))
                         except Exception as exc:  # noqa: BLE001
                             await self.emit(job_id, "retrying", f"Correctie mislukt: {exc}", base + 0.1, level="warning")
@@ -750,7 +845,7 @@ class Pipeline:
                         await self.emit(job_id, "retrying", "Afwijkingen gevonden: " + "; ".join(critic_report.summary)[:600],
                                         base + 0.15, level="warning", data={"discrepancies": critic_report.summary})
                         try:
-                            new = await self.llm.correct_spec(spec, problems, digest, images, trace)
+                            new = self._relock(job_id, await self.llm.correct_spec(spec, problems, digest, images, trace))
                             if new.model_dump() != spec.model_dump():
                                 spec = new
                                 version = self.save_spec(job_id, spec, source="critic", reason="; ".join(problems))

@@ -59,6 +59,29 @@ G98 G84 X{{ "%.3f"|format(pts[0].x) }} Y{{ "%.3f"|format(pts[0].y) }} Z{{ "%.3f"
 X{{ "%.3f"|format(pt.x) }} Y{{ "%.3f"|format(pt.y) }}
 {% endfor %}
 G80
+{% elif op.kind == "contour" %}
+({{ "CONTOUR POCKET" if op.contour_mode == "pocket" else "ISLAND - CLEAR AROUND" }}: FINISHING PROFILE PER DEPTH STEP)
+(TODO IN CAM: AREA CLEARING / ROUGHING (TIER 2) - THIS BLOCK ONLY FOLLOWS THE WALL WITH {{ "G41" if op.contour_mode == "pocket" else "G42" }})
+{% set p0 = op.contour_path[0] %}
+{% set comp = "G41" if op.contour_mode == "pocket" else "G42" %}
+{% for z in op.depth_steps %}
+G00 X{{ "%.3f"|format(p0.ax) }} Y{{ "%.3f"|format(p0.ay) }}
+G00 Z{{ "%.3f"|format(setup_clearance) }}
+G01 Z{{ "%.3f"|format(z) }} F{{ "%.1f"|format(op.plunge_feed) }}
+{{ comp }} D{{ "%02d"|format(op.tool_number) }} G01 X{{ "%.3f"|format(p0.x) }} Y{{ "%.3f"|format(p0.y) }} F{{ "%.1f"|format(op.finish_feed) }}
+{% set ns = namespace(px=p0.x, py=p0.y) %}
+{% for m in op.contour_path[1:] %}
+{% if m.type == "line" %}
+G01 X{{ "%.3f"|format(m.x) }} Y{{ "%.3f"|format(m.y) }}
+{% else %}
+{{ "G03" if m.dir == "ccw" else "G02" }} X{{ "%.3f"|format(m.x) }} Y{{ "%.3f"|format(m.y) }} I{{ "%.3f"|format(m.cx - ns.px) }} J{{ "%.3f"|format(m.cy - ns.py) }}
+{% endif %}
+{% set ns.px = m.x %}
+{% set ns.py = m.y %}
+{% endfor %}
+G40 G01 X{{ "%.3f"|format(p0.ax) }} Y{{ "%.3f"|format(p0.ay) }}
+G00 Z{{ "%.3f"|format(setup_clearance) }}
+{% endfor %}
 {% elif op.kind in ("face_mill", "pocket_rect", "pocket_circle", "slot") %}
 (2.5D MILLING SKELETON - {{ op.kind | upper }} AT X{{ "%.3f"|format(op.center_x | default(op.start_x | default(0.0))) }} Y{{ "%.3f"|format(op.center_y | default(op.start_y | default(0.0))) }} DEPTH={{ "%.3f"|format(op.depth | default(op.start_z | default(0.0))) }})
 (TODO IN CAM OR MACRO: GENERATE EXACT STEP-OVER TOOLPATH FOR {{ op.title }})

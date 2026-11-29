@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-AI_SOURCES = {"extraction", "reextract", "self_heal", "critic", "complex_code", "sketch"}
+AI_SOURCES = {"extraction", "vector", "reextract", "self_heal", "critic", "complex_code", "sketch"}
 IGNORED = {"confidence", "source_note", "drawing_metadata", "missing_dimensions", "schema_version", "input_source",
            "ambiguities", "code", "requires_complex_3d_fallback"}
 NUM_TOL = 1e-6

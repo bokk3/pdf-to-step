@@ -25,6 +25,7 @@ from app.schemas.part_spec import (
     BossCircle,
     BossRect,
     Complex3D,
+    Contour,
     DFMIssue,
     DFMReport,
     FeatureBuildStatus,
@@ -123,6 +124,8 @@ def callout_coverage(spec: PartSpec, texts: list[str]) -> list[DFMIssue]:
             radii.add(round(f.corner_radius, 3))
         if isinstance(f, Slot):
             radii.add(round(f.width / 2, 3))
+        if isinstance(f, Contour):
+            radii |= {round(math.hypot(g.x - g.cx, g.y - g.cy), 2) for g in f.segments if g.type == "arc"}
         for d in dias:
             dia_counts[round(d, 3)] = dia_counts.get(round(d, 3), 0) + n
 
@@ -374,6 +377,20 @@ def dfm_rules(spec: PartSpec, s: Settings) -> list[DFMIssue]:
             fps.append(_Footprint(f.id, f.face, "rect", (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2,
                                   (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2, None if through else depth))
             corner_rule(f.id, f.corner_radius, depth, len(f.points_2d))
+
+        elif isinstance(f, Contour):
+            r_lim, sharp = f.tool_limit()
+            if f.mode == "pocket":
+                x0_, y0_, x1_, y1_ = f.bbox()
+                fps.append(_Footprint(f.id, f.face, "rect", (x0_ + x1_) / 2, (y0_ + y1_) / 2, (x1_ - x0_) / 2,
+                                      (y1_ - y0_) / 2, None if through else depth))
+            if sharp:
+                corner_rule(f.id, 0.0, depth, sharp)
+            elif r_lim is not None:
+                corner_rule(f.id, r_lim, depth, 1)
+            if f.mode == "island" and thick - depth < wall_min:
+                issues.append(DFMIssue(code="THIN_FLOOR", severity=Severity.warning, feature_id=f.id,
+                                       message=f"Restdikte rond het eiland {thick - depth:.2f} mm < {wall_min} mm."))
 
         elif isinstance(f, Slot):
             r = f.width / 2

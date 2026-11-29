@@ -118,6 +118,25 @@ export interface PocketPolygon extends FeatureBase, Cut {
   corner_radius: number
 }
 
+/** v6.1: one move of a closed contour (line or arc to x, y; arcs carry their centre) */
+export interface ContourSegment {
+  type: 'line' | 'arc'
+  x: number
+  y: number
+  cx?: number | null
+  cy?: number | null
+  dir?: 'cw' | 'ccw' | null
+}
+
+/** v6.1: exact free contour from the drawing vectors. pocket = inside removed; island = outside lowered by depth */
+export interface Contour extends FeatureBase, Cut {
+  type: 'contour'
+  mode: 'pocket' | 'island'
+  start_x: number
+  start_y: number
+  segments: ContourSegment[]
+}
+
 export interface Slot extends FeatureBase, Cut {
   type: 'slot'
   start_x: number
@@ -172,6 +191,7 @@ export type Feature =
   | PocketRect
   | PocketCircle
   | PocketPolygon
+  | Contour
   | Slot
   | BossRect
   | BossCircle
@@ -336,7 +356,7 @@ export interface JobSummary {
 
 export interface SpecVersion {
   version: number
-  source: 'extraction' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch' | 'template' | 'manual'
+  source: 'extraction' | 'vector' | 'reextract' | 'self_heal' | 'critic' | 'complex_code' | 'user_edit' | 'dxf' | 'step' | 'sketch' | 'template' | 'manual'
   reason: string
   created_at: number
 }

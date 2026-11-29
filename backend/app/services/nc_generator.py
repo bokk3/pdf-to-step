@@ -164,6 +164,7 @@ def render_nc_code(
         "operations": plan.operations,
         "hole_patterns": plan.hole_patterns,
         "hole_patterns_map": hole_patterns_map,
+        "contour_programs": plan.contour_programs,
     }
 
     tpl_name = "heidenhain_tnc.h.j2" if profile.dialect == "heidenhain_klartext" else "iso_gcode.nc.j2"

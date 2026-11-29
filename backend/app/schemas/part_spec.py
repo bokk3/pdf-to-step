@@ -269,6 +269,139 @@ class PocketPolygon(_FeatureBase, _Cut):
     corner_radius: float = Field(0.0, ge=0)
 
 
+class ContourSegment(_Model):
+    """One move of a closed contour: straight line or circular arc to (x, y); arcs carry their centre."""
+
+    type: Literal["line", "arc"]
+    x: float
+    y: float
+    cx: float | None = None
+    cy: float | None = None
+    dir: Literal["cw", "ccw"] | None = None
+
+    @model_validator(mode="after")
+    def _arc_fields(self) -> "ContourSegment":
+        if self.type == "arc" and (self.cx is None or self.cy is None or self.dir is None):
+            raise ValueError("arc segment needs cx, cy and dir")
+        return self
+
+
+class Contour(_FeatureBase, _Cut):
+    """v6.1: free 2D contour of lines and arcs (exact geometry read from the drawing's vectors).
+
+    ``mode = "pocket"``: the inside is removed to ``depth`` (or through).
+    ``mode = "island"``: everything OUTSIDE the contour (within the stock outline) is lowered by ``depth`` - a
+    raised island / contour boss as in contour-milling exercises.
+    Coordinates are face coordinates, the contour is closed (last end point == start).
+    """
+
+    type: Literal["contour"] = "contour"
+    mode: Literal["pocket", "island"] = "pocket"
+    start_x: float
+    start_y: float
+    segments: list[ContourSegment] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _closed(self) -> "Contour":
+        sx, sy = self.start_x, self.start_y
+        px, py = sx, sy
+        for i, s in enumerate(self.segments):
+            if s.type == "arc":
+                r0 = math.hypot(px - s.cx, py - s.cy)
+                r1 = math.hypot(s.x - s.cx, s.y - s.cy)
+                if r0 < 1e-6 or abs(r0 - r1) > 0.02 + 0.005 * max(r0, r1):
+                    raise ValueError(f"{self.id}: arc segment {i + 1} start/end are not on one circle "
+                                     f"(r {r0:.3f} vs {r1:.3f})")
+            px, py = s.x, s.y
+        if math.hypot(px - sx, py - sy) > 0.02:
+            raise ValueError(f"{self.id}: contour is not closed (ends at ({px:g}, {py:g}), starts at ({sx:g}, {sy:g}))")
+        if self.mode == "island" and self.through_all:
+            raise ValueError(f"{self.id}: an island needs a depth (height), not through_all")
+        return self
+
+    def polyline(self, step: float = 0.5) -> list[XY]:
+        """Closed outline sampled every ``step`` mm along arcs (first point not repeated)."""
+        pts: list[XY] = [(self.start_x, self.start_y)]
+        px, py = self.start_x, self.start_y
+        for s in self.segments:
+            if s.type == "line":
+                pts.append((s.x, s.y))
+            else:
+                a0 = math.atan2(py - s.cy, px - s.cx)
+                a1 = math.atan2(s.y - s.cy, s.x - s.cx)
+                r = (math.hypot(px - s.cx, py - s.cy) + math.hypot(s.x - s.cx, s.y - s.cy)) / 2
+                sweep = (a1 - a0) % (2 * math.pi) if s.dir == "ccw" else -((a0 - a1) % (2 * math.pi))
+                if abs(sweep) < 1e-9:
+                    sweep = 2 * math.pi if s.dir == "ccw" else -2 * math.pi
+                n = max(2, int(abs(sweep) * r / step) + 1)
+                pts.extend((s.cx + r * math.cos(a0 + sweep * k / n), s.cy + r * math.sin(a0 + sweep * k / n))
+                           for k in range(1, n + 1))
+            px, py = s.x, s.y
+        if len(pts) > 1 and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) < 1e-6:
+            pts.pop()
+        return pts
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        pts = self.polyline(0.25)
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def tool_limit(self) -> tuple[float | None, int]:
+        """(smallest arc radius the cutter must fit, number of sharp corners it cannot reach).
+
+        Pocket: the cutter runs inside the loop - arcs whose centre is inside and corners pointing outward (convex
+        corners of the region) limit it. Island: the cutter runs outside - the reverse.
+        """
+        pts_area = _poly_area(self.polyline(1.0))
+        ccw_loop = pts_area > 0
+        r_min = self.min_inside_radius()
+        # tangent directions in / out of every vertex
+        moves = []
+        px, py = self.start_x, self.start_y
+        for s in self.segments:
+            if s.type == "line":
+                d = math.atan2(s.y - py, s.x - px)
+                moves.append((d, d))
+            else:
+                sign = 1 if s.dir == "ccw" else -1
+                a0 = math.atan2(py - s.cy, px - s.cx)
+                a1 = math.atan2(s.y - s.cy, s.x - s.cx)
+                moves.append((a0 + sign * math.pi / 2, a1 + sign * math.pi / 2))
+            px, py = s.x, s.y
+        sharp = 0
+        for i in range(len(moves)):
+            out_dir = moves[i][1]
+            in_dir = moves[(i + 1) % len(moves)][0]
+            turn = (in_dir - out_dir + math.pi) % (2 * math.pi) - math.pi
+            if abs(turn) < math.radians(3):
+                continue  # tangent junction
+            convex_for_region = (turn > 0) == ccw_loop
+            if convex_for_region == (self.mode == "pocket"):
+                sharp += 1
+        return r_min, sharp
+
+    def min_inside_radius(self) -> float | None:
+        """Smallest concave (tool-limiting) arc radius of a pocket - or of the material side for an island."""
+        out = None
+        area = _poly_area(self.polyline(1.0))
+        for s in self.segments:
+            if s.type != "arc":
+                continue
+            r = math.hypot(s.x - s.cx, s.y - s.cy)
+            ccw_loop = area > 0
+            # an arc that turns the same way as the loop has its centre inside the enclosed region: a pocket cutter
+            # must fit in it; for an island (cutter outside) the arcs turning the other way limit the tool
+            centre_inside = (s.dir == "ccw") == ccw_loop
+            limiting = centre_inside if self.mode == "pocket" else not centre_inside
+            if limiting and (out is None or r < out):
+                out = r
+        return out
+
+
+def _poly_area(pts: list[XY]) -> float:
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+
+
 class Slot(_FeatureBase, _Cut):
     type: Literal["slot"] = "slot"
     start_x: float
@@ -344,10 +477,11 @@ class Complex3D(_FeatureBase):
 
 
 Feature = Annotated[
-    Union[Hole, PocketRect, PocketCircle, PocketPolygon, Slot, BossRect, BossCircle, StepCut, AngledFaceCut, Complex3D],
+    Union[Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, BossRect, BossCircle, StepCut, AngledFaceCut,
+          Complex3D],
     Field(discriminator="type"),
 ]
-CUT_TYPES = (Hole, PocketRect, PocketCircle, PocketPolygon, Slot, StepCut)
+CUT_TYPES = (Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, StepCut)
 
 
 # --------------------------------------------------------------------------- #

@@ -63,6 +63,10 @@ const FIELDS: Record<FeatureType, FieldDef[]> = {
     FACE, { key: 'points_2d', label: 'punten x, y; …', kind: 'points', wide: true },
     { key: 'corner_radius', label: 'hoek R', kind: 'num' }, DEPTH, THRU,
   ],
+  contour: [
+    FACE, { key: 'mode', label: 'soort', kind: 'enum', options: ['pocket', 'island'] }, DEPTH, THRU,
+    { key: 'start_x', key2: 'start_y', label: 'start x, y', kind: 'pair' },
+  ],
   slot: [
     FACE, { key: 'start_x', key2: 'start_y', label: 'start x, y', kind: 'pair' },
     { key: 'end_x', key2: 'end_y', label: 'eind x, y', kind: 'pair' },
@@ -97,6 +101,11 @@ const TEMPLATES: { [K in FeatureType]: Omit<Extract<Feature, { type: K }>, 'id'>
     type: 'pocket_polygon', face: 'top', points_2d: [[10, 10], [30, 10], [20, 25]], corner_radius: 2, depth: 3,
     through_all: false, confidence: 1,
   },
+  contour: {
+    type: 'contour', face: 'top', mode: 'pocket', start_x: 10, start_y: 10, depth: 3, through_all: false, confidence: 1,
+    segments: [{ type: 'line', x: 30, y: 10 }, { type: 'arc', x: 30, y: 30, cx: 30, cy: 20, dir: 'ccw' },
+      { type: 'line', x: 10, y: 30 }, { type: 'line', x: 10, y: 10 }],
+  },
   slot: { type: 'slot', face: 'top', start_x: 10, start_y: 10, end_x: 30, end_y: 10, width: 6, depth: 3, through_all: false, confidence: 1 },
   boss_rect: {
     type: 'boss_rect', face: 'top', center_x: 30, center_y: 20, length_x: 20, width_y: 10, height: 5, corner_radius: 0,
@@ -109,12 +118,12 @@ const TEMPLATES: { [K in FeatureType]: Omit<Extract<Feature, { type: K }>, 'id'>
 }
 
 const PREFIX: Record<FeatureType, string> = {
-  hole: 'H', pocket_rect: 'P', pocket_circle: 'P', pocket_polygon: 'P', slot: 'S', boss_rect: 'B', boss_circle: 'B',
+  hole: 'H', pocket_rect: 'P', pocket_circle: 'P', pocket_polygon: 'P', contour: 'C', slot: 'S', boss_rect: 'B', boss_circle: 'B',
   step_cut: 'SC', angled_face_cut: 'AF', complex_3d: 'X',
 }
 
 const TYPE_LABEL: Record<FeatureType, string> = {
-  hole: 'gat', pocket_rect: 'kamer ▭', pocket_circle: 'kamer ○', pocket_polygon: 'kamer ⬠', slot: 'sleuf',
+  hole: 'gat', pocket_rect: 'kamer ▭', pocket_circle: 'kamer ○', pocket_polygon: 'kamer ⬠', contour: 'contour ⌇', slot: 'sleuf',
   boss_rect: 'nok ▭', boss_circle: 'nok ○', step_cut: 'stap', angled_face_cut: 'schuin vlak', complex_3d: '3D (AI)',
 }
 

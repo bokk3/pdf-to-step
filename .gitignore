@@ -35,3 +35,6 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# school exercise PDFs / comparisons (local only, never commit)
+docs/Examples/

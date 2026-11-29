@@ -197,6 +197,8 @@ class LLMClient(Protocol):
                                     error_log: str | None, trace: LLMTrace) -> str: ...
 
     async def identify_title_blocks(self, images: list[ExtractionImage], trace: LLMTrace) -> list[dict]: ...
+    async def interpret_vector_drawing(self, reading, images: list[ExtractionImage], trace: LLMTrace,
+                                       filename: str = "", hint: str | None = None) -> dict | None: ...
     async def ping(self) -> dict[str, Any]: ...
 
     async def release_files(self, job_dir: Path) -> int: ...
@@ -641,6 +643,24 @@ class DeepSeekClient:
 
         return await self._json(self.s.deepseek_code_model, build, "complex_code", trace, validate)
 
+    async def interpret_vector_drawing(self, reading, images: list[ExtractionImage], trace: LLMTrace,
+                                       filename: str = "", hint: str | None = None) -> dict | None:
+        """v6.1 semantic step: the geometry is already exact (vector reader); the model only labels the loops."""
+        from app.services.vector_semantics import SEMANTICS_SYSTEM, reading_digest, validate_semantics
+
+        digest = reading_digest(reading)
+
+        async def build():
+            content = [{"type": "text", "text": f"Drawing file: {filename}\n\n=== VECTOR READING ===\n{digest}\n"}]
+            content += await self._image_parts(images)
+            if hint:
+                content.append({"type": "text", "text": f"OPERATOR HINT (authoritative, may be Dutch): {hint}"})
+            content.append({"type": "text", "text": "Return the json now."})
+            return [{"role": "system", "content": SEMANTICS_SYSTEM}, {"role": "user", "content": content}]
+
+        return await self._json(self.s.deepseek_vision_model, build, "vector_semantics", trace,
+                                lambda obj: validate_semantics(obj, reading), thinking=self.s.deepseek_thinking)
+
     async def identify_title_blocks(self, images: list[ExtractionImage], trace: LLMTrace) -> list[dict]:
         """v1.5 §2.5 scanned-batch fallback: ONE flash call over low-res title-block crops; labels are page_<i>."""
         system = ("You read title blocks of scanned technical drawings. For every image (label page_<index>) return "
@@ -683,8 +703,9 @@ class MockDeepSeekClient:
     """Deterministic stand-in: returns ``<stem>.part_spec.json`` from the fixture dirs."""
 
     def __init__(self, fixture_dirs: list[Path] | None = None, critic_verdict: str = "match",
-                 fake_complex_code: bool = False):
+                 fake_complex_code: bool = False, vector_defaults: bool = False):
         self.fixture_dirs = fixture_dirs or []
+        self.vector_defaults = vector_defaults
         self.critic_verdict = critic_verdict
         self.fake_complex_code = fake_complex_code
         self.calls: list[str] = []
@@ -739,6 +760,20 @@ class MockDeepSeekClient:
                 f"result = Pos({lo[0]}, {lo[1]}, {lo[2]}) * Box({size[0]}, {size[1]}, {size[2]}, "
                 "align=(Align.MIN, Align.MIN, Align.MIN))\n")
 
+    async def interpret_vector_drawing(self, reading, images, trace, filename: str = "",
+                                       hint: str | None = None) -> dict | None:
+        """Offline: None (= legacy fixture / placeholder extraction) unless ``vector_defaults``; then {} (vector
+        geometry with the deterministic default semantics) when no fixture spec exists for the file."""
+        self.calls.append("vector_semantics")
+        if not self.vector_defaults:
+            return None
+        for d in self.fixture_dirs:
+            if (d / f"{Path(filename).stem}.part_spec.json").exists():
+                return None
+        if hint:
+            self.hints.append(hint)
+        return {}
+
     async def identify_title_blocks(self, images, trace) -> list[dict]:
         self.calls.append("title_blocks")
         return []  # offline: scanned pages stay ungrouped (one part per page run)
@@ -755,4 +790,4 @@ def make_client(settings: Settings) -> LLMClient:
         return DeepSeekClient(settings)
     from app.config import BACKEND_DIR
 
-    return MockDeepSeekClient([BACKEND_DIR / "tests" / "fixtures"])
+    return MockDeepSeekClient([BACKEND_DIR / "tests" / "fixtures"], vector_defaults=True)

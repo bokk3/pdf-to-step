@@ -47,6 +47,7 @@ OpKind = Literal[
     "pocket_rect",
     "pocket_circle",
     "slot",
+    "contour",
     "spot_drill",
     "drill",
     "peck_drill",
@@ -107,6 +108,12 @@ class MachiningOperation(BaseModel):
     diameter: float = 0.0
     length: float = 0.0
     width: float = 0.0
+
+    # v6.1 free contour (Heidenhain SL cycles 14/20/22/23/24 + contour LBLs; ISO: compensated profile passes)
+    contour_lbls: list[int] = Field(default_factory=list)  # first = pocket boundary, further = islands
+    contour_mode: str = "pocket"  # pocket | island
+    contour_path: list[dict] = Field(default_factory=list)  # [{"type": "start"|"line"|"arc", x, y, cx?, cy?, dir?}]
+    depth_steps: list[float] = Field(default_factory=list)  # ISO profile pass levels (negative Z)
 
     # Hole / tapping fields
     pattern_lbl: int | None = None

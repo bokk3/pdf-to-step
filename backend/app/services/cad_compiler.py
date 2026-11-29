@@ -28,6 +28,7 @@ from build123d import (
     Compound,
     Cone,
     Cylinder,
+    Edge,
     Face as BFace,
     Location,
     Plane,
@@ -49,6 +50,7 @@ from app.schemas.part_spec import (
     BossCircle,
     BossRect,
     Complex3D,
+    Contour,
     EdgeTreatment,
     FeatureBuildStatus,
     Hole,
@@ -221,6 +223,53 @@ def pocket_polygon_tools(p: PocketPolygon, frame: FaceFrame, current: Shape) -> 
     return [_prism(face, _depth(p, frame, current), frame, 0.0, 0.0)]
 
 
+def contour_face(c: Contour, v_sign: float = 1.0) -> BFace:
+    """Planar face of a closed line / arc contour in local (u, v_sign * v) coordinates.
+
+    Arcs are built through their computed mid point, so consecutive edges share exactly the given end points and
+    the wire always closes.
+    """
+    def P(x: float, y: float) -> Vector:
+        return Vector(x, v_sign * y, 0)
+
+    edges = []
+    px, py = c.start_x, c.start_y
+    for s in c.segments:
+        if s.type == "line":
+            if math.hypot(s.x - px, s.y - py) > 1e-6:
+                edges.append(Edge.make_line(P(px, py), P(s.x, s.y)))
+        else:
+            r = (math.hypot(px - s.cx, py - s.cy) + math.hypot(s.x - s.cx, s.y - s.cy)) / 2
+            a0 = math.atan2(py - s.cy, px - s.cx)
+            a1 = math.atan2(s.y - s.cy, s.x - s.cx)
+            sweep = (a1 - a0) % (2 * math.pi) if s.dir == "ccw" else -((a0 - a1) % (2 * math.pi))
+            if abs(sweep) < 1e-9:  # full circle: two halves
+                sweep = 2 * math.pi if s.dir == "ccw" else -2 * math.pi
+            pts = [(s.cx + r * math.cos(a0 + sweep * t), s.cy + r * math.sin(a0 + sweep * t)) for t in (0.25, 0.5, 0.75)]
+            if abs(sweep) > 1.5 * math.pi:
+                edges.append(Edge.make_three_point_arc(P(px, py), P(*pts[0]), P(*pts[1])))
+                edges.append(Edge.make_three_point_arc(P(*pts[1]), P(*pts[2]), P(s.x, s.y)))
+            else:
+                edges.append(Edge.make_three_point_arc(P(px, py), P(*pts[1]), P(s.x, s.y)))
+        px, py = s.x, s.y
+    if math.hypot(px - c.start_x, py - c.start_y) > 1e-6:  # close tiny export gaps exactly
+        edges.append(Edge.make_line(P(px, py), P(c.start_x, c.start_y)))
+    return BFace(Wire(edges))  # orientation is irrelevant: _prism extrudes along an explicit direction
+
+
+def contour_tools(c: Contour, frame: FaceFrame, current: Shape) -> list[Shape]:
+    face = contour_face(c, frame.v_sign)
+    if c.mode == "pocket":
+        return [_prism(face, _depth(c, frame, current), frame, 0.0, 0.0)]
+    # island: a frame around the whole face minus the contour, lowered by `depth`
+    (u0, u1), (v0, v1) = frame.u_range, frame.v_range
+    m = 2.0
+    outer = Pos((u0 + u1) / 2, frame.v_sign * (v0 + v1) / 2) * Rectangle(u1 - u0 + 2 * m, v1 - v0 + 2 * m)
+    ring = _prism(outer, float(c.depth), frame, 0.0, 0.0)
+    core = _prism(face, float(c.depth) + 2 * EPS, frame, 0.0, 0.0)
+    return [ring.cut(core)]
+
+
 def slot_tools(s: Slot, frame: FaceFrame, current: Shape) -> list[Shape]:
     cx, cy = (s.start_x + s.end_x) / 2, (s.start_y + s.end_y) / 2
     angle = math.degrees(math.atan2(s.end_y - s.start_y, s.end_x - s.start_x))
@@ -264,6 +313,7 @@ CUT_BUILDERS: dict[type, Callable] = {
     PocketRect: pocket_rect_tools,
     PocketCircle: pocket_circle_tools,
     PocketPolygon: pocket_polygon_tools,
+    Contour: contour_tools,
     Slot: slot_tools,
     Hole: hole_tools,
 }
@@ -348,8 +398,15 @@ def compile_part(spec: PartSpec, complex_runner: ComplexRunner | None = None, st
         if isinstance(f, (BossRect, BossCircle)):
             run(f.id, "deterministic", lambda f=f: _union(current, boss_tool(f, frames[f.face]), f.id))
 
-    order = {AngledFaceCut: -1, StepCut: 0, PocketRect: 1, PocketCircle: 1, PocketPolygon: 1, Slot: 2, Hole: 3}
-    cuts = sorted((f for f in spec.features if isinstance(f, (*CUT_TYPES, AngledFaceCut))), key=lambda f: order[type(f)])
+    order = {AngledFaceCut: -1, StepCut: 0, PocketRect: 1, PocketCircle: 1, PocketPolygon: 1, Contour: 1, Slot: 2,
+             Hole: 3}
+
+    def rank(f) -> float:
+        if isinstance(f, Contour) and f.mode == "island":
+            return 0.5  # the island level is cut before the pockets / holes that sit on it
+        return order[type(f)]
+
+    cuts = sorted((f for f in spec.features if isinstance(f, (*CUT_TYPES, AngledFaceCut))), key=rank)
     for f in cuts:
         builder = CUT_BUILDERS[type(f)]
         run(f.id, "deterministic", lambda f=f, b=builder: _cut(current, b(f, frames[f.face], current), f.id))

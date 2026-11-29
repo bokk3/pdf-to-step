@@ -25,6 +25,7 @@ from app.schemas.nc_program import (
 )
 from app.schemas.part_spec import (
     Complex3D,
+    Contour,
     DFMReport,
     Hole,
     PartSpec,
@@ -69,6 +70,7 @@ class NCPlan:
     has_tilted_planes: bool
     operations: list[MachiningOperation] = field(default_factory=list)
     hole_patterns: list[HolePattern] = field(default_factory=list)
+    contour_programs: list[dict] = field(default_factory=list)  # {lbl, description, comp: RL|RR, moves}
     used_tools: list[UsedToolSummary] = field(default_factory=list)
     safety: SafetyCheckResult = field(default_factory=lambda: SafetyCheckResult(passed=True))
 
@@ -370,6 +372,125 @@ def plan_nc_operations(
     # Filter features belonging to this setup (preserve datum/top first, then tilted/side planes)
     setup_features = [f for f in spec.features if (f.face in setup_faces or isinstance(f, Complex3D))]
     setup_features.sort(key=lambda f: (0 if f.face in ("top", "bottom") else 1, f.face, f.id))
+
+    # --- 2a. v6.1 contour work: steps / islands set the levels first, then free contour pockets ---
+    contour_programs: list[dict] = []
+    next_contour_lbl = [1]
+
+    def _contour_lbl(desc: str, comp: str, moves: list[dict]) -> int:
+        lbl = next_contour_lbl[0]
+        next_contour_lbl[0] = lbl + 1 if lbl + 1 < 10 else max(lbl + 1, 50)  # 1-9 (hole patterns start at 10), then 50+
+        contour_programs.append({"lbl": lbl, "description": desc, "comp": comp, "moves": moves})
+        return lbl
+
+    def _ccw(moves: list[dict]) -> list[dict]:
+        """Moves counter-clockwise (SL rule: CCW + RL = pocket, CCW + RR = island)."""
+        pts: list[tuple[float, float]] = []
+        for i, m in enumerate(moves):
+            if m["type"] == "arc" and i > 0:  # sample arcs: a kidney has only 4 vertices
+                p = moves[i - 1]
+                a0 = math.atan2(p["y"] - m["cy"], p["x"] - m["cx"])
+                a1 = math.atan2(m["y"] - m["cy"], m["x"] - m["cx"])
+                r = math.hypot(m["x"] - m["cx"], m["y"] - m["cy"])
+                sw = (a1 - a0) % (2 * math.pi) if m["dir"] == "ccw" else -((a0 - a1) % (2 * math.pi))
+                pts += [(m["cx"] + r * math.cos(a0 + sw * k / 8), m["cy"] + r * math.sin(a0 + sw * k / 8)) for k in range(1, 8)]
+            pts.append((m["x"], m["y"]))
+        area = 0.5 * sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+                         for i in range(len(pts)))
+        if area >= 0:
+            return moves
+        rev = [{"type": "start", "x": moves[-1]["x"], "y": moves[-1]["y"]}]
+        for i in range(len(moves) - 1, 0, -1):
+            m = moves[i]
+            prev = moves[i - 1]
+            if m["type"] == "arc":
+                rev.append({"type": "arc", "x": prev["x"], "y": prev["y"], "cx": m["cx"], "cy": m["cy"],
+                            "dir": "cw" if m["dir"] == "ccw" else "ccw"})
+            else:
+                rev.append({"type": "line", "x": prev["x"], "y": prev["y"]})
+        return rev
+
+    def _rect_moves(xa: float, ya: float, xb: float, yb: float) -> list[dict]:
+        return [{"type": "start", "x": xa, "y": ya}, {"type": "line", "x": xb, "y": ya}, {"type": "line", "x": xb, "y": yb},
+                {"type": "line", "x": xa, "y": yb}, {"type": "line", "x": xa, "y": ya}]
+
+    def _contour_op(feat_id: str, face: str, title: str, comment: str, lbls: list[int], mode: str, path: list[dict],
+                    depth: float, max_dia: float, desc: str) -> None:
+        tool, is_ph = resolver.endmill(max_dia, depth, desc)
+        cp = compute_cutting_params(kind="pocket_rect", material_group=mat_grp, diameter_mm=tool.diameter_mm,
+                                    flutes=tool.flutes, profile=profile)
+        tnum = _register_tool(tool, is_ph, cp.rpm, cp.feed)
+        steps, z = [], 0.0
+        while z > -depth + 1e-6:
+            z = max(z - cp.stepdown, -depth)
+            steps.append(round(z, 3))
+        # ISO lead-in: approach the start point square to the first move, from the side the cutter works on
+        p0, m1 = path[0], path[1]
+        if m1["type"] == "arc":
+            sgn = 1 if m1["dir"] == "ccw" else -1
+            rx, ry = p0["x"] - m1["cx"], p0["y"] - m1["cy"]
+            tx, ty = -sgn * ry, sgn * rx
+        else:
+            tx, ty = m1["x"] - p0["x"], m1["y"] - p0["y"]
+        tl = math.hypot(tx, ty) or 1.0
+        left = (-ty / tl, tx / tl)
+        side = 1.0 if mode == "pocket" else -1.0  # CCW path: pocket material side is left (G41), island right (G42)
+        off = tool.diameter_mm / 2 + 1.0
+        path = [{**p0, "ax": round(p0["x"] + side * left[0] * off, 3), "ay": round(p0["y"] + side * left[1] * off, 3)}] + path[1:]
+        operations.append(MachiningOperation(
+            kind="contour", title=title, comment=comment, feature_id=feat_id, face=face,
+            tool_id="T99" if is_ph else tool.id, tool_number=tnum, tool_description=tool.name,
+            tool_diameter_mm=tool.diameter_mm, is_placeholder_tool=is_ph, rpm=cp.rpm, feed=cp.feed,
+            plunge_feed=cp.plunge_feed, finish_feed=cp.finish_feed, depth=round(depth, 3), stepdown=cp.stepdown,
+            surface_z=0.0, contour_lbls=lbls, contour_mode=mode, contour_path=path, depth_steps=steps,
+            side_allowance_expr="+0.2", floor_allowance_expr="+0.2"))
+
+    for feat in setup_features:
+        if feat.face not in ("top", "bottom"):
+            continue
+        fr_ = frs[feat.face]
+        (fu0, fu1), (fv0, fv1) = fr_.u_range, fr_.v_range
+        if type(feat).__name__ == "StepCut":
+            m = 12.0  # open edges: the boundary runs past the stock so the cutter clears them
+            xa = feat.x_min - m if feat.x_min <= fu0 + 1e-6 else feat.x_min
+            xb = feat.x_max + m if feat.x_max >= fu1 - 1e-6 else feat.x_max
+            ya = feat.y_min - m if feat.y_min <= fv0 + 1e-6 else feat.y_min
+            yb = feat.y_max + m if feat.y_max >= fv1 - 1e-6 else feat.y_max
+            path = _rect_moves(xa, ya, xb, yb)
+            lbl = _contour_lbl(f"STAP {feat.id} (open kamer)", "RL", path)
+            max_dia = 2 * feat.corner_radius if feat.corner_radius > 0 else min(xb - xa, yb - ya)
+            _contour_op(feat.id, feat.face, f"STAP {feat.id} UITRUIMEN (SL)", f"Open stap diepte {feat.depth:g} mm",
+                        [lbl], "pocket", path, float(feat.depth), max_dia, f"Vingerfrees stap {feat.id}")
+            if feat.corner_radius <= 0 and (xa > fu0 or xb < fu1) and (ya > fv0 or yb < fv1):
+                warnings.append(f"Stap {feat.id}: scherpe binnenhoek (R0) - de frees laat een radius achter.")
+        elif isinstance(feat, Contour) and feat.mode == "island":
+            path = [{"type": "start", "x": feat.start_x, "y": feat.start_y}] + [g.model_dump(exclude_none=True)
+                                                                                for g in feat.segments]
+            r_lim, sharp = feat.tool_limit()
+            max_dia = 2 * r_lim if (r_lim and not sharp) else 20.0
+            frame_m = max(12.0, max_dia)
+            outer = _rect_moves(fu0 - frame_m, fv0 - frame_m, fu1 + frame_m, fv1 + frame_m)
+            l_out = _contour_lbl(f"EILAND {feat.id}: KADER (kamer rond het werkstuk)", "RL", outer)
+            l_isl = _contour_lbl(f"EILAND {feat.id}: CONTOUR", "RR", _ccw(path))
+            if sharp:
+                warnings.append(f"Eiland {feat.id}: {sharp} scherpe binnenhoek(en) rond het eiland - frees laat radius achter.")
+            _contour_op(feat.id, feat.face, f"EILAND {feat.id} VRIJFREZEN (SL)",
+                        f"Omgeving {float(feat.depth):g} mm verlagen, eiland blijft staan", [l_out, l_isl], "island",
+                        _ccw(path), float(feat.depth), max_dia, f"Vingerfrees eiland {feat.id}")
+    for feat in setup_features:
+        if isinstance(feat, Contour) and feat.mode == "pocket" and feat.face in ("top", "bottom"):
+            depth_c, through_c = _feature_depth(feat)
+            eff = depth_c + (0.5 if through_c else 0.0)
+            path = _ccw([{"type": "start", "x": feat.start_x, "y": feat.start_y}] +
+                        [g.model_dump(exclude_none=True) for g in feat.segments])
+            r_lim, sharp = feat.tool_limit()
+            x0c, y0c, x1c, y1c = feat.bbox()
+            max_dia = 2 * r_lim if (r_lim and not sharp) else 0.4 * min(x1c - x0c, y1c - y0c)
+            if sharp:
+                warnings.append(f"Contourkamer {feat.id}: {sharp} scherpe binnenhoek(en) - frees laat radius achter.")
+            lbl = _contour_lbl(f"CONTOURKAMER {feat.id}", "RL", path)
+            _contour_op(feat.id, feat.face, f"CONTOURKAMER {feat.id} (SL)", f"Diepte {eff:g} mm", [lbl], "pocket",
+                        path, eff, max_dia, f"Vingerfrees contourkamer {feat.id}")
 
     # --- 2. 2.5D Milling features (pockets & slots) ---
     for feat in setup_features:
@@ -826,6 +947,7 @@ def plan_nc_operations(
         has_tilted_planes=has_tilted_ops,
         operations=operations,
         hole_patterns=hole_patterns,
+        contour_programs=contour_programs,
         used_tools=used_tools,
         safety=SafetyCheckResult(
             passed=len(blocking_errors) == 0,

@@ -24,6 +24,7 @@ from app.schemas.part_spec import (
     PartSpec,
     PocketCircle,
     PocketPolygon,
+    Contour,
     PocketRect,
     Slot,
     StepCut,
@@ -73,7 +74,7 @@ def needs_softjaws(spec: PartSpec) -> bool:
         side = f.face not in ("top", "bottom")
         if isinstance(f, (StepCut, AngledFaceCut)):
             return True
-        if side and isinstance(f, (BossRect, BossCircle, PocketRect, PocketCircle, PocketPolygon, Slot)):
+        if side and isinstance(f, (BossRect, BossCircle, PocketRect, PocketCircle, PocketPolygon, Contour, Slot)):
             return True
     return False
 

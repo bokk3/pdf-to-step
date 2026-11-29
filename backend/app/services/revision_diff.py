@@ -100,6 +100,9 @@ def _anchor(spec: PartSpec, f, frs) -> np.ndarray | None:
     if isinstance(f, PocketPolygon):
         xs, ys = zip(*f.points_2d)
         return fr.point(sum(xs) / len(xs), sum(ys) / len(ys))
+    if getattr(f, "type", "") == "contour":
+        x0, y0, x1, y1 = f.bbox()
+        return fr.point((x0 + x1) / 2, (y0 + y1) / 2)
     x, y = f.positions()[0]
     return fr.point(x, y)
 

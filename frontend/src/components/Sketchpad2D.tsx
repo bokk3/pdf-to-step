@@ -5,6 +5,7 @@ import type { DFMReport, Face, Feature, PartSpec } from '../types/partSpec'
 import { REVIEW_CONFIDENCE_THRESHOLD } from '../types/partSpec'
 import BoltCircleModal from './BoltCircleModal'
 import SketchpadToolbar, { type AddKind } from './SketchpadToolbar'
+import { contourPoints } from './SpecPreview2D'
 
 type Pt = [number, number]
 type Drag =
@@ -315,6 +316,10 @@ export default function Sketchpad2D(p: Props) {
       case 'pocket_polygon':
         out.push(<polygon key="pg" points={f.points_2d.map((q) => m(q as Pt)).map(([u, v]) => `${u},${Y(v)}`).join(' ')} {...common} />)
         break
+      case 'contour':
+        out.push(<polygon key="ct" points={contourPoints(f).map((q) => m(q as Pt)).map(([u, v]) => `${u},${Y(v)}`).join(' ')}
+          {...common} />)
+        break
       case 'step_cut': {
         const pts = [[f.x_min, f.y_min], [f.x_max, f.y_min], [f.x_max, f.y_max], [f.x_min, f.y_max]].map((q) => m(q as Pt))
         out.push(<polygon key="st" points={pts.map(([u, v]) => `${u},${Y(v)}`).join(' ')} {...common} />)
@@ -491,7 +496,7 @@ export default function Sketchpad2D(p: Props) {
             {shapes(f, {})}
             {dfm.has(f.id) && (() => {
               const pts = featurePositions(f)
-              const q: Pt = pts[0] ?? ('start_x' in f ? [(f.start_x + f.end_x) / 2, (f.start_y + f.end_y) / 2] : 'x_min' in f ? [(f.x_min + f.x_max) / 2, (f.y_min + f.y_max) / 2] : [0, 0])
+              const q: Pt = pts[0] ?? (f.type === 'contour' ? [f.start_x, f.start_y] : 'end_x' in f ? [(f.start_x + f.end_x) / 2, (f.start_y + f.end_y) / 2] : 'x_min' in f ? [(f.x_min + f.x_max) / 2, (f.y_min + f.y_max) / 2] : [0, 0])
               const r = ('diameter' in f ? f.diameter / 2 : 'length_x' in f ? Math.hypot(f.length_x, f.width_y) / 2 : 'width' in f ? f.width : 5) + 1.5
               return (
                 <g pointerEvents="none">

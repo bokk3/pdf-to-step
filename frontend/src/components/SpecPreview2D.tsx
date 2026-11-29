@@ -38,8 +38,37 @@ export function stockBox(spec: PartSpec): { x0: number; y0: number; z0: number; 
   return { x0, y0, z0, x1: x0 + L, y1: y0 + W, z1: z0 + T }
 }
 
+/** v6.1: closed contour sampled into points (arcs every ~1 mm) */
+export function contourPoints(f: Extract<Feature, { type: 'contour' }>): XY[] {
+  const pts: XY[] = [[f.start_x, f.start_y]]
+  let px = f.start_x
+  let py = f.start_y
+  for (const s of f.segments) {
+    if (s.type === 'arc' && s.cx != null && s.cy != null) {
+      const r = Math.hypot(px - s.cx, py - s.cy)
+      const a0 = Math.atan2(py - s.cy, px - s.cx)
+      const a1 = Math.atan2(s.y - s.cy, s.x - s.cx)
+      const tau = 2 * Math.PI
+      let sw = s.dir === 'ccw' ? (((a1 - a0) % tau) + tau) % tau : -((((a0 - a1) % tau) + tau) % tau)
+      if (Math.abs(sw) < 1e-9) sw = s.dir === 'ccw' ? tau : -tau
+      const n = Math.max(2, Math.ceil(Math.abs(sw) * r))
+      for (let k = 1; k <= n; k++) pts.push([s.cx + r * Math.cos(a0 + (sw * k) / n), s.cy + r * Math.sin(a0 + (sw * k) / n)])
+    } else {
+      pts.push([s.x, s.y])
+    }
+    px = s.x
+    py = s.y
+  }
+  return pts
+}
+
 function xExtent(f: Feature): [number, number][] {
   switch (f.type) {
+    case 'contour': {
+      if (f.mode === 'island') return []
+      const xs = contourPoints(f).map((p) => p[0])
+      return [[Math.min(...xs), Math.max(...xs)]]
+    }
     case 'hole': {
       const r = Math.max(f.diameter, f.counterbore?.diameter ?? 0, f.countersink?.diameter ?? 0) / 2
       return positions(f).map(([x]) => [x - r, x + r])
@@ -145,6 +174,10 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
           if (f.points_2d.length >= 3)
             top.push(<polygon key="p" points={f.points_2d.map(([x, y]) => `${X(x)},${TY(y)}`).join(' ')} {...common} />)
           break
+        case 'contour':
+          top.push(<polygon key="ct" points={contourPoints(f).map(([x, y]) => `${X(x)},${TY(y)}`).join(' ')} {...common}
+            fill={f.mode === 'island' ? 'rgba(148,163,184,0.18)' : common.fill} />)
+          break
         case 'step_cut':
           top.push(<rect key="st" x={X(f.x_min)} y={TY(f.y_max)} width={f.x_max - f.x_min} height={f.y_max - f.y_min}
             rx={f.corner_radius} {...common} />)
@@ -230,6 +263,7 @@ function firstPoint(f: Feature): XY | null {
   if ('center_x' in f) return [f.center_x, f.center_y]
   if (f.type === 'slot') return [f.start_x, f.start_y]
   if (f.type === 'pocket_polygon') return f.points_2d[0] ?? null
+  if (f.type === 'contour') return [f.start_x, f.start_y]
   if (f.type === 'step_cut') return [f.x_min, f.y_max]
   return null
 }

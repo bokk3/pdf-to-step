@@ -202,9 +202,24 @@ def classify_faces(shape, spec: PartSpec, palette: CamPalette) -> FaceColoring:
 
 def _feature_box(f, fr, frames):
     """Axis-aligned box of a pocket / slot / step cut (global coordinates) for fine-finish colouring."""
-    from app.schemas.part_spec import PocketPolygon, PocketRect, Slot, StepCut
+    from app.schemas.part_spec import Contour, PocketPolygon, PocketRect, Slot, StepCut
 
     n = np.array([fr.normal.X, fr.normal.Y, fr.normal.Z])
+    if isinstance(f, Contour):
+        if f.mode == "island":
+            (u0, u1), (v0, v1) = fr.u_range, fr.v_range
+            pts_c = [(u0, v0), (u1, v1)]
+        else:
+            x0_, y0_, x1_, y1_ = f.bbox()
+            pts_c = [(x0_, y0_), (x1_, y1_)]
+        depth_c = fr.thickness if f.through_all else float(f.depth or 0)
+        corners_c = []
+        for u, v in pts_c:
+            p = fr.origin + fr.u_dir * u + fr.v_dir * v
+            P = np.array([p.X, p.Y, p.Z])
+            corners_c += [P, P - n * depth_c]
+        arr_c = np.array(corners_c)
+        return arr_c.min(axis=0), arr_c.max(axis=0)
     depth = fr.thickness if getattr(f, "through_all", False) else float(getattr(f, "depth", 0) or 0)
     pts: list[tuple[float, float]] = []
     if isinstance(f, PocketRect):
