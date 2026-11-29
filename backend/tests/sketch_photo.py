@@ -21,15 +21,17 @@ def template_image() -> np.ndarray:
     return img
 
 
-def photo(tilt: bool = True, drop_marker: int | None = None, seed: int = 3) -> bytes:
+def photo(tilt: bool = True, drop_marker: int | list[int] | None = None, seed: int = 3, gain: float = 1.0,
+          upscale: float = 1.0) -> bytes:
     img = template_image()
     x0, y0, x1, y1 = (int(round(v * PX)) for v in RECT_MM)
     cv2.rectangle(img, (x0, y0), (x1, y1), (70, 70, 70), 3)  # graphite
     cv2.putText(img, "70", ((x0 + x1) // 2 - 20, y1 + 30), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (60, 60, 60), 2)
-    if drop_marker is not None:  # cover one marker (e.g. a thumb over the corner)
+    drops = [] if drop_marker is None else [drop_marker] if isinstance(drop_marker, int) else drop_marker
+    for dm in drops:  # cover markers (e.g. a thumb over the corner)
         from app.services.sketch_template import MARKER, MARKERS
 
-        mx, my = MARKERS[drop_marker]
+        mx, my = MARKERS[dm]
         cv2.rectangle(img, (int((mx - 3) * PX), int((my - 3) * PX)), (int((mx + MARKER + 3) * PX), int((my + MARKER + 3) * PX)),
                       (210, 200, 190), -1)
     h, w = img.shape[:2]
@@ -45,6 +47,10 @@ def photo(tilt: bool = True, drop_marker: int | None = None, seed: int = 3) -> b
     shade = np.linspace(0.85, 1.05, canvas_w)[None, :, None]  # uneven light
     out = np.clip(out * shade + rng.normal(0, 4, out.shape), 0, 255).astype(np.uint8)
     out = cv2.GaussianBlur(out, (3, 3), 0.8)
+    if gain != 1.0:  # dim workshop light / underexposed phone photo
+        out = np.clip(out.astype(np.float32) * gain, 0, 255).astype(np.uint8)
+    if upscale != 1.0:  # 12-48 MP phone cameras
+        out = cv2.resize(out, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
     ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 88])
     assert ok
     return buf.tobytes()

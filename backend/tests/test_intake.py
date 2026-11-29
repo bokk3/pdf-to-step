@@ -129,7 +129,8 @@ def test_from_sketch_rectifies_then_waits_for_dimensions(client, settings, mock_
     assert max(f["confidence"] for f in [job["part_spec"]["stock"]]) <= 0.75
 
     blank = client.post("/api/jobs/from-sketch", files={"file": ("x.png", _png_without_markers(), "image/png")})
-    assert blank.status_code == 422 and "merker" in blank.json()["detail"]
+    # no markers: soft fallback to the normal drawing pipeline instead of a hard 422 (v5.6)
+    assert blank.status_code == 202 and blank.json()["fallback"] == "image_as_pdf"
     assert client.post("/api/jobs/from-sketch", files={"file": ("x.gif", b"GIF89a....", "image/gif")}).status_code == 415
 
 

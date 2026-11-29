@@ -143,17 +143,18 @@ async def from_sketch(request: Request, file: UploadFile = File(...)) -> dict:
     ext = next((e for magic, e in IMAGE_TYPES.items() if data.startswith(magic)), None)
     if ext is None:
         raise HTTPException(415, "afbeelding verwacht (JPEG, PNG, WebP of BMP; zet HEIC op de telefoon om naar JPEG)")
-    from app.services.sketch_ingestor import SketchError, decode_image, detect_markers
+    from app.services.sketch_ingestor import MIN_MARKERS, SketchError, decode_image, detect_markers
 
-    try:  # fail fast (before a job exists) when the markers are not visible
+    try:  # decide before a job exists: enough markers -> sketch pipeline, otherwise a normal drawing (soft fallback)
         found = await asyncio.to_thread(lambda: detect_markers(decode_image(data)))
     except SketchError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, str(exc)) from exc  # unreadable / tiny image: nothing to fall back to
+    if len(found) >= MIN_MARKERS:
+        return await _start_sketch_upload(request, name, ext, data)
     missing = sorted({0, 1, 2, 3} - set(found))
-    if missing:
-        raise HTTPException(422, f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele schetssjabloon "
-                                 "met de 4 hoekmerkers scherp in beeld.")
-    return await _start_sketch_upload(request, name, ext, data)
+    out = await _start_image_as_pdf(request, name, ext, data,
+                                    note=f"ArUco-merker(s) {missing} niet gevonden: verwerkt als gewone tekening (foto → PDF)")
+    return {**out, "fallback": "image_as_pdf", "markers_found": sorted(found)}
 
 
 @router.post("/jobs/from-image", status_code=202)
@@ -172,8 +173,9 @@ async def from_image(
     if ext is None:
         raise HTTPException(415, "afbeelding verwacht (PNG, JPEG, WebP of BMP; zet HEIC op de telefoon om naar JPEG)")
 
+    note = ""
     if mode in ("auto", "sketch"):
-        from app.services.sketch_ingestor import SketchError, decode_image, detect_markers
+        from app.services.sketch_ingestor import MIN_MARKERS, SketchError, decode_image, detect_markers
 
         try:
             found = await asyncio.to_thread(lambda: detect_markers(decode_image(data)))
@@ -181,17 +183,17 @@ async def from_image(
             if mode == "sketch":
                 raise HTTPException(422, str(exc)) from exc
             found = {}
-        missing = sorted({0, 1, 2, 3} - set(found))
-        if not missing:
+        if len(found) >= MIN_MARKERS:
             return await _start_sketch_upload(request, name, ext, data)
-        if mode == "sketch":
-            raise HTTPException(
-                422,
-                f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele schetssjabloon "
-                "met de 4 hoekmerkers scherp in beeld (of kies 'Afbeelding als PDF' voor een screenshot).",
-            )
+        if mode == "sketch":  # soft fallback: still a usable job, the operator sees why
+            note = (f"ArUco-merker(s) {sorted({0, 1, 2, 3} - set(found))} niet gevonden: verwerkt als gewone tekening "
+                    "(foto → PDF). Fotografeer het hele schetssjabloon voor de schetsroute.")
+    out = await _start_image_as_pdf(request, name, ext, data, note=note)
+    return {**out, **({"fallback": "image_as_pdf"} if note else {})}
 
-    # Treat image (screenshot / scanned drawing / photo) as a 1-page PDF drawing
+
+async def _start_image_as_pdf(request: Request, name: str, ext: str, data: bytes, note: str = "") -> dict:
+    """Treat an image (screenshot / scanned drawing / photo) as a 1-page PDF drawing (full vision pipeline)."""
     pdf_bytes, w, h = await asyncio.to_thread(_image_bytes_to_pdf, data)
     store, pipeline = _store(request), _pipeline(request)
     job = await _new_job(request, name, {"original.pdf": pdf_bytes, f"original_image{ext}": data})
@@ -201,6 +203,8 @@ async def from_image(
         f"{name} ontvangen ({w}×{h} px afbeelding → PDF, {len(pdf_bytes) / 1024:.0f} KB)",
         progress=0.01,
     )
+    if note:
+        await store.add_event(job["id"], "queued", note, level="warning", progress=0.01)
     try:
         from app.services.webhooks import emit_webhook_event
 
