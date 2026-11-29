@@ -6,12 +6,14 @@ import SaveTemplateModal from './SaveTemplateModal'
 import SoftjawModal from './SoftjawModal'
 
 /** v2.0 job actions: Op 2 softjaws, quote calculator and "compare with previous rev" (same part number). */
-export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen, full = false }: {
+export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen, full = false, hostSoftjawModal = true }: {
   job: JobDetail
   running: boolean
   softjawsOpen: boolean
   setSoftjawsOpen: (open: boolean) => void
   full?: boolean
+  /** false: the caller renders the softjaw dialog itself (e.g. outside a dropdown menu) */
+  hostSoftjawModal?: boolean
 }) {
   const [previous, setPrevious] = useState<{ id: string; rev: string | null } | null>(null)
   const [saveTpl, setSaveTpl] = useState(false)
@@ -60,7 +62,7 @@ export default function V2Actions({ job, running, softjawsOpen, setSoftjawsOpen,
       )}
       <button className={cls} onClick={() => setSaveTpl(true)} title="Deze job als herbruikbaar sjabloon met parameters">Als sjabloon</button>
       {saveTpl && job.part_spec && <SaveTemplateModal job={job} onClose={() => setSaveTpl(false)} />}
-      {softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
+      {hostSoftjawModal && softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}
     </>
   )
 }

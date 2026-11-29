@@ -3,6 +3,8 @@ import { api, formatBytes, uploadKind, type ImageUploadMode, type UploadKind } f
 import { useMediaQuery } from '../hooks/useMediaQuery'
 
 interface Props {
+  /** desktop shows the blank-part entry in the '+ Nieuw onderdeel' menu instead */
+  showBlank?: boolean
   onUploaded: (jobId: string) => void
 }
 
@@ -45,7 +47,7 @@ function loadImageMode(): ImageUploadMode {
 }
 
 /** PDF drawings, screenshots/images (auto or as PDF), layered DXF, STEP models and A4 sketch photos. */
-export default function UploadDropzone({ onUploaded }: Props) {
+export default function UploadDropzone({ onUploaded, showBlank = true }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -278,7 +280,7 @@ export default function UploadDropzone({ onUploaded }: Props) {
           onChange={(e) => upload(e.target.files, imageMode === 'pdf' ? 'pdf' : 'sketch')}
         />
       </div>
-      <button
+      {showBlank && <button
         type="button"
         className={`btn w-full justify-center border-sky-800/80 text-sky-200 ${touch ? 'min-h-11' : ''}`}
         disabled={!!busy}
@@ -286,7 +288,7 @@ export default function UploadDropzone({ onUploaded }: Props) {
         title="Start vanaf een lege plaat van 150 × 80 × 20 mm in het 2D-schetsbord (geen AI)"
       >
         + Nieuw leeg onderdeel (2D Schetsbord)
-      </button>
+      </button>}
     </div>
   )
 }

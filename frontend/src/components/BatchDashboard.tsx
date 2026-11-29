@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, useBatchEvents, type AuthMe, type BatchStatus } from '../api/client'
 import { STATUS_LABEL } from './PipelineProgress'
 import { navigate } from '../router'
+import Menu from './Menu'
 
 let cachedMePromise: Promise<AuthMe | null> | null = null
 function loadMeOnce(): Promise<AuthMe | null> {
@@ -156,29 +157,32 @@ export function NavLinks() {
   useEffect(() => {
     void loadMeOnce().then(setMe)
   }, [])
-  const link = (href: string, label: string) => (
-    <a href={href} className="btn" onClick={(e) => { e.preventDefault(); navigate(href) }}>{label}</a>
-  )
+  const here = window.location.pathname
+  const link = (href: string, label: string, inMenu = false) => {
+    const active = href === '/' ? here === '/' : here.startsWith(href)
+    return (
+      <a href={href} className={`btn ${active && !inMenu ? 'border-sky-700 bg-sky-500/10 text-sky-100' : ''}`}
+        aria-current={active ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate(href) }}>{label}</a>
+    )
+  }
   return (
-    <nav className="ml-auto flex items-center gap-1.5">
-      {link('/families', 'Productfamilies')}
-      {link('/kiosk', 'Kiosk')}
+    <nav className="ml-auto flex items-center gap-1.5" aria-label="Hoofdnavigatie">
+      {link('/', 'Werk')}
       {link('/templates', 'Sjablonen')}
+      {link('/families', 'Productfamilies')}
       {link('/batches', 'Batches')}
-      {link('/accuracy', 'Nauwkeurigheid')}
-      {link('/tools', 'Gereedschap')}
-      {link('/settings', 'Instellingen')}
-      {me?.via_bridge && (
-        <form method="post" action="/auth/logout" className="inline">
-          <button
-            type="submit"
-            className="btn border-sky-700/70 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
-            title={`Ingelogd via publieke bridge als ${me.login}`}
-          >
-            Uitloggen
-          </button>
-        </form>
-      )}
+      <Menu label="Meer">
+        {link('/accuracy', 'Nauwkeurigheid (AI)', true)}
+        {link('/kiosk', 'Kiosk (werkplaats-tablet)', true)}
+        {link('/tools', 'Gereedschap', true)}
+        {link('/settings', 'Instellingen', true)}
+        {me?.via_bridge && (
+          <form method="post" action="/auth/logout">
+            <button type="submit" className="btn border-sky-700/70 bg-sky-500/10 text-sky-200"
+              title={`Ingelogd via publieke bridge als ${me.login}`}>Uitloggen ({me.login})</button>
+          </form>
+        )}
+      </Menu>
     </nav>
   )
 }
