@@ -292,7 +292,10 @@ class Tier3FusionAdapter(CAMBackend):
             "setup_index": row["setup_index"],
             "part_name": (spec.part_name if spec else None) or (job["filename"] if job else job_id),
             "strategy_preset": row["strategy_preset"],
-            "step_download_url": f"/api/jobs/{job_id}/artifacts/model.step?version={v}",
+            # v6.1: the CAM model (sharp rims, the 2D chamfer op breaks them) when the part has general edge breaks
+            "step_download_url": (f"/api/jobs/{job_id}/artifacts/versions/v{v}/model_cam.step"
+                                  if (jd / "versions" / f"v{v}" / "model_cam.step").is_file()
+                                  else f"/api/jobs/{job_id}/artifacts/model.step?version={v}"),
             "template_download_url": tmpl_url,
             "fusion_template_name": tmpl_name,
             "softjaws_download_url": softjaws_url if row["setup_index"] >= 2 or multi_setups_payload else None,

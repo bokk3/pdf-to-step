@@ -391,8 +391,9 @@ def compile_sop_execution_plan(
             max_finish_d = round(corner_r * s5.max_finish_cutter_corner_ratio, 3)
             max_rough_d = round(corner_r * 1.9, 3)
             # narrow features: the roughing cutter must leave room to ramp and to step over in the channel
-            if pf.get("milled_hole"):
+            if pf.get("milled_hole") or pf.get("type") == "pocket_circle":  # room for the helix and the lead arcs
                 max_rough_d = min(max_rough_d, round(0.6 * float(pf.get("diameter", 10.0)), 3))
+                max_finish_d = min(max_finish_d, round(0.6 * float(pf.get("diameter", 10.0)), 3))
             elif pf.get("type") == "slot":
                 max_rough_d = min(max_rough_d, round(0.8 * float(pf.get("width", 10.0)), 3))
             elif pf.get("type") == "contour":  # groove-like contours: channel width ~ 2 x the end radius

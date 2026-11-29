@@ -215,6 +215,17 @@ def cad_build(job_dir: str, version: int, spec_json: str, settings_data: dict, r
     except Exception as exc:  # noqa: BLE001
         export_errors.append(f"STEP-export mislukt: {exc}")
     timings["step"] = time.monotonic() - t
+    if not source_step and any(e.target == "all_top_edges" for e in spec.edge_treatments):
+        # v6.1 CAM model: the same part with SHARP rims - Fusion's 2D chamfer breaks them from the drawing's size
+        # (modelled general edge breaks leave its chamfer toolpath empty); the browser / download keep the chamfers
+        try:
+            cam_spec = spec.model_copy(update={"edge_treatments": [e for e in spec.edge_treatments
+                                                                   if e.target != "all_top_edges"]})
+            export_step_file(compile_part(cam_spec, complex_runner=complex_runner).shape, vdir / "model_cam.step",
+                             schema=s.step_schema)
+            files["model_cam.step"] = "model_cam.step"
+        except Exception as exc:  # noqa: BLE001
+            export_errors.append(f"CAM-model (zonder randbreuk) mislukt: {exc}")
     t = time.monotonic()
     try:
         export_glb(shape, vdir / "preview.glb", coloring=coloring)

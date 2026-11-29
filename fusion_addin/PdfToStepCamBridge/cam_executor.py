@@ -367,6 +367,10 @@ def resolve_selector(bodies: list[Any], sel: dict[str, Any], part: dict[str, Any
     """{'pockets': [faces], 'chains': [[edges]], 'silhouette': [bodies], 'holes': [faces]} for one selector."""
     kind = sel.get("kind")
     out: dict[str, Any] = {"pockets": [], "chains": [], "silhouette": [], "holes": [], "missing": []}
+    if kind == "_edges":  # an already resolved chain (one operation per rim)
+        out["chains"].append(list(sel["edges"]))
+        out["modelled_chamfer"] = bool(sel.get("modelled"))
+        return out
     if kind == "silhouette":
         out["silhouette"] = list(bodies)
     elif kind == "outline_loop":  # the outer edge loop of the bottom face = the part's outer contour as a chain
@@ -437,6 +441,38 @@ def resolve_selector(bodies: list[Any], sel: dict[str, Any], part: dict[str, Any
         for f in _planar_faces_at(bodies, 0.0):
             for i in range(f.loops.count):
                 out["chains"].append(_edges(f.loops.item(i)))
+    elif kind == "convex_rims":
+        # every convex rim of an up-facing planar face, at any height: top-face rims (outline, pockets, slots,
+        # holes, island tops) and the outer edge of lowered floors - not the concave pocket / island feet
+        for f in _faces(bodies):
+            if not _is_plane(f):
+                continue
+            n = _normal(f)
+            if n is None or n.z < 0.999:
+                continue
+            import adsk.core  # type: ignore
+
+            for i in range(f.loops.count):
+                rim = []
+                for e in _edges(f.loops.item(i)):
+                    others = [e.faces.item(j) for j in range(e.faces.count)
+                              if e.faces.item(j).tempId != f.tempId]
+                    # convex = the neighbouring wall continues DOWN at this edge (tested locally at the edge's mid
+                    # point: a stepped side face can rise elsewhere)
+                    ok, p0, p1 = e.evaluator.getEndPoints()
+                    ok2, pm = e.evaluator.getPointAtParameter(sum(e.evaluator.getParameterExtents()[1:]) / 2)
+                    below = adsk.core.Point3D.create(pm.x, pm.y, pm.z - 0.01)
+                    down = False
+                    for g in others:
+                        okp, prm = g.evaluator.getParameterAtPoint(below)
+                        if okp and g.evaluator.isParameterOnFace(prm):
+                            okq, q = g.evaluator.getPointAtParameter(prm)
+                            if okq and q.distanceTo(below) < 1e-3:
+                                down = True
+                    if others and down:
+                        rim.append(e)
+                if rim:
+                    out["chains"].append(rim)
     elif kind == "chamfer_faces":
         # modelled 45 deg chamfers (inclined planes / cones whose top lies on an up-facing face): their LOWER edges
         lower: list[Any] = []
@@ -467,6 +503,17 @@ def resolve_selector(bodies: list[Any], sel: dict[str, Any], part: dict[str, Any
     return out
 
 
+def _chain_closed(chain: list[Any]) -> bool:
+    """True when every vertex of the edge list is shared by two edges (a closed loop)."""
+    count: dict[tuple, int] = {}
+    for e in chain:
+        for v in (e.startVertex, e.endVertex):
+            g = v.geometry
+            k = (round(g.x, 4), round(g.y, 4), round(g.z, 4))
+            count[k] = count.get(k, 0) + 1
+    return all(c % 2 == 0 for c in count.values())
+
+
 def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bodies: list[Any], part: dict[str, Any],
                     warnings: list[str], op_name: str) -> bool:
     """Resolve the selectors and put them on the operation input. False -> nothing to machine."""
@@ -475,7 +522,7 @@ def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bo
         r = resolve_selector(bodies, s, part)
         if s.get("kind") == "chamfer_faces" and not r.get("modelled_chamfer") and s.get("fallback"):
             r = resolve_selector(bodies, {"kind": s["fallback"]}, part)  # no modelled chamfer: sharp rims + width
-        elif s.get("kind") == "chamfer_faces" and r.get("modelled_chamfer"):
+        elif s.get("kind") in ("chamfer_faces", "_edges") and r.get("modelled_chamfer"):
             _set_fusion_param_expr(params_of(op_input), "chamferWidth", "0 mm")
             _set_fusion_param_expr(params_of(op_input), "chamferClearance", "0 mm")
             op_input_modelled.add(id(op_input))
@@ -483,6 +530,10 @@ def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bo
             got[k] += r[k]
     for m in got["missing"]:
         warnings.append(f"{op_name}: {m}")
+    _DIAG.append(f"sel {op_name}: " + ", ".join(f"{s.get('kind')}" for s in sels) +
+                 f" -> pockets {len(got['pockets'])}, chains {len(got['chains'])} "
+                 f"({sum(len(c) for c in got['chains'])} randen), holes {len(got['holes'])}"
+                 + (" [gemodelleerde afschuining]" if id(op_input) in op_input_modelled else ""))
     params = op_input.parameters
     if strategy == "drill":
         if not got["holes"]:
@@ -506,6 +557,11 @@ def _apply_geometry(op_input: Any, strategy: str, sels: list[dict[str, Any]], bo
         if chain:
             ch = cs.createNewChainSelection()
             ch.inputGeometry = chain
+            if not _chain_closed(chain):  # e.g. a lowered zone's rim that stops against a wall
+                try:
+                    ch.isOpen = True
+                except Exception as exc:
+                    _DIAG.append(f"{op_name}: open ketting niet gezet ({exc})")
             n += 1
     for body in got["silhouette"]:
         ss = cs.createNewSilhouetteSelection()
@@ -533,6 +589,46 @@ def execute_sop_operations(
     if ops_coll is None:
         warnings.append("Fusion setup heeft geen operations-collectie voor 7-staps SOP.")
         return created_names
+
+    # v6.1: one chamfer operation per rim - a rim Fusion cannot follow (tiny inside radius) only drops itself
+    expanded: list[dict[str, Any]] = []
+    for op_spec in fusion_sop_ops:
+        if op_spec.get("strategy") == "chamfer2d" and op_spec.get("selectors") and bodies:
+            chains: list[list[Any]] = []
+            modelled = False
+            for s in op_spec["selectors"]:
+                r = resolve_selector(bodies, s, part or {})
+                if s.get("kind") == "chamfer_faces" and not r.get("modelled_chamfer") and s.get("fallback"):
+                    r = resolve_selector(bodies, {"kind": s["fallback"]}, part or {})
+                modelled = modelled or bool(r.get("modelled_chamfer"))
+                chains += r["chains"]
+            if len(chains) > 1:
+                import adsk.core  # type: ignore
+
+                def _round(ch: list[Any]) -> bool:  # hole rims: full circles, always chamferable -> grouped
+                    try:
+                        return all(e.geometry.curveType in (adsk.core.Curve3DTypes.Circle3DCurveType,
+                                                            adsk.core.Curve3DTypes.Arc3DCurveType) for e in ch) and \
+                            max(e.boundingBox.maxPoint.x - e.boundingBox.minPoint.x for e in ch) < 2.5  # < 25 mm
+                    except Exception:
+                        return False
+
+                holes = [ch for ch in chains if _round(ch)]
+                others = [ch for ch in chains if not _round(ch)]
+                if holes:  # one operation, one chain per hole rim
+                    expanded.append({**op_spec, "name": f"{op_spec.get('name')}_gaten",
+                                     "selectors": [{"kind": "_edges", "edges": ch, "modelled": modelled} for ch in holes]})
+                for k, ch in enumerate(others, 1):
+                    expanded.append({**op_spec, "name": f"{op_spec.get('name')}_rand{k}",
+                                     "selectors": [{"kind": "_edges", "edges": ch, "modelled": modelled}]})
+                    xs = [v for e in ch for v in (e.boundingBox.minPoint.x / CM, e.boundingBox.maxPoint.x / CM)]
+                    ys = [v for e in ch for v in (e.boundingBox.minPoint.y / CM, e.boundingBox.maxPoint.y / CM)]
+                    zs = [e.boundingBox.maxPoint.z / CM for e in ch]
+                    _DIAG.append(f"rand{k}: {len(ch)} randen, x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} "
+                                 f"z {min(zs):.1f}..{max(zs):.1f}")
+                continue
+        expanded.append(op_spec)
+    fusion_sop_ops = expanded
 
     for op_spec in fusion_sop_ops:
         strategy = str(op_spec.get("strategy", "")).strip()
@@ -705,15 +801,16 @@ def sync_shop_tool_library(base_url: str, logger: logging.Logger, timeout: float
 
 def _resolve_post_path(cam: Any, post_filename: str, custom_post_dir: str) -> str:
     """custom dir -> Fusion's post cache -> the posts shipped with the installed build (path follows updates)."""
-    import adsk  # type: ignore
+    import adsk.core  # type: ignore
 
     dirs = [custom_post_dir] if custom_post_dir else []
     dirs.append(cam.genericPostFolder)
-    try:  # .../webdeploy/production/<build>/Api/Python/packages/adsk -> <build>/Applications/CAM360/Data/Posts
-        build = Path(adsk.__file__).resolve().parents[4]
+    try:  # .../webdeploy/production/<build>/Api/Python/packages/adsk/core.py -> <build>/Applications/CAM360/Data/Posts
+        build = Path(adsk.core.__file__).resolve().parents[4]
         dirs.append(str(build / "Applications" / "CAM360" / "Data" / "Posts"))
-    except Exception:
-        pass
+    except Exception as exc:
+        _DIAG.append(f"post-map niet afgeleid: {exc}")
+    _DIAG.append("post-mappen: " + " | ".join(dirs))
     for d in dirs:
         candidate = Path(d) / post_filename
         if candidate.exists():

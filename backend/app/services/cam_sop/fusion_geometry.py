@@ -200,19 +200,45 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
         elif phase in ("pocket_rough", "pocket_finish") and ids:
             f = feats[ids[0]]
             sel = _pocket_selectors(f, spec, phase == "pocket_finish")
-            if phase == "pocket_rough" and isinstance(f, (Hole, Slot, Contour)):
+            if phase == "pocket_rough" and isinstance(f, (Hole, Slot, Contour, PocketCircle)):
                 op["strategy"] = "pocket2d"  # bores / slots / grooves: adaptive needs more room than the channel has
             if phase == "pocket_finish":
+                # inside a pocket there is no room for the linear lead-in that control (wear) compensation needs:
+                # computer compensation, short arc leads (the rough pass left 0.2 mm, this pass is to size)
                 op["strategy"] = "contour2d"
                 op["parameters"] = {**(op.get("parameters") or {}), "stockToLeave_mm": 0.0, "verticalStockToLeave_mm": 0.0,
-                                    "compensationType": "wear", "leadInRadius_mm": 0.5}  # short leads inside a pocket
+                                    "compensationType": "computer", "leadInRadius_mm": 0.5}
         elif phase.startswith("hole_") and spec:
             holes = [feats[i] for i in op.get("feature_ids", []) if isinstance(feats.get(i), Hole)]
             sel = [_holes_selector(holes)] if holes else []
         elif phase == "chamfer_all":  # the modelled chamfers (all_top_edges) - else the sharp top rims + width
-            sel = [{"kind": "chamfer_faces", "fallback": "top_face_loops"}]
+            sel = [{"kind": "chamfer_faces", "fallback": "convex_rims"}]
         op["selectors"] = sel
         ops_out.append(op)
+    if experiment == "chamfer2":  # debug: sharp rims, which chamfer parameters produce a toolpath?
+        base = next((o for o in ops_out if o.get("sub_phase") == "chamfer_all"), None)
+        if base:
+            top = [{"kind": "top_face_loops"}]
+            variants = {
+                "N_top_default": (top, {}),
+                "O_top_clear0": (top, {"chamferClearance": "0 mm"}),
+                "P_top_tip05": (top, {"chamferTipOffset": "0.5 mm"}),
+                "Q_top_tip05_clear0": (top, {"chamferTipOffset": "0.5 mm", "chamferClearance": "0 mm"}),
+                "R_rims_clear0": ([{"kind": "convex_rims"}], {"chamferClearance": "0 mm"}),
+            }
+            for name, (sel, ov) in variants.items():
+                ops_out.append({**base, "name": f"X_{name}", "selectors": sel, "param_overrides": ov})
+    if experiment == "chamfer":  # debug: which edge of a MODELLED chamfer does Fusion's 2D chamfer want?
+        base = next((o for o in ops_out if o.get("sub_phase") == "chamfer_all"), None)
+        if base:
+            variants = {
+                "J_lower_w0": ([{"kind": "chamfer_faces"}], {"chamferWidth": "0 mm", "chamferClearance": "0 mm"}),
+                "K_upper_w0": ([{"kind": "top_face_loops"}], {"chamferWidth": "0 mm", "chamferClearance": "0 mm"}),
+                "L_upper_w03": ([{"kind": "top_face_loops"}], {}),
+                "M_lower_w03": ([{"kind": "chamfer_faces"}], {"chamferWidth": "0.3 mm"}),
+            }
+            for name, (sel, ov) in variants.items():
+                ops_out.append({**base, "name": f"X_{name}", "selectors": sel, "param_overrides": ov})
     if experiment == "perimeter":  # debug: the same finishing contour with different lead / compensation settings
         base = next((o for o in ops_out if o.get("sub_phase") == "perimeter_finish"), None)
         if base:
