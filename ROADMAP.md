@@ -80,3 +80,15 @@ and extract a real drawing with an inclined face to check the vision model's pla
 
 Open with the workshop: promote real corrections, then run the golden benchmark with DeepSeek (few-shot on / off)
 before activating a new prompt version; tune the built-in templates to the workshop's standard parts.
+
+## v5.6 — consolidatie na de v2.5–v5.5 sprint (november 2026)
+
+- Repo-root opgeruimd: versie-specs naar `docs/specs/`, agent-handoffs naar `docs/archive/`.
+- Desktop-jobpagina in 4 werkstap-tabbladen (Tekening & 3D · PartSpec · CAM & NC · QC & offerte) i.p.v. één kolom van
+  ~6000 px; NC-skelet nu ook op de desktop; acties gebundeld in menu's.
+- ArUco-schetsinvoer: multi-scale detectie, 3 van 4 markers volstaan, zachte terugval naar de tekeningroute.
+- Kompas `docs/ARCHITECTUUR_FILOSOFIE_V6.md`: 5-lagen beslisboom, laag-0 face-binding, ProfileGroove-robuustheid,
+  harde invarianten, scope (schooloefeningen eerst) en bouwvolgorde v6.0a → v6.0b → v6.0c → v6.5.
+- Geverifieerd: 387 backendtests groen; NC-pad op een echt testonderdeel (bracket): TNC 640 / TNC 620 / ISO,
+  veiligheidsheader, tappen `F = S × spoed`, opspanningen volgens het opspanplan.
+- Open: echte schooloefeningen door het volledige pad halen (tekening → STEP → SOP → NC in de simulator).

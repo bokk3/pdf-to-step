@@ -108,15 +108,19 @@ def test_from_image_explicit_pdf_skips_aruco_even_on_template(tmp_path: Path):
         assert resp.json()["resolved_mode"] == "pdf"
 
 
-def test_from_image_explicit_sketch_rejects_plain_screenshot(tmp_path: Path):
+def test_from_image_explicit_sketch_falls_back_for_plain_screenshot(tmp_path: Path):
+    """v5.6: no hard 422 without markers; the image runs as a normal drawing and the job log says why."""
     with _make_client(tmp_path) as client:
         png = _screenshot_png_bytes((800, 600), rgba=False)
         resp = client.post(
             "/api/jobs/from-image?mode=sketch",
             files={"file": ("not_a_sketch.png", png, "image/png")},
         )
-        assert resp.status_code == 422
-        assert "ArUco" in resp.json()["detail"]
+        assert resp.status_code == 202
+        body = resp.json()
+        assert body["resolved_mode"] == "pdf" and body["fallback"] == "image_as_pdf"
+        events = client.get(f"/api/jobs/{body['job_id']}/events/history").json()
+        assert any("ArUco" in e["message"] for e in events)
 
 
 def test_from_image_rejects_non_image(tmp_path: Path):
