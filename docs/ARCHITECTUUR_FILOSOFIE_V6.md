@@ -3,6 +3,12 @@
 > **Doel van dit document:** Een richtinggevend kompas voor alle toekomstige ontwikkelaars en AI-agents die aan **PDF → STEP** (v6.0+) werken.
 > Lees dit document vóórdat je een nieuw feature-type, een schema-uitbreiding, een CAM-operatie of een UI-formulier toevoegt.
 
+> **Scope (november 2026):** de primaire acceptatietest is dat **de schooloefeningen correct en volledig afgewerkt worden tot een
+> machineklaar CAM-product**: tekening (PDF / foto / schets) → juiste PartSpec → STEP + ISO-tekening → opspanplan → 7-staps
+> CAM-SOP → NC-skelet dat in de simulator draait. Elke nieuwe versie bewijst eerst dat dit pad nog sluit. Op termijn komt
+> **AI-ondersteuning voor ingewikkeldere stukken**, maar altijd via Beginsel 7: de AI leest en stelt voor, deterministische
+> code bouwt.
+
 ---
 
 ## 1. De Kernvraag: Hoe vang je een oneindige werkplaats in een helder systeem?
@@ -43,8 +49,8 @@ Dit is het belangrijkste architecturale inzicht van het hele platform:
 
 ---
 
-### Beginsel 2 — De 4-Lagen Beslisboom (Waar hoort iets nieuws thuis?)
-Elke nieuwe werktuigbouwkundige behoefte valt in precies **één van vier lagen**. Kies altijd de laagste, eenvoudigste laag die de werkelijkheid eerlijk afdekt:
+### Beginsel 2 — De 5-Lagen Beslisboom, Laag 0 t/m 4 (Waar hoort iets nieuws thuis?)
+Elke nieuwe werktuigbouwkundige behoefte valt in precies **één van vijf lagen (Laag 0 t/m 4)**. Kies altijd de laagste, eenvoudigste laag die de werkelijkheid eerlijk afdekt:
 
 ```text
   Nieuwe werktuigbouwkundige vorm of eis
@@ -56,7 +62,8 @@ Elke nieuwe werktuigbouwkundige behoefte valt in precies **één van vier lagen*
         │     └──► LAAG 1 · Canonieke PartSpec-primitief + Slimme UI-bematingvertaler
         │
         ├── Is het een groef of randprofiel langs een pad (T-gleuf, zwaluwstaart, spiebaan, O-ring, smeergroef, vrijsteek)?
-        │     └──► LAAG 2 · Generieke ProfileGroove (2D-doorsnede × pad via build123d sweep) + DIN-presets
+        │     └──► LAAG 2 · Generieke ProfileGroove (2D-doorsnede × pad: revolve voor gesloten rotatiegroeven,
+        │                 anders sweep) + DIN-presets
         │
         ├── Is het een wiskundig gespecialiseerde normvorm (tandwiel, DIN 5480 spline, waaier, velg, flensnaaf)?
         │     └──► LAAG 3 · Parametrische Productfamilie (Zero-AI-CAD + Invariants First)
@@ -77,6 +84,21 @@ Een gevlakt en geslepen blok staal ziet er in 3D precies hetzelfde uit als een g
 
 Hetzelfde geldt voor **honen, leppen, harden (HRC), anodiseren (laagdikte!) en laser-/freesgraveren**. Modelleer deze altijd als **vlak- of onderdeel-procesattributen**, nooit als losse CAD-hacks.
 
+**Face-binding contract (verplicht voor elk Laag-0 attribuut).** Een procesattribuut zonder eenduidig doelvlak is onbruikbaar
+voor CAM. Elk attribuut draagt precies één binding:
+
+| Binding | Betekenis |
+|---|---|
+| `target: "top_face"` / `"bottom_face"` | stockvlak (volgens de frames van `schemas/frames.py`) |
+| `target: "feature:<id>:floor"` / `"feature:<id>:wall"` | bodem of wanden van één feature |
+| `face_indices: [..]` | Dual-Input (Laag 4): B-Rep-vlakindices uit de Face Binder |
+
+Zo weet de 7-staps CAM-SOP exact waar slijpovermaat (`+0.25 mm`) moet blijven staan, kleurt XCAF exact het juiste vlak, en
+krijgt QC exact één meetpunt.
+
+**Warmtebehandeling is altijd een 2-staps routing**, nooit een vlakkleur: `zacht voorbewerken met overmaat → harden →
+nabewerken (slijpen / EDM / hardfrezen)`. Het opspanplan, de SOP en de calculatie tonen beide stappen expliciet.
+
 ---
 
 ### Beginsel 4 — Eén Generieke `ProfileGroove` Verslaat Tien Losse Groef-Types
@@ -91,6 +113,14 @@ Kijk naar de lijst met groeven uit de werkplaats:
 
 Wiskundig zijn ze **allemaal identiek**:
 > **Een 2D-doorsnedeprofiel** (`section_type` + parameters) **gesleept langs een pad** (`line`, `arc`, `circle`, `polyline`, `helix`).
+
+**OCCT-robuustheid (verplicht):**
+- **Gesloten circulaire / rotatiegroeven** (`DIN 471/472`, `DIN 509/76`, O-ring op draaiwerk) worden intern via `revolve()` van
+  de doorsnede gebouwd, niet via `sweep()` langs een cirkel: dat vermijdt de bekende naad-crashes van OCCT.
+- **`sweep()`-doorsneden steken altijd `+0.5 mm` boven het startvlak uit** (*proud top extension*) en gebruiken een vaste
+  referentievector (`is_frenet=False`): geen coplanaire boolean-fouten, geen twist langs het pad.
+- **DFM in-/uitloopcheck voor ondersneden groeven:** een T-gleuf (`DIN 650`) of zwaluwstaart moet uitkomen aan een open rand of
+  aan een startgat `>= D_frees`; anders is het een DFM-`ERROR` met het voorstel waar het startgat moet komen.
 
 Door dit als **één enkele generieke `profile_groove`-primitief** te implementeren (met kant-en-klare DIN-voorinstellingen in de UI):
 - blijft de `build123d`-compiler klein (één betrouwbare `sweep()`),
@@ -109,6 +139,9 @@ De echte praktijktest uit `Oefening 12` (de 60°-sleuf) leerde ons een gouden UX
 - Laat de operator kiezen uit de gangbare bemating-stijlen van de tekening (zoals bij de nieuwe Sleuf-editor: *Middelpunt + Hoek*, *Start + Hoek*, *Start + Eind*, met *H.o.H.* en *Totaallengte* live naast elkaar én een visueel stand-icoontje).
 - Bied norm-presets waar normen leidend zijn (`DIN 6885` spiebaan op basis van asdiameter, `DIN 650` T-gleuf op basis van boutmaat `M8`/`M10`/`M12`, `ISO` metrische draad + kernboor).
 - Behoud de canonieke opslag in `PartSpec` zodat bestaande jobs, CAM, NC-generatoren en testen 100% blijven werken.
+- **Round-trip van de bematingstaal:** elke feature mag een optioneel, niet-geometrisch veld `ui_dimension_mode` dragen (bv.
+  `center_angle_total` voor de 60°-sleuf). De Spec Editor heropent de feature in dezelfde bemating, en de EN ISO 2D-tekening
+  bemaat ze opnieuw zo (middelpunt, hoek, totaallengte) i.p.v. afgeronde start/eind-coördinaten. De compiler negeert het veld.
 
 ---
 
@@ -136,10 +169,28 @@ AI (Vision LLM) is onmisbaar om rommelige klant-PDF's, scans en screenshots te l
    - Ruwen altijd met positieve overmaat (`stock_to_leave > 0`) als er een nabewerking of slijpbewerking volgt.
    - 5-as simultaan of `ERROR`-houderbotsing vergrendelt altijd op `READY_FOR_CAM_REVIEW` (v4.8).
    - Elk NC-bestand opent met de verplichte werkplaats-veiligheidsheader, en elke FEM-uitvoer draagt de niet-certificeringsdisclaimer (v5.0).
+4. **Een nabewerking mag nooit het onderdeel breken:** per-feature chamfers / fillets draaien als geïsoleerde best-effort stap
+   (`try/except` + veilige maximale grootte t.o.v. de aangrenzende wanden). Mislukt er één, dan wordt die feature-rand
+   overgeslagen met een DFM-waarschuwing; de STEP-export van het onderdeel gaat altijd door.
+
+---
+
+### Beginsel 8 — De Interface Toont Wat Deze Job Nodig Heeft (Feature-explosie in de UI)
+Feature-explosie dreigt niet alleen in het schema maar ook op het scherm: een jobpagina met twintig panelen onder elkaar is
+even onbruikbaar als een schema met veertig types. Regels:
+- De jobpagina volgt de **werkvolgorde** (1 Tekening & 3D · 2 PartSpec · 3 CAM & NC · 4 QC & offerte), elk tabblad past op één scherm.
+- Een paneel verschijnt alleen als het **relevant is voor het type en de route van deze job** (geen draaipanelen bij een plaat,
+  5-assige analyse ingeklapt onder "Geavanceerd").
+- De kop toont maximaal vijf dagelijkse acties; al de rest zit in één menu "Acties".
+- Een nieuwe functie krijgt eerst een plaats in deze structuur; een nieuw los paneel bovenaan de pagina is nooit het antwoord.
 
 ---
 
 ## 3. Volledige Mapping: Werkplaatsvormen → Architectuurlaag
+
+> **"Volledig" betekent hier: gebouwd en getest op synthetische onderdelen.** Pas wanneer een vorm in een echte schooloefening
+> van tekening tot gesimuleerde NC is meegegaan, telt hij als *geverifieerd op een echt onderdeel*. Houd die lijst bij in
+> `ROADMAP.md`.
 
 | Werkplaatsfeature | Juiste laag | Status vandaag (v5.5) | Wat nodig is voor volledige dekking |
 |---|---|---|---|
@@ -148,7 +199,7 @@ AI (Vision LLM) is onmisbaar om rommelige klant-PDF's, scans en screenshots te l
 | Kamers (`pocket_rect`, `pocket_circle`, `pocket_polygon`) | Laag 1 | **Volledig** | Hoekpunt-invoer (`Xmin,Ymin`), getrapte kamers / eilanden, tapse wanden |
 | Sleuven (recht & geroteerd) | Laag 1 (`slot`) | **Volledig (incl. nieuwe editor)** | Cirkelvormige/boogsleuf (*arc slot*) als optionele uitbreiding |
 | Borst / Trap (`step_cut`) & schuine vlakken (`3+2`) | Laag 1 | **Volledig** | Directe keuze voor 1-zijdige / meerzijdige overgangsradius |
-| Buitenrand-chamfers & fillets | Laag 1 (`edge_treatments`) | **Volledig** | **Per-feature randbewerking** (chamfer/fillet op bovenrand van specifiek gat of kamer) |
+| Buitenrand-chamfers & fillets | Laag 1 (`edge_treatments`) | **Volledig** | **Per-feature randbewerking** (chamfer/fillet op bovenrand van specifiek gat of kamer), altijd best-effort (Beginsel 7.4) |
 | Spiebaan (`DIN 6885`) | Laag 2 (`profile_groove` / preset) | Deels (Turn-Mill & Flensnaaf) | Eerste-klas 2.5D frees-feature met DIN 6885-tabel |
 | T-gleuf (`DIN 650`), Zwaluwstaart, O-ring, Seegerring (`DIN 471/472`), Smeergroef, Vrijsteek (`DIN 509`/`76`) | **Laag 2 (`profile_groove`)** | Nog niet als 2.5D-primitief | Eén generieke `sweep`-primitief + normpresets + DFM undercut-check |
 | Vlakslijpen, rondslijpen, honen, harden, anodiseren, graveren | **Laag 0 (PMI / Procesattributen)** | Basis (`Ra`/GD&T + XCAF) | Expliciete `process_finish` per vlak → automatische CAM-overmaat + Calculatie v2 + QC |
@@ -172,13 +223,40 @@ Beantwoord deze **6 vragen** voordat je een enkele regel code schrijft:
 
 ---
 
-## 5. Aanbevolen Volgorde voor v6.0 (Hoogste Praktijkwaarde Eerst)
+## 5. Bouwvolgorde voor v6.0 (afhankelijkheden eerst)
 
-Als vervolg op v5.5 leveren deze drie gefocuste stappen de grootste sprong naar volledige werkplaatsdekking, zónder de architectuur te versnipperen:
+Laag 0 komt eerst: de face-binding is de fundering waarop slijpovermaat, per-feature randen en QC-meetpunten rusten.
 
-1. **v6.0a — Generieke `ProfileGroove` + Norm-Presets:**
-   Één `build123d.sweep`-primitief voor **T-gleuf (`DIN 650`)**, **Zwaluwstaart**, **Spiebaan (`DIN 6885`)**, **O-ring / Seegerring** en **Smeergroef**, inclusief DFM undercut-detectie en voorfrees-advies.
-2. **v6.0b — Per-Feature Randbewerkingen & Laag-0 Procesattributen (`Vlakslijpen` / `EDM` / `Graveren`):**
-   Chamfer/fillet per individueel gat of kamer, plus expliciete nabewerkings-tags op vlakken die automatisch slijpovermaat in de 7-Staps CAM SOP, een procesregel in Calculatie v2 en een meeteis in QC aanmaken.
-3. **v6.0c — Norm-Productfamilie `involute_gear_spline`:**
-   Deterministische tandwiel- en `DIN 5480` spline-generator in `/families` (module, tandental, drukhoek, naaf/boring + spiebaan → waterdichte B-Rep STEP + lokale FEM-voorcontrole).
+1. **v6.0a — Laag-0 PMI / procesattributen + robuuste randen + bematingstaal:**
+   `vlakslijpen` / `harden` (2-staps routing) / `EDM` / `graveren` met het face-binding contract (Beginsel 3) → slijpovermaat in
+   de 7-staps SOP, procesregel in Calculatie v2, meeteis in QC. Per-feature chamfers / fillets als best-effort nabewerking
+   (Beginsel 7.4). `ui_dimension_mode` behouden in editor en ISO-tekening (Beginsel 5).
+2. **v6.0b — Generieke `ProfileGroove`:** `revolve` / `sweep`-routing met proud top extension en `is_frenet=False`,
+   presets `DIN 650` T-gleuf, `DIN 6885` spiebaan, O-ring / Seegerring, smeergroef; DFM in-/uitloopcheck voor ondersnijdingen.
+3. **v6.0c — Productfamilie `involute_gear_spline`:** exacte B-spline evolvente (geen cirkelboog-benadering), naaf / boring +
+   spiebaan, verplichte `DIN 5480` meetrolmaat (`M_dk` / `M_di`) en tandwijdte `W_k` in de v3.0 QC.
+4. **v6.5 (later spoor) — Closed-loop shopfloor-optimalisatie:** werkelijke QC-metingen en machinetijden terugkoppelen naar
+   de SOP-recepten en Calculatie v2.
+
+## 6. Harde Invarianten (Nooit Breken)
+
+1. **Zero-LLM CAD / CAM / NC:** de AI (`deepseek-flash`) doet alleen visuele extractie, callout-herkenning en parameter-intake
+   met `confidence` en `ambiguities`; nooit G-code, Klartext, FreeCAD- / Fusion-scripts of familiegeometrie.
+2. **NC-uitvoer:** elke tier draagt de header `DRAFT SIMULATOR SKELETON`; Heidenhain-vervolgregels na `~` binnen `CYCL DEF`
+   krijgen nooit een eigen bloknummer; synchroon tappen altijd `F = S × spoed` (`CYCL DEF 207` / `M29 + G84`).
+3. **Draaien:** `RevolveProfile` in RADIUS (`r_mm >= 0`), ISO-NC in DIAMETER (`X = 2·r`), `Z0` op het afgewerkte kopvlak,
+   `G50 S<max>` direct vóór elke `G96`.
+4. **FreeCAD / Fusion:** FreeCAD 1.1 via `FreeCADCmd -c "import freecad_cam_worker; freecad_cam_worker.run_from_env()"` met
+   manifestcheck; Fusion-add-in met `daemon=True` polling + `fireCustomEvent` naar de UI-thread, zonder modale dialogen;
+   5-as simultaan of een `ERROR`-houderbotsing blokkeert op `READY_FOR_CAM_REVIEW`.
+5. **7-staps SOP:** omtrekfrezen op Op 1 stopt boven de klem (`max_perimeter_z = -(part_z - clamp_bite - safety)`);
+   kamer nafrezen `D_finish <= 1.6 · R_corner` (of waarschuwing + 25 % voedingsreductie); chamferen `tip_offset >= 1.2 mm`
+   met wandbotsingsfilter.
+6. **Meten & FEM:** EN ISO 286 uit vaste tabellen (op de µm); elke FEM-uitvoer toont de niet-certificeringsdisclaimer.
+7. **Schetsinvoer (ArUco):** `DICT_4X4_50`, EXIF-correctie, multi-scale detectie met ruime drempels, gedeelde ID-constanten
+   tussen sjabloon en detector; 3 van de 4 markers volstaan, en zonder markers valt een foto terug op de gewone
+   tekeningroute i.p.v. te blokkeren.
+8. **Netwerk:** de server bindt uitsluitend op loopback (`127.0.0.1:8620`, een vaste poort naast de andere lokale diensten).
+   Toegang van buiten loopt via `tailscale serve` (identiteit uit `Tailscale-User-Login`) of via de Cloudflare-bridge, die
+   alleen HMAC-ondertekende verzoeken doorlaat na wachtwoord + TOTP. Persoonlijke setupgegevens (domein, tailnet-naam) staan
+   nooit in git.
