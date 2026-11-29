@@ -1,5 +1,5 @@
 {
-  "api_base_url": "http://127.0.0.1:8000",
+  "api_base_url": "http://127.0.0.1:8620",
   "worker_id": "fusion_bridge_default",
   "poll_interval_sec": 2.0,
   "heartbeat_interval_sec": 10.0,

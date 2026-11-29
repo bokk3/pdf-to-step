@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "wrangler dev -c wrangler.local.toml",
+    "deploy": "wrangler deploy -c wrangler.local.toml",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "gen-secrets": "node scripts/gen-secrets.mjs"
