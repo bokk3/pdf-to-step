@@ -75,12 +75,15 @@ export function validationLines(e: unknown): string[] {
   return [e instanceof Error ? e.message : String(e)]
 }
 
-export type UploadKind = 'pdf' | 'dxf' | 'step' | 'sketch'
+export type UploadKind = 'pdf' | 'dxf' | 'step' | 'sketch' | 'image'
+export type ImageUploadMode = 'auto' | 'pdf' | 'sketch'
+
 const UPLOAD_ENDPOINT: Record<UploadKind, string> = {
   pdf: '/api/jobs',
   dxf: '/api/jobs/from-dxf',
   step: '/api/jobs/from-step',
   sketch: '/api/jobs/from-sketch',
+  image: '/api/jobs/from-image',
 }
 
 export function uploadKind(file: File): UploadKind | null {
@@ -88,7 +91,7 @@ export function uploadKind(file: File): UploadKind | null {
   if (n.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf'
   if (n.endsWith('.dxf')) return 'dxf'
   if (n.endsWith('.step') || n.endsWith('.stp')) return 'step'
-  if (/^image\/(jpeg|png|webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/.test(n)) return 'sketch'
+  if (/^image\/(jpeg|png|webp|bmp)$/.test(file.type) || /\.(jpe?g|png|webp|bmp)$/.test(n)) return 'image'
   return null
 }
 
@@ -99,11 +102,22 @@ export const api = {
   getJob: (id: string, version?: number | null) =>
     request<JobDetail>(`/api/jobs/${id}${version ? `?version=${version}` : ''}`),
   deleteJob: (id: string) => request<void>(`/api/jobs/${id}`, { method: 'DELETE' }),
-  /** PDF -> vision pipeline; DXF / STEP -> deterministic intake; photo -> sketch template (DRAWING_SPEC §6). */
+  /** PDF -> vision pipeline; DXF / STEP -> deterministic intake; image -> smart auto/pdf/sketch intake. */
   upload: (file: File, kind: UploadKind = 'pdf') => {
     const fd = new FormData()
     fd.append('file', file)
-    return request<{ job_id: string; status: string; filename: string }>(UPLOAD_ENDPOINT[kind], { method: 'POST', body: fd })
+    return request<{ job_id: string; status: string; filename: string; resolved_mode?: string }>(UPLOAD_ENDPOINT[kind], {
+      method: 'POST',
+      body: fd,
+    })
+  },
+  uploadImage: (file: File, mode: ImageUploadMode = 'auto') => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request<{ job_id: string; status: string; filename: string; resolved_mode: 'pdf' | 'sketch' }>(
+      `/api/jobs/from-image?mode=${encodeURIComponent(mode)}`,
+      { method: 'POST', body: fd },
+    )
   },
   /** §7 PATCH /spec: deterministic rebuild, no AI call; returns the new version's state. */
   patchSpec: (id: string, spec: PartSpec) =>

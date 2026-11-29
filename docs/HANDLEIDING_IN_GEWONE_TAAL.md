@@ -22,7 +22,7 @@ Stel: je krijgt een **2D-tekening (PDF)**, een **klant-3D-model (STEP)**, een **
 
 Je hoeft niet altijd met een PDF te beginnen — kies gewoon wat je voor je hebt:
 
-- **Klant-PDF uploaden (sleep naar het hoofdscherm):** De AI leest de tekening, bouwt het 3D-model en controleert zichzelf tot 3 keer als een maat niet klopt. Zie je zelf iets kleins? Pas het getal aan en klik op **Herbereken STEP** — binnen 1 seconde herbouwd, zonder AI.
+- **Klant-PDF of screenshot uploaden (sleep of `Ctrl+V`):** Sleep een PDF of screenshot (`.png`/`.jpg`/`.webp`) naar het hoofdscherm — of maak een schermafbeelding met `Win+Shift+S` en druk direct op **`Ctrl+V`**. In de standaardstand **Auto** herkent het systeem vanzelf of het een screenshot is (dan wordt die verliesvrij als PDF-tekening gelezen) of een geprint A4-schetssjabloon; je kunt ook handmatig schakelen naar **Afbeelding als PDF** of **A4-Schets**. Zie je na het inlezen iets kleins? Pas het getal aan en klik op **Herbereken STEP** — binnen 1 seconde herbouwd, zonder AI.
 - **Een dik pak tekeningen tegelijk (`/batches`):** Sleep één grote offerte-PDF met meerdere pagina's erin; het systeem knipt die netjes per onderdeel op en maakt één ZIP-map met alle 3D-modellen en tekeningen.
 - **STEP + PDF samen ("Dual-Input"):** Stuurt een klant al een complex 3D-bestand mee? Dan blijft dat 3D-model 100% origineel. Je klikt in 3D op de vlakken om toleranties en schroefdraad uit de PDF eraan vast te plakken.
 - **Draaiwerk & draai-freeswerk ("Turn-Mill"):** Voor assen, bussen en naven. Je tekent of importeert de doorsnede en krijgt direct een rond 3D-model én een veilig ISO-draaiprogramma (waarbij het maximum toerental `G50` verplicht vóór constante snijsnelheid `G96` staat, zodat je klauwplaat nooit op hol slaat).
