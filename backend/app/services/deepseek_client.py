@@ -78,9 +78,14 @@ PARTSPEC CONVENTIONS (mandatory):
   pattern {type "linear", count_x, count_y, pitch_x, pitch_y} or {type "circular", radius, count,
   start_angle_deg} (circular: center = bolt-circle centre), or extra_positions [[x, y], ...].
 - pocket_rect: center, length_x, width_y (before rotation_deg), corner_radius = internal vertical corner radius.
-  pocket_circle: diameter. pocket_polygon: points_2d. slot: start_x/start_y -> end_x/end_y = the CENTRES of the two end arcs + width.
-  Slot dimensions that end on centre marks / the slot centre line are already arc centres: use them as they are
-  (never subtract the radius). Only when a drawing gives the OVERALL slot length, centre distance = overall - width.
+  pocket_circle: diameter. pocket_polygon: points_2d.
+- slot: start_x/start_y -> end_x/end_y = the CENTRES of the two end arcs + width (end arc radius = width / 2).
+  CRITICAL for slot length — TRACE WHERE THE DIMENSION EXTENSION LINES TERMINATE:
+  * If extension lines end on the two arc CENTRE MARKS / crosshairs -> that dimension is ALREADY centre-to-centre (L_ctc = dim; NEVER subtract width).
+  * If extension lines are tangent to the OUTERMOST rounded ends of the slot -> that dimension is OVERALL length -> L_ctc = overall_length - width! Cross-check visually: L_overall / width matches the drawn slot's aspect ratio.
+  CRITICAL for inclined/rotated slots: check the visual tilt direction on the top view (+X right, +Y up):
+  * Sloping up-right "/" = positive angle +theta; sloping down-right "\" = negative angle -theta (equivalently 180° - theta).
+  * From centre (cx, cy), angle theta, and L_ctc: start = (cx - (L_ctc/2)*cos(theta), cy - (L_ctc/2)*sin(theta)), end = (cx + (L_ctc/2)*cos(theta), cy + (L_ctc/2)*sin(theta)).
 - GD&T frames (EN ISO 1101) go to drawing_metadata.gdt (characteristic, tolerance_mm, diameter_zone, datums,
   feature_id); a surface requirement on one feature (Ra) to drawing_metadata.surface_finishes; other drawing
   notes worth keeping to drawing_metadata.notes. These never change the geometry.
