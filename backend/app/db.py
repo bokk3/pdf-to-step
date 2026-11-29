@@ -750,6 +750,18 @@ class JobStore:
             await db.commit()
         return await self.get_cam_task(task_id)
 
+    async def fail_stale_running_cam_tasks(self, backend: str, started_before: str, message: str,
+                                           completed_at: str) -> int:
+        """v6.1: RUNNING tasks whose worker died (crash / restart) would hang forever: mark them FAILED."""
+        async with self._connect() as db:
+            cur = await db.execute(
+                "UPDATE cam_tasks SET status='FAILED', error_message=?, completed_at=? "
+                "WHERE backend=? AND status='RUNNING' AND (started_at IS NULL OR started_at < ?)",
+                (message, completed_at, backend, started_before),
+            )
+            await db.commit()
+            return cur.rowcount or 0
+
     async def claim_next_cam_task(self, backend: str, started_at: str) -> dict[str, Any] | None:
         """Atomically transition the oldest QUEUED task for ``backend`` to RUNNING."""
         async with self._connect() as db:

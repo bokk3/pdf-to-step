@@ -63,6 +63,10 @@ class Tier3FusionAdapter(CAMBackend):
 
         online = age_s <= ttl_s
         worker_status = hb.get("status", "IDLE")
+        if not online and age_s > 3 * ttl_s:  # long gone: nothing is still running over there
+            await self.store.fail_stale_running_cam_tasks(
+                self.backend_id.value, now.isoformat(),
+                "Fusion ging offline tijdens deze taak (crash?) - start de CAM-taak opnieuw.", now.isoformat())
         if online:
             detail = (
                 f"Bezig op {hb.get('hostname') or 'werkstation'}"
@@ -192,7 +196,12 @@ class Tier3FusionAdapter(CAMBackend):
         hostname: str | None = None,
         capabilities: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        now = dt.datetime.now(dt.timezone.utc)
+        now_iso = now.isoformat()
+        if status == "IDLE":  # an idle worker has no task: RUNNING ones older than a minute died with Fusion
+            await self.store.fail_stale_running_cam_tasks(
+                self.backend_id.value, (now - dt.timedelta(seconds=60)).isoformat(),
+                "Fusion is gecrasht of herstart tijdens deze taak - start de CAM-taak opnieuw.", now_iso)
         return await self.store.upsert_worker_heartbeat(
             worker_id=worker_id,
             backend=self.backend_id.value,
