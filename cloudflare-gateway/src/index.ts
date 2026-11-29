@@ -91,7 +91,11 @@ export function isSameOriginPost(request: Request, url: URL): boolean {
   }
   const origin = request.headers.get('origin')
   if (origin) {
-    return origin === url.origin
+    if (origin === url.origin) return true
+    // Privacy-hardened browsers / extensions may strip Origin to "null" on form POSTs;
+    // only accept that when the browser explicitly attests `Sec-Fetch-Site: same-origin`.
+    if (origin === 'null' && secFetchSite === 'same-origin') return true
+    return false
   }
   const referer = request.headers.get('referer')
   if (referer) {
@@ -111,7 +115,9 @@ function buildCookieHeader(value: string, maxAgeSec: number): string {
 function withSecurityHeaders(headers: Headers): Headers {
   headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   headers.set('X-Content-Type-Options', 'nosniff')
-  headers.set('Referrer-Policy', 'no-referrer')
+  // `same-origin` keeps cross-origin referrers hidden while ensuring browsers send the
+  // real `Origin` header (instead of `Origin: null`) on same-origin login/logout POSTs.
+  headers.set('Referrer-Policy', 'same-origin')
   headers.set('X-Frame-Options', 'SAMEORIGIN')
   return headers
 }

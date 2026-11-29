@@ -94,5 +94,13 @@ describe('routing and cookie helpers', () => {
     expect(isSameOriginPost(new Request(url, { method: 'POST', headers: { Origin: 'https://cad.example.com' } }), url)).toBe(true)
     expect(isSameOriginPost(new Request(url, { method: 'POST', headers: { Origin: 'https://evil.example' } }), url)).toBe(false)
     expect(isSameOriginPost(new Request(url, { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' } }), url)).toBe(false)
+    // Privacy-stripped Origin: null is accepted only with browser-attested Sec-Fetch-Site: same-origin
+    expect(
+      isSameOriginPost(new Request(url, { method: 'POST', headers: { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' } }), url),
+    ).toBe(true)
+    expect(
+      isSameOriginPost(new Request(url, { method: 'POST', headers: { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' } }), url),
+    ).toBe(false)
+    expect(isSameOriginPost(new Request(url, { method: 'POST', headers: { Origin: 'null' } }), url)).toBe(false)
   })
 })
