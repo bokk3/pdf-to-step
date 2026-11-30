@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
@@ -188,12 +189,17 @@ async def download_cam_artifact(
     path = _pipeline(request).job_dir(job_id) / "cam" / task_id / Path(fname).name
     if not path.is_file():
         raise HTTPException(404, "CAM-bestand ontbreekt op schijf.")
+    # every Fusion run writes cam_op1_fusion.f3d: the download carries the time it was made (local time).
+    # NC files keep their name - the TNC program name must match BEGIN PGM.
+    download_name = path.name
+    if kind == "project":
+        download_name = _stamped_name(path.name, row.get("completed_at") or row.get("created_at"))
     media = {"nc": "text/plain; charset=utf-8", "verify": "application/json", "verify_png": "image/png"}.get(
         kind, "application/octet-stream")
     return FileResponse(
         path,
         media_type=media,
-        filename=path.name,
+        filename=download_name,
         content_disposition_type="inline" if inline else "attachment",
         headers={"Cache-Control": "no-cache"},
     )
@@ -343,3 +349,15 @@ async def sync_tools_freecad(
 ) -> dict[str, Any]:
     del user
     return sync_to_freecad_toolbits(_pipeline(request).s)
+
+
+def _stamped_name(name: str, iso: str | None) -> str:
+    """cam_op1_fusion.f3d + 2026-11-29T19:31:00+00:00 -> cam_op1_fusion_2026-11-29_2031.f3d (server local time)."""
+    if not iso:
+        return name
+    try:
+        t = dt.datetime.fromisoformat(str(iso)).astimezone()
+    except ValueError:
+        return name
+    p = Path(name)
+    return f"{p.stem}_{t:%Y-%m-%d_%H%M}{p.suffix}"

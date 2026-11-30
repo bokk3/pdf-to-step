@@ -8,6 +8,7 @@ import {
   type MachineProfile,
 } from '../api/client'
 import { navigate } from '../router'
+import { fmtCamTime, stampedFilename } from '../lib/camTime'
 import CamSopPanel from './CamSopPanel'
 
 const TIER_META: Record<CAMBackendId, { label: string; short: string; desc: string }> = {
@@ -359,6 +360,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
               <tr>
                 <th className="px-2 py-1.5">Engine</th>
                 <th className="px-2 py-1.5">Status</th>
+                <th className="px-2 py-1.5">Tijd</th>
                 <th className="px-2 py-1.5">Profiel / Op</th>
                 <th className="px-2 py-1.5">Looptijd</th>
                 <th className="px-2 py-1.5">Warnings</th>
@@ -381,6 +383,12 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
                     >
                       {t.status}
                     </span>
+                  </td>
+                  <td
+                    className="whitespace-nowrap px-2 py-1.5 font-mono text-slate-300"
+                    title={t.completed_at ? `Gestart ${fmtCamTime(t.created_at)}` : 'Nog niet klaar'}
+                  >
+                    {fmtCamTime(t.completed_at ?? t.created_at) || '-'}
                   </td>
                   <td className="px-2 py-1.5 font-mono text-slate-300">
                     {t.machine_profile_id ?? '-'} · Op{t.setup_index}
@@ -412,7 +420,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
                         <a
                           className="btn text-[11px]"
                           href={t.project_download_url}
-                          download={t.project_filename}
+                          download={stampedFilename(t.project_filename, t.completed_at ?? t.created_at)}
                           title="Bewerkbaar CAM-project"
                         >
                           ↓ .{t.project_filename.split('.').pop()}

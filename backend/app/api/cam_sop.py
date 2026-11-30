@@ -373,6 +373,7 @@ async def list_job_sop_runs(request: Request, job_id: str) -> list[dict[str, Any
                 "project_filename": t.get("project_filename") if t else None,
                 "estimated_cycle_sec": t.get("estimated_cycle_sec") if t else None,
                 "error_message": t.get("error_message") if t else None,
+                "completed_at": t.get("completed_at") if t else None,
                 "nc_download_url": (
                     f"/api/jobs/{job_id}/cam/tasks/{t['id']}/artifact/nc"
                     if (t and t.get("nc_filename"))

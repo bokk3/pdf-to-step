@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { fmtCamTime, stampedFilename } from '../lib/camTime'
 import {
   api,
   type CAMBackendId,
@@ -450,11 +451,23 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                   <span className="font-mono text-[11px] text-slate-400">
                     {r.sop_id} · Op {r.setup_index} · klem {r.clamp_bite_mm} mm
                   </span>
+                  {fmtCamTime(r.completed_at ?? r.created_at) && (
+                    <span
+                      className="font-mono text-[11px] text-sky-300"
+                      title={r.completed_at ? 'Klaar op' : 'Gestart op'}
+                    >
+                      🕒 {fmtCamTime(r.completed_at ?? r.created_at)}
+                    </span>
+                  )}
                   {r.error_message && <span className="text-[11px] text-rose-300">{r.error_message}</span>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {r.project_download_url && r.project_filename && (
-                    <a className="btn text-[11px]" href={r.project_download_url} download={r.project_filename}>
+                    <a
+                      className="btn text-[11px]"
+                      href={r.project_download_url}
+                      download={stampedFilename(r.project_filename, r.completed_at ?? r.created_at)}
+                    >
                       Download {r.project_filename.endsWith('.f3d') ? '.f3d' : '.FCStd'}
                     </a>
                   )}
