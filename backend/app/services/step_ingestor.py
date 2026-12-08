@@ -247,7 +247,9 @@ def recognize(shape, name: str = "step_part") -> tuple[dict, list[str]]:
             h["through_all"] = True
         else:
             h["depth"] = round(depth, 4)
-            tip = [cn for cn in csk if cn not in entry_cone]
+            # identity, not ==: the cone dicts hold numpy arrays (== on them is ambiguous -> crashed the intake
+            # of a blind countersunk hole, cilinderkop.step 2026-12-08)
+            tip = [cn for cn in csk if not any(cn is e for e in entry_cone)]
             h["tip_angle_deg"] = round(tip[0]["angle"], 3) if tip else None
         d = h["diameter"]
         if not through and h.get("tip_angle_deg") is None and d >= 8 and not seats and not entry_cone:

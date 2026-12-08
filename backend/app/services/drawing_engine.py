@@ -108,10 +108,13 @@ def _edge_points(edge) -> np.ndarray:
 def project_views(shape) -> dict[str, ViewProjection]:
     bb = shape.bounding_box()
     dist = (bb.center().length + bb.diagonal) * 6 + 100
+    from app.services.hlr import is_heavy, project_to_viewport
+
+    heavy = is_heavy(shape)  # free-form parts: polygonal HLR (exact HLR took minutes per view)
     out: dict[str, ViewProjection] = {}
     for name, (d, up) in VIEW_DEFS.items():
         dv = np.array(d) / np.linalg.norm(d)
-        vis, hid = shape.project_to_viewport(tuple(dv * dist), up, (0.0, 0.0, 0.0))
+        vis, hid = project_to_viewport(shape, tuple(dv * dist), up, (0.0, 0.0, 0.0), heavy=heavy)
         vis_pl = [_edge_points(e) for e in vis]
         hid_pl = [_edge_points(e) for e in hid]
         pts = np.vstack(vis_pl + hid_pl) if (vis_pl or hid_pl) else np.zeros((1, 2))

@@ -724,12 +724,15 @@ def render_orthographic(shape, out_dir: Path, title: str = "") -> dict[str, Path
     bb = shape.bounding_box()
     c = bb.center()
     dist = bb.diagonal * 3 + 10
+    from app.services.hlr import is_heavy, project_to_viewport
+
+    heavy = is_heavy(shape)  # free-form parts: polygonal HLR (exact HLR took minutes per view)
     lines: dict[str, tuple[list[np.ndarray], list[np.ndarray]]] = {}
     for name, (d, up) in VIEWS.items():
         dv = np.array(d, dtype=float) / np.linalg.norm(d)
         try:
-            vis, hid = shape.project_to_viewport((c.X + dv[0] * dist, c.Y + dv[1] * dist, c.Z + dv[2] * dist),
-                                                 up, (c.X, c.Y, c.Z))
+            vis, hid = project_to_viewport(shape, (c.X + dv[0] * dist, c.Y + dv[1] * dist, c.Z + dv[2] * dist),
+                                           up, (c.X, c.Y, c.Z), heavy=heavy)
             lines[name] = ([_polyline(e) for e in vis], [_polyline(e) for e in hid])
         except Exception:  # noqa: BLE001 - HLR may fail on odd geometry; leave the view empty
             lines[name] = ([], [])
