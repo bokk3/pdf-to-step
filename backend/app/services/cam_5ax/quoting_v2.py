@@ -27,10 +27,16 @@ def load_quoting_rates(rates_path: Optional[Path] = None) -> dict[str, Any]:
 
 
 def match_material_key(material_name: str, rates: dict[str, Any]) -> str:
+    """The rate family of a material name. The most specific (longest) keyword wins: '1.2312 gereedschapsstaal'
+    is alloy / tool steel, not plain 'staal'. Unknown names fall back to steel."""
     low = (material_name or "").lower()
+    best, best_len = None, 0
     for key, cfg in rates["materials"].items():
-        if key in low or any(kw in low for kw in cfg.get("keywords", [])):
-            return key
+        for kw in [key, *cfg.get("keywords", [])]:
+            if kw and kw.lower() in low and len(kw) > best_len:
+                best, best_len = key, len(kw)
+    if best:
+        return best
     return "steel" if "steel" in rates["materials"] else next(iter(rates["materials"]))
 
 

@@ -242,6 +242,7 @@ export const api = {
     },
   ) => request<CAMTaskRecord>(`/api/jobs/${jobId}/cam/run`, { method: 'POST', body: JSON.stringify(body) }),
   listCamTasks: (jobId: string) => request<CAMTaskRecord[]>(`/api/jobs/${jobId}/cam/tasks`),
+  getQuotingRates: () => request<QuotingRates>('/api/quoting-rates-v2'),
   getCamTaskProgress: (jobId: string, taskId: string) =>
     request<CamProgress>(`/api/jobs/${jobId}/cam/tasks/${taskId}/progress`),
   getCamBackplot: (jobId: string, taskId: string) =>
@@ -821,6 +822,18 @@ export interface CAMRecommendation {
   strategy_preset: 'standard' | 'adaptive_rough_finish' | 'surface_3d'; reason: string
   available_backends: CAMBackendId[]
 }
+/** quoting_rates_v2.json: the material rate families the offer uses */
+export interface MaterialRate {
+  keywords: string[]
+  density_kg_dm3: number
+  raw_cost_eur_kg: number
+  machinability_time_factor: number
+}
+export interface QuotingRates {
+  currency: string
+  materials: Record<string, MaterialRate>
+}
+
 /** v6.1 live view: what the Fusion add-in is doing right now */
 export interface CamProgressOp {
   name: string

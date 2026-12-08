@@ -409,7 +409,7 @@ export default function App() {
 
                 {activeTab === 'cam' && built && (
                   <div className="space-y-3">
-                    <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} />
+                    <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} partMaterial={spec?.material ?? null} />
                     {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
                     <details className="panel group">
                       <summary className="panel-title cursor-pointer list-none select-none">
@@ -436,8 +436,8 @@ export default function App() {
 
                 {activeTab === 'qc' && built && (
                   <div className="grid gap-3 2xl:grid-cols-2">
-                    <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
                     <QuoteV2Panel jobId={job.job_id} refreshKey={quoteTick} />
+                    <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
                   </div>
                 )}
               </div>

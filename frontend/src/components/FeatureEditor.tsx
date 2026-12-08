@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import MaterialPicker from './MaterialPicker'
 import SpecPreview2D from './SpecPreview2D'
 import Sketchpad2D from './Sketchpad2D'
 import { useSpecHistory } from '../hooks/useSpecHistory'
@@ -418,7 +419,9 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
           {/* part header */}
           <div className={GRID}>
             <TextField label="onderdeel" value={draft.part_name} wide onChange={(v) => setDraft((d) => ({ ...d, part_name: v || null }))} />
-            <TextField label="materiaal" value={draft.material} onChange={(v) => setDraft((d) => ({ ...d, material: v || null }))} />
+            <Field label="materiaal" wide>
+              <MaterialPicker compact value={draft.material} onChange={(v) => setDraft((d) => ({ ...d, material: v || null }))} />
+            </Field>
             <TextField label="alg. tolerantie" value={draft.general_tolerance} onChange={(v) => setDraft((d) => ({ ...d, general_tolerance: v || null }))} />
             <TextField label="tekeningnr." value={draft.part_number} onChange={(v) => setDraft((d) => ({ ...d, part_number: v || null }))} />
             <TextField label="revisie" value={draft.revision} onChange={(v) => setDraft((d) => ({ ...d, revision: v || null }))} />

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type MultiMachineQuoteResult } from '../api/client'
+import { familyMeta } from '../lib/materials'
+import MaterialPicker from './MaterialPicker'
 
 interface Props {
   jobId: string
@@ -24,11 +26,11 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
       .catch(() => setQuote(null))
   }, [jobId, refreshKey])
 
-  const runQuote = async () => {
+  const runQuote = async (mat = material) => {
     setBusy(true)
     setErr(null)
     try {
-      const q = await api.computeQuoteV2(jobId, { material: material.trim() || undefined })
+      const q = await api.computeQuoteV2(jobId, { material: mat.trim() || undefined })
       setQuote(q)
       setMaterial(q.material)
     } catch (e) {
@@ -39,10 +41,10 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
   }
 
   return (
-    <section className="panel space-y-3 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+    <section className="panel space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] pb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-slate-100">Multi-Machine Offerte v2 &amp; ERP-Koppeling</h3>
+          <h3 className="text-base font-semibold text-slate-100">Offerte</h3>
           {quote && (
             <span
               className={`rounded border px-2 py-0.5 text-xs font-semibold ${
@@ -56,23 +58,20 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            type="text"
-            className="txt-input w-40"
-            placeholder="Materiaal (bv. AlSi1MgMn)"
-            value={material}
-            onChange={(e) => setMaterial(e.target.value)}
-          />
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void runQuote()}>
-            {busy ? 'Berekenen…' : quote ? 'Herbereken Offerte v2' : 'Bereken Offerte v2'}
-          </button>
-          <a className="btn" href={`/api/jobs/${jobId}/export/erp.json`} target="_blank" rel="noreferrer">
-            ERP JSON
-          </a>
-          <a className="btn" href={`/api/jobs/${jobId}/export/erp.csv`} target="_blank" rel="noreferrer">
-            ERP CSV
-          </a>
+          <a className="btn" href={`/api/jobs/${jobId}/export/erp.json`} target="_blank" rel="noreferrer">ERP JSON</a>
+          <a className="btn" href={`/api/jobs/${jobId}/export/erp.csv`} target="_blank" rel="noreferrer">ERP CSV</a>
         </div>
+      </div>
+
+      <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div>
+          <label className="field-label" htmlFor={`mat-${jobId}`}>Materiaal</label>
+          <MaterialPicker id={`mat-${jobId}`} value={material || null}
+            onChange={(m) => { setMaterial(m); void runQuote(m) }} />
+        </div>
+        <button type="button" className="btn btn-primary px-5 py-2.5 text-base" disabled={busy} onClick={() => void runQuote()}>
+          {busy ? 'Berekenen…' : quote ? 'Herbereken' : 'Bereken offerte'}
+        </button>
       </div>
 
       {err && <div className="rounded border border-rose-800 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">{err}</div>}
@@ -81,7 +80,7 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
         <>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
             <div className="rounded border border-slate-800 bg-slate-950/70 p-2">
-              <div className="field-label">Materiaal ({quote.matched_material_key})</div>
+              <div className="field-label">Materiaal · {familyMeta(quote.matched_material_key).label}</div>
               <div className="font-mono text-sm font-semibold text-amber-200">
                 € {quote.material_cost_per_part_eur.toFixed(2)} / st
               </div>

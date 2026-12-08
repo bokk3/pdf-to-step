@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useRates } from './MaterialPicker'
+import { sopFor } from '../lib/materials'
 import { api, type CAMHealthStatus, type CAMTaskRecord, type CamProgress, type CamProgressOp } from '../api/client'
 import { fmtCamTime, stampedFilename } from '../lib/camTime'
 import { TOOL_KIND_NL, fmtDuration, ncCheckLine, opPhase, toolColor } from '../lib/heidenhain'
@@ -9,13 +11,22 @@ import { TOOL_KIND_NL, fmtDuration, ncCheckLine, opPhase, toolColor } from '../l
 const STAGES_FALLBACK = ['Gereedschap', 'Model laden', 'Bewerkingen opbouwen', 'Freesbanen berekenen', 'Controleren',
   'Postprocessor', 'Uploaden']
 
-export default function FusionLivePanel({ jobId, onPlay }: { jobId: string; onPlay: (taskId: string) => void }) {
+export default function FusionLivePanel({ jobId, onPlay, partMaterial }: {
+  jobId: string
+  onPlay: (taskId: string) => void
+  /** the PartSpec material: picks the aluminium / steel cutting data by default */
+  partMaterial?: string | null
+}) {
   const [tasks, setTasks] = useState<CAMTaskRecord[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [progress, setProgress] = useState<CamProgress | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [fusion, setFusion] = useState<CAMHealthStatus | null>(null)
+  const rates = useRates()
   const [material, setMaterial] = useState<'alu' | 'staal'>('alu')
+  useEffect(() => {
+    setMaterial(sopFor(partMaterial, rates))
+  }, [partMaterial, rates])
   const [starting, setStarting] = useState(false)
   const [startErr, setStartErr] = useState<string | null>(null)
 
@@ -94,7 +105,7 @@ export default function FusionLivePanel({ jobId, onPlay }: { jobId: string; onPl
         onClick={() => void start()} title="7-staps SOP: vlakken, omtrek, contouren, kamers, gaten, afschuinen">
         {starting ? 'Naar Fusion…' : busy ? 'Fusion is bezig…' : '▶ Genereer in Fusion'}
       </button>
-      <span className="text-xs text-slate-400">7-staps SOP · Heidenhain TNC 640</span>
+      <span className="text-xs text-slate-400">7-staps SOP · Heidenhain TNC 640{partMaterial ? ` · werkstuk: ${partMaterial}` : ''}</span>
       <span className={`ml-auto flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${fusion?.available
         ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/10 text-rose-200'}`}
         title={fusion?.detail ?? ''}>

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import MaterialPicker from './MaterialPicker'
 import { api, formatBytes } from '../api/client'
 import type { JobDetail } from '../types/partSpec'
 
@@ -85,14 +86,10 @@ export default function DualInputUpload({ onUploaded }: UploadProps) {
       </div>
 
       <div className="flex gap-1.5">
-        <input
-          type="text"
-          className="txt-input flex-1"
-          placeholder="Materiaal (optioneel, bv. Aluminum)"
-          value={material}
-          disabled={busy}
-          onChange={(e) => setMaterial(e.target.value)}
-        />
+        <div className="min-w-0 flex-1">
+          <MaterialPicker compact value={material || null} disabled={busy} placeholder="Materiaal (optioneel)"
+            onChange={(m) => setMaterial(m)} />
+        </div>
         <button
           type="button"
           className="btn btn-primary shrink-0"

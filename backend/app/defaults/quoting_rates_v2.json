@@ -61,7 +61,12 @@
         "6061",
         "7075",
         "almgsi",
-        "alsi"
+        "alsi",
+        "5083",
+        "2017",
+        "6060",
+        "aluminium",
+        "en aw"
       ],
       "density_kg_dm3": 2.7,
       "raw_cost_eur_kg": 7.5,
@@ -75,7 +80,12 @@
         "st52",
         "1.0570",
         "staal",
-        "steel"
+        "steel",
+        "11smn",
+        "automatenstaal",
+        "1.0718",
+        "1.0038",
+        "1.0503"
       ],
       "density_kg_dm3": 7.85,
       "raw_cost_eur_kg": 3.2,
@@ -86,7 +96,11 @@
         "42crmo4",
         "1.7225",
         "16mncr5",
-        "tool steel"
+        "tool steel",
+        "1.2312",
+        "40crmnmo",
+        "1.7131",
+        "gereedschapsstaal"
       ],
       "density_kg_dm3": 7.85,
       "raw_cost_eur_kg": 5.4,
@@ -100,7 +114,10 @@
         "1.4301",
         "1.4404",
         "stainless",
-        "inox"
+        "inox",
+        "1.4305",
+        "303",
+        "1.4571"
       ],
       "density_kg_dm3": 7.95,
       "raw_cost_eur_kg": 8.8,
@@ -111,7 +128,10 @@
         "ti-6al-4v",
         "grade 5",
         "titanium",
-        "3.7165"
+        "3.7165",
+        "3.7035",
+        "grade 2",
+        "titaan"
       ],
       "density_kg_dm3": 4.43,
       "raw_cost_eur_kg": 65.0,
@@ -125,11 +145,29 @@
         "pa6",
         "nylon",
         "ptfe",
-        "hdpe"
+        "hdpe",
+        "pom-c",
+        "kunststof"
       ],
       "density_kg_dm3": 1.41,
       "raw_cost_eur_kg": 14.0,
       "machinability_time_factor": 0.75
+    },
+    "brass": {
+      "keywords": [
+        "messing",
+        "brass",
+        "cuzn",
+        "ms58",
+        "2.0401",
+        "brons",
+        "bronze",
+        "cusn",
+        "2.1030"
+      ],
+      "density_kg_dm3": 8.5,
+      "raw_cost_eur_kg": 9.5,
+      "machinability_time_factor": 0.8
     }
   },
   "complexity_finish_multiplier": {
