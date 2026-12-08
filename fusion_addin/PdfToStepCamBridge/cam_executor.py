@@ -395,6 +395,253 @@ def _retry_empty_chamfers(cam: Any, created_setups: list) -> None:
             _LOG.info("afschuin-retry %s (omgekeerd + zonder leads): %s", op.name, "leeg" if op.name in still else "OK")
 
 
+# --------------------------------------------------------------------------------------------------------------- #
+# v6.1 3+2 indexed CAM for free-form parts
+# --------------------------------------------------------------------------------------------------------------- #
+
+def _unit(v) -> tuple:
+    import math
+
+    n = math.sqrt(sum(float(c) * float(c) for c in v)) or 1.0
+    return tuple(float(c) / n for c in v)
+
+
+def _deg(a, b) -> float:
+    import math
+
+    dot = max(-1.0, min(1.0, sum(x * y for x, y in zip(_unit(a), _unit(b)))))
+    return math.degrees(math.acos(dot))
+
+
+class _Axes:
+    """Construction axes through the origin, one per direction (tool orientation / setup WCS Z). Needs a direct
+    modelling design: ConstructionAxisInput.setByLine is refused in a parametric (timeline) design."""
+
+    def __init__(self, root: Any):
+        self.root = root
+        self.cache: dict[tuple, Any] = {}
+
+    def get(self, v) -> Any:
+        import adsk.core  # type: ignore
+
+        u = _unit(v)
+        key = tuple(round(c, 5) for c in u)
+        if key not in self.cache:
+            line = adsk.core.InfiniteLine3D.create(adsk.core.Point3D.create(0, 0, 0),
+                                                   adsk.core.Vector3D.create(*u))
+            ai = self.root.constructionAxes.createInput()
+            ai.setByLine(line)
+            ax = self.root.constructionAxes.add(ai)
+            ax.name = "AX_" + "_".join(f"{c:+.3f}" for c in u)
+            ax.isLightBulbOn = False
+            self.cache[key] = ax
+        return self.cache[key]
+
+
+def _hole_list(bodies: list[Any]) -> list[dict[str, Any]]:
+    """Every drillable hole of the model: one cylindrical face per hole (axis line + radius), its diameter (mm),
+    the open end(s) of the bore as unit vectors and whether it is through."""
+    import adsk.core  # type: ignore
+    import adsk.fusion  # type: ignore
+
+    out: list[dict[str, Any]] = []
+    seen: set[tuple] = set()
+    outside = adsk.fusion.PointContainment.PointOutsidePointContainment
+    for body in bodies:
+        for f in body.faces:
+            g = f.geometry
+            if g.surfaceType != adsk.core.SurfaceTypes.CylinderSurfaceType:
+                continue
+            a = _unit((g.axis.x, g.axis.y, g.axis.z))
+            o = g.origin
+            # canonical axis line: direction up to sign, point closest to the origin
+            sgn = -1.0 if (a[2] < -1e-9 or (abs(a[2]) < 1e-9 and (a[1] < -1e-9 or (abs(a[1]) < 1e-9 and a[0] < 0)))) else 1.0
+            ac = tuple(sgn * c for c in a)
+            t = o.x * ac[0] + o.y * ac[1] + o.z * ac[2]
+            foot = (o.x - t * ac[0], o.y - t * ac[1], o.z - t * ac[2])
+            key = tuple(round(c, 3) for c in ac) + tuple(round(c, 3) for c in foot) + (round(g.radius, 4),)
+            if key in seen:
+                continue
+            ok, nrm = f.evaluator.getNormalAtPoint(f.pointOnFace)
+            p = f.pointOnFace
+            rel = (p.x - foot[0], p.y - foot[1], p.z - foot[2])
+            along = sum(r * c for r, c in zip(rel, ac))
+            radial = tuple(r - along * c for r, c in zip(rel, ac))
+            if not ok or sum(n * r for n, r in zip((nrm.x, nrm.y, nrm.z), radial)) >= 0:
+                continue  # convex: a boss / outer round, not a hole
+            seen.add(key)
+            rng = f.evaluator.parametricRange()  # BoundingBox2D of the (u, v) parameters
+            ends = []
+            for uu in (rng.minPoint.x, rng.maxPoint.x):
+                for vv in (rng.minPoint.y, rng.maxPoint.y):
+                    okp, q = f.evaluator.getPointAtParameter(adsk.core.Point2D.create(uu, vv))
+                    if okp:
+                        ends.append(sum((c - fc) * d for c, fc, d in zip((q.x, q.y, q.z), foot, ac)))
+            if not ends:
+                continue
+            lo, hi = min(ends), max(ends)
+            opens = []
+            for end, sign in ((hi, 1.0), (lo, -1.0)):
+                s_ = end + sign * 0.05  # 0.5 mm past the end of the bore (cm)
+                pt = adsk.core.Point3D.create(*(fc + s_ * c for fc, c in zip(foot, ac)))
+                if body.pointContainment(pt) == outside:
+                    opens.append(tuple(sign * c for c in ac))
+            if not opens:
+                continue  # internal bore: not drillable from outside
+            out.append({"face": f, "d_mm": round(g.radius * 20.0, 3), "opens": opens, "through": len(opens) == 2,
+                        "depth_mm": round((hi - lo) * 10.0, 2)})
+    return out
+
+
+def _set_view(params: Any, axes: _Axes, axis) -> None:
+    _set_fusion_param_expr(params, "overrideToolView", "true")
+    _set_fusion_param_expr(params, "view_orientation_mode", "'axesZX'")
+    params.itemByName("view_orientation_axisZ").value.value = [axes.get(axis)]
+
+
+def execute_3plus2(design: Any, root: Any, cam: Any, task: dict[str, Any], warnings: list[str]) -> list[tuple[int, Any]]:
+    """Linked setups for a free-form part, each with 3+2 operations per indexed orientation (payload built by
+    backend app/services/cam_5ax/fusion_3plus2.py). Returns [(setup_index, setup)]."""
+    import adsk.cam  # type: ignore
+    import adsk.fusion  # type: ignore
+
+    if design.designType != adsk.fusion.DesignTypes.DirectDesignType:
+        design.designType = adsk.fusion.DesignTypes.DirectDesignType  # throwaway import document: no history needed
+    bodies = _all_bodies(root)
+    axes = _Axes(root)
+    holes = _hole_list(bodies)
+    drills = task.get("drill_tools") or []
+    match = float(task.get("drill_match_mm", 0.05))
+    _TRACE.append("3+2 gaten: " + ", ".join(f"Ø{h['d_mm']:g}{' door' if h['through'] else ''}" for h in holes))
+    warnings.extend(task.get("warnings") or [])
+    created: list[tuple[int, Any]] = []
+    drilled: set[int] = set()
+
+    for spec in task["setups_3plus2"]:
+        idx = int(spec.get("setup_index", len(created) + 1))
+        si = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
+        si.models = bodies
+        st = cam.setups.add(si)
+        st.name = str(spec.get("name") or f"OP{idx}")
+        sp = st.parameters
+        stock = spec.get("stock") or {}
+        if stock.get("mode") == "previoussetup" and created:
+            _set_fusion_param_expr(sp, "job_stockMode", "'previoussetup'")
+        else:
+            _set_fusion_param_expr(sp, "job_stockMode", "'default'")
+            _set_fusion_param_expr(sp, "job_stockOffsetMode", "'simple'")
+            _set_fusion_param_expr(sp, "job_stockOffsetSides", f"{float(stock.get('sides_mm', 1.0))} mm")
+            _set_fusion_param_expr(sp, "job_stockOffsetTop", f"{float(stock.get('top_mm', 1.0))} mm")
+            _set_fusion_param_expr(sp, "job_stockOffsetBottom", f"{float(stock.get('bottom_mm', 10.0))} mm")
+        axis_z = tuple(spec.get("axis_z") or (0.0, 0.0, 1.0))
+        if _deg(axis_z, (0, 0, 1)) > 1e-3:
+            _set_fusion_param_expr(sp, "wcs_orientation_mode", "'axesZX'")
+            sp.itemByName("wcs_orientation_axisZ").value.value = [axes.get(axis_z)]
+        ops_coll = st.operations
+
+        for op_spec in spec.get("operations") or []:
+            name = str(op_spec.get("name"))
+            strat = str(op_spec.get("strategy"))
+            p_cfg = op_spec.get("parameters") or {}
+            try:
+                if strat == "holes_auto":
+                    _holes_ops(ops_coll, holes, drilled, axes, axis_z, bool(p_cfg.get("first_setup")),
+                               op_spec.get("fusion_tool"), drills, match, float(p_cfg.get("spot_depth_mm", 1.0)),
+                               warnings)
+                    continue
+                oi = ops_coll.createInput(strat)
+                if op_spec.get("fusion_tool"):
+                    oi.tool = adsk.cam.Tool.createFromJson(json.dumps(op_spec["fusion_tool"]))
+                params = oi.parameters
+                if op_spec.get("tool_axis"):
+                    _set_view(params, axes, op_spec["tool_axis"])
+                if "stockToLeave_mm" in p_cfg:
+                    r = float(p_cfg["stockToLeave_mm"])
+                    a = float(p_cfg.get("verticalStockToLeave_mm", r))
+                    _set_fusion_param_expr(params, "useStockToLeave", "true" if (r > 0 or a > 0) else "false")
+                    _set_fusion_param_expr(params, "stockToLeave", f"{r:.3f} mm")
+                    _set_fusion_param_expr(params, "verticalStockToLeave", f"{a:.3f} mm")
+                if p_cfg.get("restMachining"):
+                    _set_fusion_param_expr(params, "useRestMachining", "true")
+                    _set_fusion_param_expr(params, "restMaterialSource", "'previousOperations'")
+                if params.itemByName("tool_rampSpindleSpeed") is not None and params.itemByName("tool_spindleSpeed"):
+                    _set_fusion_param_expr(params, "tool_rampSpindleSpeed", "tool_spindleSpeed")
+                created_op = ops_coll.add(oi)
+                created_op.name = name
+            except Exception as exc:
+                warnings.append(f"{st.name} / {name} ({strat}) overgeslagen: {exc}"[:300])
+        created.append((idx, st))
+    left = [h for i, h in enumerate(holes) if i not in drilled and any(abs(float((t.get("geometry") or {}).get("DC", 0))
+                                                                            - h["d_mm"]) <= match for t in drills)]
+    if left:
+        warnings.append(f"{len(left)} gat(en) met passende boor niet bereikbaar vanuit de opspanningen: "
+                        + ", ".join(f"Ø{h['d_mm']:g}" for h in left[:8]))
+    return created
+
+
+def _holes_ops(ops_coll: Any, holes: list[dict], drilled: set[int], axes: _Axes, axis_z, first_setup: bool,
+               spot_tool: Optional[dict], drills: list[dict], match: float, spot_depth: float,
+               warnings: list[str]) -> None:
+    """Spot + drill the holes this clamping reaches, grouped per open direction (tool axis) and diameter."""
+    import adsk.cam  # type: ignore
+
+    groups: dict[tuple, list[int]] = {}
+    for i, h in enumerate(holes):
+        if i in drilled:
+            continue
+        reach = [o for o in h["opens"] if _deg(o, axis_z) <= 110.0 + 1e-6]
+        if not reach:
+            continue
+        # Op 1 drills what it can reach; Op 2 only what Op 1 could not
+        entry = min(reach, key=lambda o: _deg(o, axis_z))
+        drill = next((t for t in sorted(drills, key=lambda t: abs(float((t.get("geometry") or {}).get("DC", 0))
+                                                                     - h["d_mm"]))
+                      if abs(float((t.get("geometry") or {}).get("DC", 0)) - h["d_mm"]) <= match), None)
+        if drill is None:
+            continue  # no drill of this size: the 3D roughing / finishing mills it
+        if abs(float(drill["geometry"]["DC"]) - h["d_mm"]) > 0.005:
+            warnings.append(f"Gat Ø{h['d_mm']:g} geboord met Ø{float(drill['geometry']['DC']):g} "
+                            "(dichtstbijzijnde boor).")
+        key = tuple(round(c, 4) for c in entry)
+        groups.setdefault(key, []).append(i)
+        drilled.add(i)
+
+    def _make(name: str, tool: dict, faces: list, axis, params_fn) -> None:
+        oi = ops_coll.createInput("drill")
+        oi.tool = adsk.cam.Tool.createFromJson(json.dumps(tool))
+        p = oi.parameters
+        if _deg(axis, axis_z) > 1e-3:
+            _set_view(p, axes, axis)
+        p.itemByName("holeFaces").value.value = faces
+        params_fn(p)
+        op = ops_coll.add(oi)
+        op.name = name
+
+    for gi, (axis, idxs) in enumerate(sorted(groups.items(), key=lambda kv: _deg(kv[0], axis_z)), 1):
+        tag = f"{gi}"
+        if spot_tool:
+            def spot_params(p: Any) -> None:
+                _set_first(p, "bottomHeight_mode", ["'from hole top'", "'from top'"])
+                _set_fusion_param_expr(p, "bottomHeight_offset", f"{-abs(spot_depth):.3f} mm")
+            _make(f"S{tag}_Centreren_as{gi}", spot_tool, [holes[i]["face"] for i in idxs], axis, spot_params)
+        by_tool: dict[tuple, list[int]] = {}
+        for i in idxs:
+            h = holes[i]
+            drill = min(drills, key=lambda t: abs(float((t.get("geometry") or {}).get("DC", 0)) - h["d_mm"]))
+            by_tool.setdefault((drill["post-process"]["number"], h["through"]), []).append(i)
+        for (num, through), ids in by_tool.items():
+            drill = next(t for t in drills if t["post-process"]["number"] == num)
+            d = float(drill["geometry"]["DC"])
+
+            def drill_params(p: Any, through=through) -> None:
+                if through:
+                    _set_fusion_param_expr(p, "drillTipThroughBottom", "true")
+                    _set_fusion_param_expr(p, "breakThroughDepth", "0.5 mm")
+
+            _make(f"D{tag}_Boren_D{d:g}".replace(".", "p") + ("_door" if through else ""), drill,
+                  [holes[i]["face"] for i in ids], axis, drill_params)
+
+
 def _posted_op_names(setup: Any) -> list[str]:
     """Names of the operations that should appear in the NC: they have a non-empty, valid toolpath."""
     names = []
@@ -1093,7 +1340,11 @@ def execute_cam_task_on_main_thread(
         all_collisions: list[dict[str, Any]] = []
         setup_cycle_times: dict[str, float] = {}
 
-        if isinstance(multi_setups, list) and len(multi_setups) > 0:
+        if task.get("mode") == "3plus2" and task.get("setups_3plus2"):
+            # v6.1: free-form parts - linked setups with per-orientation 3+2 toolpaths (see execute_3plus2)
+            created_setups = execute_3plus2(design, root, cam, task, warnings)
+            setup = created_setups[0][1]
+        elif isinstance(multi_setups, list) and len(multi_setups) > 0:
             for st_spec in multi_setups:
                 st_idx = int(st_spec.get("setup_index", len(created_setups) + 1))
                 st_proc = str(st_spec.get("process", "milling_3ax")).lower()
@@ -1130,7 +1381,7 @@ def execute_cam_task_on_main_thread(
                 st_params = st_obj.parameters
                 if bool(st_spec.get("stock_from_preceding_setup")) and st_idx >= 2:
                     if st_params.itemByName("job_stockMode"):
-                        st_params.itemByName("job_stockMode").expression = "'fromPrecedingSetup'"
+                        _set_first(st_params, "job_stockMode", ["'previoussetup'"])  # Fusion 2706 choice name
                     for rest_param in ("job_continueRestMachining", "continueRestMachining"):
                         if st_params.itemByName(rest_param):
                             st_params.itemByName(rest_param).expression = "true"
@@ -1145,7 +1396,7 @@ def execute_cam_task_on_main_thread(
                         st_params.itemByName("job_stockOffsetBack").expression = "25.0 mm"
                 else:
                     if st_params.itemByName("job_stockMode"):
-                        st_params.itemByName("job_stockMode").expression = "'relativebox'"
+                        _set_first(st_params, "job_stockMode", ["'default'"])  # = relative size box
 
                 st_tmpl_url = st_spec.get("template_download_url")
                 if st_tmpl_url:
@@ -1195,7 +1446,7 @@ def execute_cam_task_on_main_thread(
                     back_mm = float(stock_cfg.get("chuck_grip_mm", stock_cfg.get("z_bottom", 25.0)))
                     params.itemByName("job_stockOffsetBack").expression = f"{back_mm} mm"
             else:
-                _set_first(params, "job_stockMode", ["'relativebox'", "'relative box'", "'default'"])
+                _set_first(params, "job_stockMode", ["'default'"])
                 _set_fusion_param_expr(params, "job_stockOffsetSides", f"{float(stock_cfg.get('x_each_side', 1.0))} mm")
                 _set_fusion_param_expr(params, "job_stockOffsetTop", f"{float(stock_cfg.get('z_top', 1.0))} mm")
                 _set_fusion_param_expr(params, "job_stockOffsetBottom", f"{float(stock_cfg.get('z_bottom', 2.0))} mm")
@@ -1225,7 +1476,7 @@ def execute_cam_task_on_main_thread(
                 mill_setup = cam.setups.add(mill_input)
                 m_params = mill_setup.parameters
                 if m_params.itemByName("job_stockMode"):
-                    m_params.itemByName("job_stockMode").expression = "'fromPrecedingSetup'"
+                    _set_first(m_params, "job_stockMode", ["'previoussetup'"])
                 if m_params.itemByName("job_continueRestMachining"):
                     m_params.itemByName("job_continueRestMachining").expression = "true"
                 created_setups.append((setup_index + 1, mill_setup))

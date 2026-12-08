@@ -308,6 +308,20 @@ async def send_multi_setup_to_fusion(
     handoff_id = "hof_" + uuid.uuid4().hex[:12]
     primary_tmpl = plan.setups[0].fusion_template_name if plan.setups else None
 
+    # v6.1: indexed (3+2) setups get real toolpaths - per setup and orientation the operations the add-in builds
+    # (written BEFORE the task is queued: the add-in may claim it at once)
+    if any(st.process == "milling_3plus2" for st in plan.setups):
+        from app.services.cam.tools_sync import export_fusion_tool_library
+        from app.services.cam_5ax.fusion_3plus2 import build_3plus2_payload
+        from app.services.nc_planner import get_machine_profile
+
+        settings = _pipeline(request).s
+        lib = export_fusion_tool_library(settings, profile=get_machine_profile(settings, req_body.machine_profile_id))
+        cam_dir = _pipeline(request).job_dir(job_id) / "cam" / task_id
+        cam_dir.mkdir(parents=True, exist_ok=True)
+        _write_text_atomic(cam_dir / "fusion_extra_payload.json",
+                           json.dumps(build_3plus2_payload(plan, lib), indent=1, ensure_ascii=False))
+
     await store.create_cam_task(
         task_id=task_id,
         job_id=job_id,
