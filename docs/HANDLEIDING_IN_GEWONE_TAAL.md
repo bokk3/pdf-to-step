@@ -54,6 +54,17 @@ In plaats van losse rommelige bewerkingen werkt de **7-Staps CAM SOP** altijd ne
 
 > **Veiligheid voorop:** Elk CNC-programma krijgt bovenaan een duidelijke waarschuwing dat je nulpunt, opspanning en gereedschapslengte altijd even controleert vóór je op de groene knop drukt. En bij 5-assig simultaan werk of een mogelijke houderbotsing zet het systeem de boel bewust op pauze (**`READY_FOR_CAM_REVIEW`**) zodat jij eerst even meekijkt in Fusion.
 
+### Nieuw: het programma controleert zichzelf
+Elk Fusion-programma wordt na afloop door de server "nagefreesd" op een virtueel blok en vergeleken met het
+3D-model. Bovenaan het NC-programma lees je dan bijvoorbeeld *"NC-controle: geen insnijdingen, ijlgangen door
+materiaal of restmateriaal"* — of precies waar het misloopt (welke bewerking, welke X/Y). Simuleer op de machine
+toch altijd zelf nog even.
+
+### Nieuw: ingewikkelde 3D-delen (motorblok, cilinderkop)
+Laad een STEP-bestand op en stuur het via **meerdere opspanningen** naar Fusion. Je krijgt een `.f3d` met twee
+opspanningen voor de 5-asser: eerst in de bankschroef (boven en alle zijkanten, ook schuine vlakken en schuine
+gaten), daarna omgedraaid. Alle freesbanen staan erin; jij simuleert in Fusion en post daar het NC-programma.
+
 ---
 
 ## 3. Op de werkvloer, meten & kosten berekenen

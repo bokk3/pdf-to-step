@@ -92,3 +92,22 @@ before activating a new prompt version; tune the built-in templates to the works
 - Geverifieerd: 387 backendtests groen; NC-pad op een echt testonderdeel (bracket): TNC 640 / TNC 620 / ISO,
   veiligheidsheader, tappen `F = S × spoed`, opspanningen volgens het opspanplan.
 - Open: echte schooloefeningen door het volledige pad halen (tekening → STEP → SOP → NC in de simulator).
+
+## v6.1 — van tekening tot machine-klaar CAM-pakket (november–december 2026)
+
+- **Vector-first extractie:** CAD-PDF's worden uit hun vectorpaden gelezen (exacte lijnen/bogen, gesnapt op raster,
+  steekcirkels en patronen); de AI benoemt alleen de lussen, een deterministische builder maakt de PartSpec,
+  een geometrie-slot houdt gemeten maten vast. Alle 7 schooloefeningen komen exact uit de tekening.
+- **Fusion CAM uit de 7-staps SOP:** vlakken, omtrek ruw/na, contouren, kamers, eilanden, stappen, centreren, boren,
+  verzinken, tappen en afschuinen op alle randen — alle 7 oefeningen met elke bewerking gegenereerd en een
+  Heidenhain-programma. Het werkplaatsgereedschap staat in de webtool én in Fusion ("PDF-to-STEP shop").
+- **NC-controle (Z-map):** elk gepost programma wordt nagespeeld tegen het CAD-model. Gevonden en opgelost:
+  nafreesbanen aan de verkeerde kant van kamer/eiland/stap, verzinkingen 0,2 mm te diep, dubbele radiuscorrectie bij
+  `wear` (nu contourprogrammering RL/RR), bewerkingen die de Fusion-post stil oversloeg.
+- **3+2 voor vrije-vormdelen (STEP):** twee opspanningen op de 5-asser met per richting 3D-adaptief ruwen,
+  restmateriaal, steep & shallow nafrezen en boren langs de eigen gat-as (`PLANE SPATIAL`). Getest op een
+  modelmotor: motorblok (34/34 bewerkingen) en cilinderkop (33/33).
+- **Robuustheid:** vastgelopen of gecrashte Fusion-taken worden FAILED i.p.v. eeuwig RUNNING; generatie geeft op bij
+  stilstand (open dialoog); vrije-vorm-STEP's blokkeren de CAD-worker niet meer.
+- Open: controle op de machine-simulator, balfrees in de bibliotheek voor vrije-vormnafrezen, opspanmiddelen
+  (bankschroef/softjaws) als model in Fusion voor botsingscontrole, NC-controle voor 3+2 (voxel i.p.v. Z-map).

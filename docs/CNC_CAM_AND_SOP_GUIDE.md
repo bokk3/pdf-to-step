@@ -124,4 +124,27 @@ De lokale Fusion Add-In (`fusion_addin/PdfToStepCamBridge/`) werkt via een **pul
 - **Turn-Mill (v4.5):** Maakt een Fusion `TurningOperation`-setup aan op basis van `PartSpec v3.0`.
 - **Multi-Setup 85%-Handoff (v4.8):** Bouwt gekoppelde Op 1..N setups met `From Preceding Setup` en Op 2 `softjaws.step`, inclusief veiligheidsgate bij 5-as simultaan of houderbotsing.
 - **7-Staps CAM SOP (v5.5):** Voert op Fusion's main thread `execute_sop_operations(...)` uit met de gevalideerde 7-staps parameters en veilige tapvoedingen.
+- **3+2 voor vrije-vormdelen (v6.1):** `POST /api/jobs/{id}/multi-setup/send-to-fusion` op een STEP-job bouwt per
+  opspanning (Op 1 bankschroef op 10 mm klemmateriaal, Op 2 omgedraaid met ruwdeel uit Op 1) en per geïndexeerde
+  richting: 3D-adaptief ruwen (alu Ø16), restmateriaal (alu Ø4), steep & shallow nafrezen, en centreren + boren van
+  alle gaten langs hun eigen as. Heidenhain-uitvoer met `PLANE SPATIAL`. NC blijft achter de 5-as-reviewgate:
+  simuleer en post vanuit het `.f3d`.
 - **Gereedschapsbibliotheek synchroniseren:** Download `GET /api/tools/export/fusion.json` (of gebruik de knop in `/tools`) en importeer direct in Fusion's **Tool Library**.
+
+## 6. NC-controle en Fusion-valkuilen (v6.1)
+
+**NC-controle (Z-map).** Na elke Fusion-taak speelt de server het Heidenhain-programma na op een hoogtekaart van het
+ruwdeel en vergelijkt met het 3D-model: insnijdingen, restmateriaal, ijlgangen door materiaal en taps dieper dan
+het boorgat. De uitkomst staat als regel in de NC-kop, bij de taak (CAM & NC-tab) en in `nc_verify.json` / `.png`
+(`GET …/cam/tasks/{task}/artifact/verify` en `verify_png`). Het vervangt de machine-simulator niet; 3+2-programma's
+(PLANE SPATIAL) worden nog niet nagespeeld.
+
+**Radiuscorrectie op de TNC.** Omtrek- en eilandnafrezen worden als contour met RL/RR gepost (`control`): de TNC
+rekent met R + DR uit de gereedschapstabel. Zet dus de echte straal in R en de slijtage in DR.
+
+**Valkuilen die de add-in nu zelf afhandelt:**
+- een gesloten 2D-contour op een kamer-/eilandvloer werd aan de verkeerde kant gefreesd → nafrezen via 2D-pocket;
+- de post slaat ongeldige toolpaths stil over → opnieuw genereren en elke bewerking in de NC controleren;
+- na een Fusion-crash blokkeert het venster *Recovered Documents* de generatie → sluiten (of de lijst leegmaken via
+  *File > Recover Documents*); de add-in geeft op na 10 min zonder voortgang;
+- `ChainSelection.isOpen` zetten crasht Fusion → nooit gebruiken.

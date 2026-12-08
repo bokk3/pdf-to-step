@@ -95,6 +95,27 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
   4. Spot-drill depth & chamfer `Z` offset clamped safely to prevent tool collisions.
 - **Dual-Tier Execution:** Executes natively in **Tier 2 FreeCAD 1.1.4** (`mode="sop_7step"` with separate rough/finish `ToolController` feeds, `Path.Op.Custom` rigid-tap `CYCL DEF 207`/`M29+G84` injection, and `Path.Op.Deburr`) and **Tier 3 Fusion 360 Bridge** (`execute_sop_operations`), with a dedicated **"7-Staps CAM SOP (v5.5)"** tab inside `CamOrchestratorPanel`.
 
+### v6.1 — Vector-First Drawings, Machine-Ready Fusion CAM, NC Check & 3+2 Free-Form Parts
+- **Vector-first drawing reading:** CAD-exported PDFs are read from their vector paths (exact lines and arcs, snapped to
+  the drawing grid, polar patterns and bolt circles); the LLM only *labels* the loops it is shown, a deterministic
+  builder makes the PartSpec, and a geometry lock keeps AI corrections from moving measured geometry.
+- **School exercises end-to-end:** all 7 school exercises run drawing → PartSpec → STEP → 7-step SOP → Fusion `.f3d`
+  → Heidenhain NC with every operation generated (face, perimeter rough/finish, contours, pockets, islands, steps,
+  spot / drill / countersink / tap, chamfers on every rim).
+- **Z-map NC check** (`app/services/cam/nc_verify.py`): every posted Heidenhain program is replayed against the CAD
+  model (RL/RR contour programming, drilling/tapping cycles) — gouges, leftover, rapids through material, taps deeper
+  than the drilled hole. Result in the NC header, the task warnings and `nc_verify.json/.png`. It found (and the
+  pipeline now avoids): pocket / island / step finishes on the wrong side of their contour, countersinks 0.2 mm too
+  deep, Heidenhain `wear` compensation offsetting twice, and operations the Fusion post silently skipped.
+- **3+2 CAM for free-form STEP parts** (`app/services/cam_5ax/fusion_3plus2.py` + add-in `execute_3plus2`): the
+  multi-setup plan becomes real toolpaths — Op 1 in the vise on clamping stock, Op 2 flipped with stock from Op 1;
+  per indexed direction 3D adaptive roughing, rest machining and steep & shallow finishing, holes centred and drilled
+  along their own axes (incl. tilted ports), `PLANE SPATIAL` in the Heidenhain output. Verified on an air-cooled
+  model-engine block (468 faces, 18 fins, 34/34 operations) and its cylinder head (33/33). NC stays behind the
+  5-axis review gate.
+- **Free-form STEP intake:** polygonal hidden-line projection for heavy parts (seconds instead of minutes per view).
+- **Shop tool library** synced to Fusion ("PDF-to-STEP shop"); CAM runs and `.f3d` downloads carry a timestamp.
+
 ## Documentation (`docs/`)
 
 | Document | Audience & Contents |
@@ -286,6 +307,7 @@ pdf-to-step/
 
 ## Status
 
-Fully implemented and verified end-to-end through **v5.5**: prismatic 2.5D & multi-sided 3+2 CAD, EN ISO drawings, shopfloor CAM package, self-learning loop, NC skeletons, EN ISO 286 QC, Kiosk & ERP integrations, 3-Tier Hybrid CAM (live-verified with **FreeCAD 1.1.4** and **Autodesk Fusion 360 Bridge**), STEP+PDF Dual-Input & 3D-DFM v3, Turn-Mill rotational CAD/CAM, 5-Axis Accessibility & Multi-Setup 85%-Handoff, Parametric Product Families & Local Headless FEM Pre-Check, and the Standardized 7-Step CAM SOP Engine.
+Fully implemented and verified end-to-end through **v6.1** (vector-first drawings, machine-ready Fusion CAM for the
+school exercises, Z-map NC check, 3+2 CAM for free-form STEP parts) on top of **v5.5**: prismatic 2.5D & multi-sided 3+2 CAD, EN ISO drawings, shopfloor CAM package, self-learning loop, NC skeletons, EN ISO 286 QC, Kiosk & ERP integrations, 3-Tier Hybrid CAM (live-verified with **FreeCAD 1.1.4** and **Autodesk Fusion 360 Bridge**), STEP+PDF Dual-Input & 3D-DFM v3, Turn-Mill rotational CAD/CAM, 5-Axis Accessibility & Multi-Setup 85%-Handoff, Parametric Product Families & Local Headless FEM Pre-Check, and the Standardized 7-Step CAM SOP Engine.
 
 No license has been chosen yet; until then all rights are reserved by the author.
