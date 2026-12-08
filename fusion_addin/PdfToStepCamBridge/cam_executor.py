@@ -238,8 +238,8 @@ op_input_modelled: set[int] = set()  # chamfer inputs that follow a MODELLED cha
 
 
 
-GENERATION_TIMEOUT_S = 300.0  # without any operation finishing
-GENERATION_HARD_LIMIT_S = 1800.0
+GENERATION_TIMEOUT_S = 600.0  # without any operation finishing (one 3D op on a finned block took > 2 min)
+GENERATION_HARD_LIMIT_S = 7200.0  # a free-form part with ~50 3+2 operations takes well over 30 min
 _LOG = logging.getLogger("PdfToStepCamBridge")  # the add-in's logger (bridge.log)
 
 
@@ -480,11 +480,27 @@ def _hole_list(bodies: list[Any]) -> list[dict[str, Any]]:
             if not ends:
                 continue
             lo, hi = min(ends), max(ends)
+            # an end is an entry only when the drill's whole diameter has free air from that end outwards
+            # (a stepped bore that narrows above a Ø10 is not drillable from above: Fusion refuses that face)
+            helper = (1.0, 0.0, 0.0) if abs(ac[0]) < 0.9 else (0.0, 1.0, 0.0)
+            e1 = _unit((ac[1] * helper[2] - ac[2] * helper[1], ac[2] * helper[0] - ac[0] * helper[2],
+                        ac[0] * helper[1] - ac[1] * helper[0]))
+            e2 = (ac[1] * e1[2] - ac[2] * e1[1], ac[2] * e1[0] - ac[0] * e1[2], ac[0] * e1[1] - ac[1] * e1[0])
+            rr = g.radius * 0.9
             opens = []
             for end, sign in ((hi, 1.0), (lo, -1.0)):
-                s_ = end + sign * 0.05  # 0.5 mm past the end of the bore (cm)
-                pt = adsk.core.Point3D.create(*(fc + s_ * c for fc, c in zip(foot, ac)))
-                if body.pointContainment(pt) == outside:
+                free = True
+                for dist in (0.05, 0.2, 0.5, 1.0, 2.0, 4.0, 8.0):  # cm past the end of the bore
+                    for cu, cv in ((0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)):
+                        s_ = end + sign * dist
+                        pt = adsk.core.Point3D.create(*(fc + s_ * c + rr * (cu * a1 + cv * a2)
+                                                        for fc, c, a1, a2 in zip(foot, ac, e1, e2)))
+                        if body.pointContainment(pt) != outside:
+                            free = False
+                            break
+                    if not free:
+                        break
+                if free:
                     opens.append(tuple(sign * c for c in ac))
             if not opens:
                 continue  # internal bore: not drillable from outside
@@ -561,6 +577,8 @@ def execute_3plus2(design: Any, root: Any, cam: Any, task: dict[str, Any], warni
                     _set_fusion_param_expr(params, "useStockToLeave", "true" if (r > 0 or a > 0) else "false")
                     _set_fusion_param_expr(params, "stockToLeave", f"{r:.3f} mm")
                     _set_fusion_param_expr(params, "verticalStockToLeave", f"{a:.3f} mm")
+                if p_cfg.get("maximumStepdown_mm"):
+                    _set_fusion_param_expr(params, "maximumStepdown", f"{float(p_cfg['maximumStepdown_mm']):.3f} mm")
                 if p_cfg.get("restMachining"):
                     _set_fusion_param_expr(params, "useRestMachining", "true")
                     _set_fusion_param_expr(params, "restMaterialSource", "'previousOperations'")

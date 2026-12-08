@@ -24,7 +24,10 @@ from app.schemas.multi_setup_5ax import IndexedOrientation, MultiSetupPlan
 
 CLAMP_STOCK_MM = 10.0        # extra stock under the part that Op 1 clamps on (cut off in Op 2)
 ROUGH_MIN_AREA_MM2 = 20.0    # orientations smaller than this get no own roughing (tiny chamfer faces)
+TILT_ROUGH_MIN_AREA_MM2 = 250.0  # a tilted direction (not the setup / side axes) needs a real face for own roughing
+REST_MIN_AREA_MM2 = 500.0    # rest machining with the small cutter only where there is real area
 FINISH_MIN_AREA_MM2 = 150.0  # ... and no own finishing pass
+FINISH_STEPDOWN_MM = 0.5     # steep & shallow default is 0.05 x D (0.2 mm): hours of cycle time for no gain on walls
 DRILL_MATCH_MM = 0.05        # a drill fits a hole within this diameter difference
 
 
@@ -102,16 +105,22 @@ def build_3plus2_payload(plan: MultiSetupPlan, tool_library: dict[str, Any],
 
         if flipped:
             op("00_Vlakken_klemmateriaal", "face", face, None)
+        def rough_area(o: IndexedOrientation) -> float:
+            principal = min(_angle(o.approach_vector, ax) for ax in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0),
+                                                                      (0, 0, 1), (0, 0, -1))) < 1e-3
+            return ROUGH_MIN_AREA_MM2 if principal else TILT_ROUGH_MIN_AREA_MM2
+
         for o in oris:
-            if o.covered_area_mm2 >= ROUGH_MIN_AREA_MM2:
+            if o.covered_area_mm2 >= rough_area(o):
                 op(f"R1_{_tag(o)}", "adaptive", big, o, stockToLeave_mm=0.3, verticalStockToLeave_mm=0.2)
         for o in oris:
-            if o.covered_area_mm2 >= ROUGH_MIN_AREA_MM2:
+            if o.covered_area_mm2 >= max(rough_area(o), REST_MIN_AREA_MM2):
                 op(f"R2_{_tag(o)}", "adaptive", small, o, stockToLeave_mm=0.15, verticalStockToLeave_mm=0.1,
                    restMachining=True)
         for o in oris:
             if o.covered_area_mm2 >= FINISH_MIN_AREA_MM2:
-                op(f"F_{_tag(o)}", "steep_and_shallow", small, o, stockToLeave_mm=0.0)
+                op(f"F_{_tag(o)}", "steep_and_shallow", small, o, stockToLeave_mm=0.0,
+                   maximumStepdown_mm=FINISH_STEPDOWN_MM)
         # holes follow their OWN axes (a 5° valve port is not the 'TOP' face direction): the add-in groups the
         # model's holes per axis + diameter and drills here the ones whose opening this clamping reaches
         if spot is not None or drills:
