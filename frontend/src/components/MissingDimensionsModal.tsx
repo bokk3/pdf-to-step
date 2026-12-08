@@ -119,7 +119,7 @@ export default function MissingDimensionsModal({ job, onRebuilt, touch }: Props)
             {missing.map((m, i) => (
               <label key={m.field_path} className="block">
                 <span className="block text-sm text-slate-200">{m.prompt_nl}</span>
-                <span className="block font-mono text-[11px] text-slate-500">{m.field_path}</span>
+                <span className="block font-mono text-xs text-slate-500">{m.field_path}</span>
                 <input ref={i === 0 ? first : undefined} className={`sel-input mt-1 w-full ${touch ? 'min-h-11 !text-base' : ''}`}
                   inputMode="decimal" autoComplete="off" placeholder="mm" value={values[m.field_path] ?? ''}
                   aria-invalid={values[m.field_path] !== '' && parseNum(values[m.field_path] ?? '') == null}

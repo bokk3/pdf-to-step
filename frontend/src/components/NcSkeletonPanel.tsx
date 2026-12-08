@@ -198,7 +198,7 @@ export default function NcSkeletonPanel({
           )}
 
           {result.used_tools.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 text-[11px]">
+            <div className="flex flex-wrap gap-1.5 text-xs">
               {result.used_tools.map((t) => (
                 <span
                   key={`${t.tool_id}-${t.description}`}
@@ -216,7 +216,7 @@ export default function NcSkeletonPanel({
 
           {/* Syntax-highlighted NC code viewer */}
           <div className="overflow-hidden rounded-md border border-slate-700 bg-slate-950">
-            <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-[11px] text-slate-400">
+            <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs text-slate-400">
               <span className="font-mono text-slate-200">{result.filename}</span>
               <span>
                 {result.line_count} regels · {result.operations_count} bewerkingen · door {result.created_by}
@@ -246,7 +246,7 @@ export default function NcSkeletonPanel({
                 key={h.id}
                 href={h.download_url}
                 download={h.filename}
-                className="rounded border border-slate-700 bg-slate-900/80 px-2.5 py-1 font-mono text-[11px] text-slate-200 hover:border-sky-500"
+                className="rounded border border-slate-700 bg-slate-900/80 px-2.5 py-1 font-mono text-xs text-slate-200 hover:border-sky-500"
               >
                 ↓ {h.filename} (Op{h.setup_index} · {h.created_by})
               </a>

@@ -29,7 +29,7 @@ export function DrawingSourceToggle({ value, onChange, isoAvailable, originalAva
           disabled={s === 'iso' ? !isoAvailable : !originalAvailable}
           title={s === 'iso' && !isoAvailable ? 'Nog geen ISO-tekening voor deze versie'
             : s === 'original' && !originalAvailable ? 'Geen 2D-origineel (STEP-import)' : undefined}
-          className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+          className={`rounded px-2 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
             value === s ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
           onClick={() => onChange(s)}>
           {s === 'original' ? 'Origineel' : 'ISO'}
@@ -70,7 +70,7 @@ export default function IsoDrawing({ job, running, tick, onGenerated, variant = 
       <section className="panel space-y-3 p-4">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-100">ISO-tekening</h3>
-          <span className="text-[11px] text-slate-500">EN ISO 128 · 129-1 · 5456-2 · 7200</span>
+          <span className="text-xs text-slate-500">EN ISO 128 · 129-1 · 5456-2 · 7200</span>
         </div>
         <Body job={job} running={running} tick={tick} onGenerated={onGenerated} large />
       </section>
@@ -205,7 +205,7 @@ function Body({ job, running, tick, onGenerated, large }: Omit<Props, 'variant'>
       </button>
 
       {notes.length > 0 && (
-        <ul className="space-y-0.5 rounded-md border border-amber-700/50 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+        <ul className="space-y-0.5 rounded-md border border-amber-700/50 bg-amber-500/10 p-2 text-xs text-amber-200">
           {notes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}

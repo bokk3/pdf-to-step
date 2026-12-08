@@ -90,7 +90,7 @@ export default function FusionLivePanel({ jobId, onPlay }: { jobId: string; onPl
           </button>
         ))}
       </div>
-      <button type="button" className="btn btn-primary px-5 py-2 text-base" disabled={busy || starting || !fusion?.available}
+      <button type="button" className="btn btn-primary px-5 py-2 text-base" disabled={busy || starting || (fusion !== null && !fusion.available)}
         onClick={() => void start()} title="7-staps SOP: vlakken, omtrek, contouren, kamers, gaten, afschuinen">
         {starting ? 'Naar Fusion…' : busy ? 'Fusion is bezig…' : '▶ Genereer in Fusion'}
       </button>
@@ -163,7 +163,7 @@ export default function FusionLivePanel({ jobId, onPlay }: { jobId: string; onPl
               <li key={s} className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
                 state === 'done' ? 'border-emerald-700 bg-emerald-500/10 text-emerald-200'
                   : state === 'active' ? 'border-sky-500 bg-sky-500/15 text-sky-100' : 'border-slate-800 text-slate-500'}`}>
-                <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                <span className={`flex h-4 w-4 items-center justify-center rounded-full text-xs font-bold ${
                   state === 'done' ? 'bg-emerald-500 text-slate-950' : state === 'active' ? 'bg-sky-400 text-slate-950 ring-pulse' : 'bg-slate-800'}`}>
                   {state === 'done' ? '✓' : i + 1}
                 </span>
@@ -263,7 +263,7 @@ function StatusPill({ status }: { status: CAMTaskRecord['status'] }) {
   }[status]
   const label = { QUEUED: 'wachtrij', RUNNING: 'rekent', COMPLETED: 'klaar', FAILED: 'mislukt' }[status]
   return (
-    <span className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold normal-case ${cls}`}>
+    <span className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-bold normal-case ${cls}`}>
       {status === 'RUNNING' && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-300" />}
       {label}
     </span>
@@ -297,10 +297,10 @@ function OpRow({ op }: { op: CamProgressOp }) {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-slate-100">
           <b className="font-semibold">{ph.phase}</b>{ph.detail && <span className="text-slate-400"> · {ph.detail}</span>}
-          {op.tilted && <span className="ml-2 rounded bg-violet-500/20 px-1.5 py-px text-[10px] font-bold text-violet-200">3+2</span>}
+          {op.tilted && <span className="ml-2 rounded bg-violet-500/20 px-1.5 py-px text-xs font-bold text-violet-200">3+2</span>}
         </span>
-        <span className="block truncate font-mono text-[11px] text-slate-500">{op.name}{ph.cycle ? ` · ${ph.cycle}` : ''}</span>
-        {op.msg && op.state !== 'klaar' && <span className="block truncate text-[11px] text-amber-300">{op.msg}</span>}
+        <span className="block truncate font-mono text-xs text-slate-500">{op.name}{ph.cycle ? ` · ${ph.cycle}` : ''}</span>
+        {op.msg && op.state !== 'klaar' && <span className="block truncate text-xs text-amber-300">{op.msg}</span>}
       </span>
       {op.tool !== undefined && (
         <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-slate-700 px-2 py-0.5 text-xs sm:flex"

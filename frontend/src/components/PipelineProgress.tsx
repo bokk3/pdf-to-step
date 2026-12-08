@@ -60,7 +60,7 @@ export default function PipelineProgress({ job, events, live, iterations, compac
   const aiIterations = iterations.filter((i) => i.iteration !== 'operator')
 
   const log = (
-    <div ref={logRef} className="scroll-thin max-h-48 overflow-y-auto rounded-md bg-slate-950/70 p-2 font-mono text-[11px] leading-relaxed [@media(pointer:coarse)]:text-xs">
+    <div ref={logRef} className="scroll-thin max-h-48 overflow-y-auto rounded-md bg-slate-950/70 p-2 font-mono text-xs leading-relaxed [@media(pointer:coarse)]:text-xs">
       {events.length === 0 && <div className="text-slate-500">Nog geen gebeurtenissen</div>}
       {events.map((e) => (
         <div key={e.id} className={LEVEL_CLS[e.level] ?? 'text-slate-300'}>
@@ -111,13 +111,13 @@ export default function PipelineProgress({ job, events, live, iterations, compac
         <span>Pipeline</span>
         <span className="flex items-center gap-3 normal-case tracking-normal">
           {aiIterations.length > 0 && (
-            <span className="text-[11px] font-normal text-slate-500">
+            <span className="text-xs font-normal text-slate-500">
               {aiIterations.length} iteratie{aiIterations.length > 1 ? 's' : ''} · max 1 + 3 herstelpogingen
             </span>
           )}
           <span className="flex items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-emerald-400' : 'bg-slate-600'}`} />
-            <span className="text-[11px] font-normal text-slate-500">{live ? 'live' : 'idle'}</span>
+            <span className="text-xs font-normal text-slate-500">{live ? 'live' : 'idle'}</span>
           </span>
         </span>
       </div>
@@ -135,7 +135,7 @@ export default function PipelineProgress({ job, events, live, iterations, compac
             }[state]
             const label = i === STEPS.length - 1 && job.status === 'failed' ? 'Mislukt' : s.label
             return (
-              <li key={s.stage} className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+              <li key={s.stage} className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${cls}`}>
                 {state === 'active' && <span className="mr-1 inline-block animate-spin">◌</span>}
                 {label}
               </li>
@@ -173,11 +173,11 @@ function StepRow({ label, state, last }: { label: string; state: StepState; last
   return (
     <li className="relative flex min-h-9 items-center gap-3">
       {!last && <span className="absolute top-7 left-[11px] h-[calc(100%-18px)] w-px bg-slate-800" aria-hidden />}
-      <span className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold ${dot}`}>
+      <span className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${dot}`}>
         {state === 'active' ? <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" /> : icon}
       </span>
       <span className={`text-sm ${text}`}>{label}</span>
-      {state === 'skipped' && <span className="text-[11px] text-slate-600">niet nodig</span>}
+      {state === 'skipped' && <span className="text-xs text-slate-600">niet nodig</span>}
     </li>
   )
 }

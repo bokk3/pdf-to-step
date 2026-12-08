@@ -31,7 +31,7 @@ export default function ClippingControls({ bbox, onChange }: Props) {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Doorsnede</span>
+      <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Doorsnede</span>
       {(['x', 'y', 'z'] as Axis[]).map((a) => (
         <button key={a} type="button" aria-pressed={axis === a}
           className={`btn font-mono ${axis === a ? 'btn-primary' : ''}`} onClick={() => setAxis(axis === a ? null : a)}>

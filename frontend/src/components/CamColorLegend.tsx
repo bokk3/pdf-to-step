@@ -40,7 +40,7 @@ export default function CamColorLegend({ palette, counts, active, onChange }: Pr
           >
             <span className="h-3.5 w-3.5 shrink-0 rounded-sm ring-1 ring-black/40" style={{ background: palette[k].hex }} />
             <span>{CAM_LABEL[k] ?? palette[k].name}</span>
-            {k !== 'body' && <span className="font-mono text-[11px] text-slate-400">{counts[k] ?? 0}</span>}
+            {k !== 'body' && <span className="font-mono text-xs text-slate-400">{counts[k] ?? 0}</span>}
           </button>
         )
       })}

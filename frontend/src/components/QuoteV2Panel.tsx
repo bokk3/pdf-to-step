@@ -45,7 +45,7 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
           <h3 className="text-sm font-semibold text-slate-100">Multi-Machine Offerte v2 &amp; ERP-Koppeling</h3>
           {quote && (
             <span
-              className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+              className={`rounded border px-2 py-0.5 text-xs font-semibold ${
                 quote.source === 'cam_verified'
                   ? 'border-emerald-600 bg-emerald-500/20 text-emerald-200'
                   : 'border-amber-600 bg-amber-500/15 text-amber-200'
@@ -85,7 +85,7 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
               <div className="font-mono text-sm font-semibold text-amber-200">
                 € {quote.material_cost_per_part_eur.toFixed(2)} / st
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-xs text-slate-400">
                 Ruw {quote.raw_weight_kg.toFixed(2)} kg → Gereed {quote.finished_weight_kg.toFixed(2)} kg (spaan{' '}
                 {quote.chip_weight_kg.toFixed(2)} kg)
               </div>
@@ -95,27 +95,27 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
               <div className="font-mono text-sm font-semibold text-sky-200">
                 € {quote.total_one_time_setup_prog_eur.toFixed(2)}
               </div>
-              <div className="text-[11px] text-slate-400">Afgeschreven over seriegrootte</div>
+              <div className="text-xs text-slate-400">Afgeschreven over seriegrootte</div>
             </div>
             <div className="rounded border border-slate-800 bg-slate-950/70 p-2">
               <div className="field-label">Cyclustijd / stuk</div>
               <div className="font-mono text-sm font-semibold text-emerald-300">
                 {quote.total_cycle_minutes_per_part.toFixed(1)} min
               </div>
-              <div className="text-[11px] text-slate-400">{quote.setup_lines.length} machine-opspanning(en)</div>
+              <div className="text-xs text-slate-400">{quote.setup_lines.length} machine-opspanning(en)</div>
             </div>
             <div className="rounded border border-slate-800 bg-slate-950/70 p-2">
               <div className="field-label">Eindcontrole (QC)</div>
               <div className="font-mono text-sm font-semibold text-slate-100">
                 € {quote.qc_cost_per_part_eur.toFixed(2)} / st
               </div>
-              <div className="text-[11px] text-slate-400">EN ISO 286 kritische maten</div>
+              <div className="text-xs text-slate-400">EN ISO 286 kritische maten</div>
             </div>
           </div>
 
           {/* Per-setup cost lines */}
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-[11px]">
+            <table className="w-full text-left font-mono text-xs">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400">
                   <th className="py-1 pr-2">Opspanning</th>
@@ -140,7 +140,7 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
                     </td>
                     <td className="py-1.5 pr-2 text-right text-emerald-300">
                       {sl.cycle_minutes_per_part.toFixed(1)}m{' '}
-                      <span className="text-[9px] text-slate-500">
+                      <span className="text-xs text-slate-500">
                         ({sl.cycle_time_source === 'cam_verified' ? 'CAM' : 'MRR'})
                       </span>
                     </td>

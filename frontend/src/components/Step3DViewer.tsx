@@ -2,6 +2,7 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, useGLTF } from '@react
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
+import { cssVar, useTheme } from '../lib/theme'
 
 // CAD convention: Z up.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1)
@@ -28,6 +29,7 @@ type Tab = '3d' | 'ortho'
 export default function Step3DViewer({ glbUrl, orthoUrl, bboxMax, floorZ = 0, clipPlane, highlight, onPick, markers, hideOrtho,
   keepMaterials, hiddenLayers }: Props) {
   const [tab, setTab] = useState<Tab>('3d')
+  const [theme] = useTheme()
   const [wireframe, setWireframe] = useState(false)
   const [edges, setEdges] = useState(true)
   const [grid, setGrid] = useState(true)
@@ -66,7 +68,7 @@ export default function Step3DViewer({ glbUrl, orthoUrl, bboxMax, floorZ = 0, cl
                 onCreated={({ gl }) => { gl.localClippingEnabled = true }}
                 className="!absolute inset-0"
               >
-                <color attach="background" args={['#0b1220']} />
+                <color key={theme} attach="background" args={[cssVar('--viewport-bg', '#eceef1')]} />
                 <ambientLight intensity={0.45} />
                 <hemisphereLight args={['#f1f5f9', '#334155', 1.0]} />
                 <directionalLight position={[size * 2, -size * 3, size * 4]} intensity={1.6} />
@@ -89,8 +91,8 @@ export default function Step3DViewer({ glbUrl, orthoUrl, bboxMax, floorZ = 0, cl
                     rotation={[Math.PI / 2, 0, 0]}
                     cellSize={size > 200 ? 10 : 5}
                     sectionSize={size > 200 ? 100 : 50}
-                    cellColor="#1e293b"
-                    sectionColor="#334155"
+                    cellColor={cssVar('--viewport-grid', '#cdd2d8')}
+                    sectionColor={cssVar('--viewport-grid-strong', '#aeb5be')}
                     fadeDistance={size * 12}
                     infiniteGrid
                   />

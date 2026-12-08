@@ -126,7 +126,7 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
     const sel = f.id === selectedId
     const review = needsReview(f.confidence)
     const hidden = f.face === 'bottom'
-    const stroke = sel ? '#38bdf8' : review ? '#fbbf24' : '#7dd3fc'
+    const stroke = sel ? 'var(--color-sky-400)' : review ? 'var(--color-amber-400)' : 'var(--color-sky-300)'
     const common = {
       stroke, strokeWidth: sw * (sel ? 2.6 : 1.4), fill: sel ? 'rgba(56,189,248,0.18)' : 'rgba(125,211,252,0.06)',
       strokeDasharray: hidden ? `${sw * 6} ${sw * 3}` : undefined, vectorEffect: 'non-scaling-stroke' as const,
@@ -218,15 +218,15 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
   }
 
   const shapes = spec.features.map((f) => ({ f, ...featureShapes(f) }))
-  const outline = { stroke: '#e2e8f0', strokeWidth: sw * 2, fill: 'rgba(148,163,184,0.06)', vectorEffect: 'non-scaling-stroke' as const }
+  const outline = { stroke: 'var(--color-slate-200)', strokeWidth: sw * 2, fill: 'rgba(148,163,184,0.06)', vectorEffect: 'non-scaling-stroke' as const }
 
   return (
     <figure className="m-0">
       <svg viewBox={`0 0 ${vw} ${vh}`} role="img" aria-label={`2D-voorbeeld ${L} x ${W} x ${T} mm`}
         style={{ maxHeight: height }} className="mx-auto block h-auto w-full select-none">
-        <text x={m} y={m + fz} fontSize={fz} fill="#94a3b8">VOORAANZICHT</text>
+        <text x={m} y={m + fz} fontSize={fz} fill="var(--color-slate-400)">VOORAANZICHT</text>
         <rect x={X(b.x0)} y={FZ(b.z1)} width={L} height={T} {...outline} />
-        <text x={m} y={TY(b.y1) - fz * 0.5} fontSize={fz} fill="#94a3b8">BOVENAANZICHT</text>
+        <text x={m} y={TY(b.y1) - fz * 0.5} fontSize={fz} fill="var(--color-slate-400)">BOVENAANZICHT</text>
         {prof.type === 'polygon' && prof.points_2d && prof.points_2d.length >= 3 ? (
           <polygon points={prof.points_2d.map(([x, y]) => `${X(x)},${TY(y)}`).join(' ')} {...outline} />
         ) : (
@@ -241,18 +241,18 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
         ))}
         {shapes.map(({ f, anchor, sel }) => anchor && (
           <text key={`l-${f.id}`} x={X(anchor[0]) + fz * 0.4} y={TY(anchor[1]) - fz * 0.4} fontSize={fz * 0.85}
-            fill={sel ? '#38bdf8' : '#cbd5e1'} style={{ pointerEvents: 'none' }}>{f.id}</text>
+            fill={sel ? 'var(--color-sky-400)' : 'var(--color-slate-300)'} style={{ pointerEvents: 'none' }}>{f.id}</text>
         ))}
         {/* datum (0,0) */}
         {ok(b.x0) && (
-          <g stroke="#f87171" strokeWidth={sw * 1.5} vectorEffect="non-scaling-stroke">
+          <g stroke="var(--color-rose-400)" strokeWidth={sw * 1.5} vectorEffect="non-scaling-stroke">
             <circle cx={X(0)} cy={TY(0)} r={fz * 0.35} fill="none" />
             <line x1={X(0)} y1={TY(0)} x2={X(0) + fz * 1.8} y2={TY(0)} />
             <line x1={X(0)} y1={TY(0)} x2={X(0)} y2={TY(0) - fz * 1.8} />
           </g>
         )}
       </svg>
-      <figcaption className="mt-1 text-center text-[11px] text-slate-500">
+      <figcaption className="mt-1 text-center text-xs text-slate-500">
         {L} × {W} × {T} mm · eerste-hoekprojectie · klik een vorm om de feature te kiezen · stippellijn = verborgen / onderkant
       </figcaption>
     </figure>

@@ -91,7 +91,7 @@ export default function RevolveProfilePreview({
     <section className="panel overflow-hidden">
       <div className="panel-title">
         <span>2D Rotatiedoorsnede (R, Z) &amp; Vooraanzicht (Steekcirkel)</span>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-normal normal-case text-slate-400">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-normal normal-case text-slate-400">
           <span>CAD = Radius (R)</span>
           <span>·</span>
           <span className="text-sky-300">NC = Diameter (X = 2·R)</span>
@@ -106,10 +106,10 @@ export default function RevolveProfilePreview({
           <svg viewBox={`0 0 ${W} ${H}`} className="h-[270px] w-full select-none">
             <defs>
               <pattern id="tm-hatch" width="7" height="7" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                <line x1="0" y1="0" x2="0" y2="7" stroke="#38bdf8" strokeWidth="1.1" strokeOpacity="0.35" />
+                <line x1="0" y1="0" x2="0" y2="7" stroke="var(--color-sky-400)" strokeWidth="1.1" strokeOpacity="0.35" />
               </pattern>
               <pattern id="tm-flat-hatch" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
-                <line x1="0" y1="0" x2="0" y2="6" stroke="#c084fc" strokeWidth="1.2" strokeOpacity="0.55" />
+                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-purple-400)" strokeWidth="1.2" strokeOpacity="0.55" />
               </pattern>
             </defs>
 
@@ -120,8 +120,8 @@ export default function RevolveProfilePreview({
                 y={sy(geom.rawR + 8)}
                 width={sx(geom.zMin) - sx(geom.chuckLeftZ) + 10}
                 height={Math.max(10, sy(geom.rawR) - sy(geom.rawR + 8))}
-                fill="#334155"
-                stroke="#64748b"
+                fill="var(--color-slate-700)"
+                stroke="var(--color-slate-500)"
                 strokeWidth={1}
               />
               <rect
@@ -129,14 +129,14 @@ export default function RevolveProfilePreview({
                 y={sy(-geom.rawR)}
                 width={sx(geom.zMin) - sx(geom.chuckLeftZ) + 10}
                 height={Math.max(10, sy(-geom.rawR - 8) - sy(-geom.rawR))}
-                fill="#334155"
-                stroke="#64748b"
+                fill="var(--color-slate-700)"
+                stroke="var(--color-slate-500)"
                 strokeWidth={1}
               />
               <text
                 x={sx(geom.chuckLeftZ) + 4}
                 y={sy(geom.rawR + 10)}
-                fill="#94a3b8"
+                fill="var(--color-slate-400)"
                 fontSize={9}
                 fontFamily="monospace"
               >
@@ -151,7 +151,7 @@ export default function RevolveProfilePreview({
               width={Math.max(2, sx(geom.rawRightZ) - sx(geom.chuckLeftZ))}
               height={Math.max(2, sy(-geom.rawR) - sy(geom.rawR))}
               fill="none"
-              stroke="#f59e0b"
+              stroke="var(--color-amber-500)"
               strokeWidth={1.1}
               strokeDasharray="5 4"
               opacity={0.75}
@@ -163,7 +163,7 @@ export default function RevolveProfilePreview({
                 width={Math.max(2, sx(geom.rawRightZ) - sx(geom.chuckLeftZ))}
                 height={Math.max(2, sy(-geom.rawIdR) - sy(geom.rawIdR))}
                 fill="none"
-                stroke="#f59e0b"
+                stroke="var(--color-amber-500)"
                 strokeWidth={0.9}
                 strokeDasharray="3 4"
                 opacity={0.55}
@@ -171,10 +171,10 @@ export default function RevolveProfilePreview({
             )}
 
             {/* Lower mirrored silhouette (context) */}
-            <polygon points={lowerPoly} fill="#0f172a" stroke="#475569" strokeWidth={1.2} />
+            <polygon points={lowerPoly} fill="var(--color-slate-900)" stroke="var(--color-slate-600)" strokeWidth={1.2} />
 
             {/* Upper half-section (CAD R >= 0) with engineering cross-hatch */}
-            <polygon points={upperPoly} fill="url(#tm-hatch)" stroke="#38bdf8" strokeWidth={1.8} />
+            <polygon points={upperPoly} fill="url(#tm-hatch)" stroke="var(--color-sky-400)" strokeWidth={1.8} />
 
             {/* Wrench flats overlay */}
             {spec.wrench_flats.map((wf) => {
@@ -189,11 +189,11 @@ export default function RevolveProfilePreview({
                     width={Math.max(2, x1 - x0)}
                     height={Math.max(2, sy(-swR) - sy(swR))}
                     fill="url(#tm-flat-hatch)"
-                    stroke="#c084fc"
+                    stroke="var(--color-purple-400)"
                     strokeWidth={1}
                     strokeDasharray="3 2"
                   />
-                  <text x={(x0 + x1) / 2} y={sy(-swR) + 12} textAnchor="middle" fill="#d8b4fe" fontSize={9} fontFamily="monospace">
+                  <text x={(x0 + x1) / 2} y={sy(-swR) + 12} textAnchor="middle" fill="var(--color-purple-300)" fontSize={9} fontFamily="monospace">
                     SW{wf.across_flats_mm}
                   </text>
                 </g>
@@ -207,17 +207,17 @@ export default function RevolveProfilePreview({
               const x1 = sx(Math.max(thr.z_start_mm, thr.z_end_mm))
               return (
                 <g key={thr.id}>
-                  <line x1={x0} y1={sy(trR)} x2={x1} y2={sy(trR)} stroke="#0ea5e9" strokeWidth={3.5} />
+                  <line x1={x0} y1={sy(trR)} x2={x1} y2={sy(trR)} stroke="var(--color-sky-500)" strokeWidth={3.5} />
                   <line
                     x1={x0}
                     y1={sy(trR - 0.6134 * thr.pitch_mm)}
                     x2={x1}
                     y2={sy(trR - 0.6134 * thr.pitch_mm)}
-                    stroke="#0284c7"
+                    stroke="var(--color-sky-600)"
                     strokeWidth={1}
                     strokeDasharray="2 2"
                   />
-                  <text x={(x0 + x1) / 2} y={sy(trR) - 6} textAnchor="middle" fill="#7dd3fc" fontSize={9.5} fontFamily="monospace">
+                  <text x={(x0 + x1) / 2} y={sy(trR) - 6} textAnchor="middle" fill="var(--color-sky-300)" fontSize={9.5} fontFamily="monospace">
                     {thr.thread_spec}
                   </text>
                 </g>
@@ -239,8 +239,8 @@ export default function RevolveProfilePreview({
                   y={sy(rTop)}
                   width={Math.max(2, x1 - x0)}
                   height={Math.max(2, sy(rBot) - sy(rTop))}
-                  fill="#020617"
-                  stroke="#f59e0b"
+                  fill="var(--color-slate-950)"
+                  stroke="var(--color-amber-500)"
                   strokeWidth={1.6}
                 />
               )
@@ -259,12 +259,12 @@ export default function RevolveProfilePreview({
                 const y1 = sy(v.r_mm)
                 return (
                   <g key={`${side}-fit-${idx}`}>
-                    <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#ef4444" strokeWidth={3.5} />
+                    <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="var(--color-rose-500)" strokeWidth={3.5} />
                     <text
                       x={(x0 + x1) / 2}
                       y={side === 'OD' ? Math.min(y0, y1) - 7 : Math.max(y0, y1) + 12}
                       textAnchor="middle"
-                      fill="#fca5a5"
+                      fill="var(--color-rose-300)"
                       fontSize={10}
                       fontWeight="bold"
                       fontFamily="monospace"
@@ -277,14 +277,14 @@ export default function RevolveProfilePreview({
             })}
 
             {/* Z0.0 front finished face datum line */}
-            <line x1={sx(geom.zMax)} y1={14} x2={sx(geom.zMax)} y2={H - 14} stroke="#10b981" strokeWidth={1.1} strokeDasharray="3 3" />
-            <text x={sx(geom.zMax) + 4} y={24} fill="#34d399" fontSize={9.5} fontFamily="monospace">
+            <line x1={sx(geom.zMax)} y1={14} x2={sx(geom.zMax)} y2={H - 14} stroke="var(--color-emerald-500)" strokeWidth={1.1} strokeDasharray="3 3" />
+            <text x={sx(geom.zMax) + 4} y={24} fill="var(--color-emerald-400)" fontSize={9.5} fontFamily="monospace">
               Z0.0
             </text>
 
             {/* Spindle Centerline (Axis Z) */}
-            <line x1={12} y1={sy(0)} x2={W - 12} y2={sy(0)} stroke="#94a3b8" strokeWidth={1} strokeDasharray="10 4 2 4" />
-            <text x={W - 36} y={sy(0) - 4} fill="#94a3b8" fontSize={9} fontFamily="monospace">
+            <line x1={12} y1={sy(0)} x2={W - 12} y2={sy(0)} stroke="var(--color-slate-400)" strokeWidth={1} strokeDasharray="10 4 2 4" />
+            <text x={W - 36} y={sy(0) - 4} fill="var(--color-slate-400)" fontSize={9} fontFamily="monospace">
               Z-AS
             </text>
 
@@ -295,8 +295,8 @@ export default function RevolveProfilePreview({
                 cx={sx(v.z_mm)}
                 cy={sy(v.r_mm)}
                 r={hovered?.side === 'OD' && hovered.index === i ? 5.5 : 3.5}
-                fill={v.iso_fit ? '#ef4444' : '#38bdf8'}
-                stroke="#020617"
+                fill={v.iso_fit ? 'var(--color-rose-500)' : 'var(--color-sky-400)'}
+                stroke="var(--color-slate-950)"
                 strokeWidth={1.2}
                 className="cursor-pointer"
                 onMouseEnter={() => setHovered({ side: 'OD', index: i, v })}
@@ -309,8 +309,8 @@ export default function RevolveProfilePreview({
                 cx={sx(v.z_mm)}
                 cy={sy(v.r_mm)}
                 r={hovered?.side === 'ID' && hovered.index === i ? 5.5 : 3.5}
-                fill={v.iso_fit ? '#ef4444' : '#22d3ee'}
-                stroke="#020617"
+                fill={v.iso_fit ? 'var(--color-rose-500)' : 'var(--color-cyan-400)'}
+                stroke="var(--color-slate-950)"
                 strokeWidth={1.2}
                 className="cursor-pointer"
                 onMouseEnter={() => setHovered({ side: 'ID', index: i, v })}
@@ -319,12 +319,12 @@ export default function RevolveProfilePreview({
             ))}
 
             {/* Overall length caption */}
-            <text x={W / 2} y={H - 6} textAnchor="middle" fill="#cbd5e1" fontSize={10} fontFamily="monospace">
+            <text x={W / 2} y={H - 6} textAnchor="middle" fill="var(--color-slate-300)" fontSize={10} fontFamily="monospace">
               L = {geom.len.toFixed(1)} mm · Ømax = {(2 * geom.maxR).toFixed(1)} mm · Ruw Ø{(2 * geom.rawR).toFixed(1)}
             </text>
           </svg>
 
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-mono">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-mono">
             {hovered ? (
               <span className="text-sky-200">
                 {hovered.side}[{hovered.index}]: CAD R={hovered.v.r_mm.toFixed(2)} mm · Draaibank{' '}
@@ -343,17 +343,17 @@ export default function RevolveProfilePreview({
         <div className="rounded-md border border-slate-800 bg-slate-950 p-2">
           <svg viewBox={`0 0 ${FW} ${FH}`} className="h-[270px] w-full select-none">
             {/* Crosshair */}
-            <line x1={12} y1={fcy} x2={FW - 12} y2={fcy} stroke="#334155" strokeWidth={0.9} strokeDasharray="6 3 2 3" />
-            <line x1={fcx} y1={14} x2={fcx} y2={FH - 18} stroke="#334155" strokeWidth={0.9} strokeDasharray="6 3 2 3" />
+            <line x1={12} y1={fcy} x2={FW - 12} y2={fcy} stroke="var(--color-slate-700)" strokeWidth={0.9} strokeDasharray="6 3 2 3" />
+            <line x1={fcx} y1={14} x2={fcx} y2={FH - 18} stroke="var(--color-slate-700)" strokeWidth={0.9} strokeDasharray="6 3 2 3" />
 
             {/* Outer diameter circle */}
-            <circle cx={fcx} cy={fcy} r={geom.maxR * fScale} fill="#0f172a" stroke="#38bdf8" strokeWidth={1.8} />
+            <circle cx={fcx} cy={fcy} r={geom.maxR * fScale} fill="var(--color-slate-900)" stroke="var(--color-sky-400)" strokeWidth={1.8} />
 
             {/* Intermediate OD step circles */}
             {Array.from(new Set(geom.od.map((v) => v.r_mm)))
               .filter((r) => r > 0.1 && Math.abs(r - geom.maxR) > 0.2)
               .map((r) => (
-                <circle key={r} cx={fcx} cy={fcy} r={r * fScale} fill="none" stroke="#475569" strokeWidth={1.1} />
+                <circle key={r} cx={fcx} cy={fcy} r={r * fScale} fill="none" stroke="var(--color-slate-600)" strokeWidth={1.1} />
               ))}
 
             {/* Inner bore circle */}
@@ -362,8 +362,8 @@ export default function RevolveProfilePreview({
                 cx={fcx}
                 cy={fcy}
                 r={minIdR * fScale}
-                fill="#020617"
-                stroke={idHasFit ? '#ef4444' : '#22d3ee'}
+                fill="var(--color-slate-950)"
+                stroke={idHasFit ? 'var(--color-rose-500)' : 'var(--color-cyan-400)'}
                 strokeWidth={idHasFit ? 2.2 : 1.5}
               />
             )}
@@ -390,7 +390,7 @@ export default function RevolveProfilePreview({
                     const y1 = fcy + ny * swR - ty * halfChord
                     const x2 = fcx + nx * swR + tx * halfChord
                     const y2 = fcy + ny * swR + ty * halfChord
-                    return <line key={deg} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#c084fc" strokeWidth={2.2} />
+                    return <line key={deg} x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--color-purple-400)" strokeWidth={2.2} />
                   })}
                 </g>
               )
@@ -408,7 +408,7 @@ export default function RevolveProfilePreview({
               )
               return (
                 <g key={pat.id}>
-                  <circle cx={fcx} cy={fcy} r={pcdR} fill="none" stroke="#f59e0b" strokeWidth={1.1} strokeDasharray="4 3" />
+                  <circle cx={fcx} cy={fcy} r={pcdR} fill="none" stroke="var(--color-amber-500)" strokeWidth={1.1} strokeDasharray="4 3" />
                   {angles.map((deg, idx) => {
                     const rad = (deg * Math.PI) / 180
                     const hx = fcx + pcdR * Math.cos(rad)
@@ -419,8 +419,8 @@ export default function RevolveProfilePreview({
                           cx={hx}
                           cy={hy}
                           r={holeR}
-                          fill="#020617"
-                          stroke={pat.feature.thread_spec ? '#3b82f6' : '#38bdf8'}
+                          fill="var(--color-slate-950)"
+                          stroke={pat.feature.thread_spec ? 'var(--color-sky-500)' : 'var(--color-sky-400)'}
                           strokeWidth={1.6}
                         />
                         {pat.feature.thread_spec && (
@@ -429,7 +429,7 @@ export default function RevolveProfilePreview({
                             cy={hy}
                             r={holeR * 1.25}
                             fill="none"
-                            stroke="#60a5fa"
+                            stroke="var(--color-sky-400)"
                             strokeWidth={0.9}
                             strokeDasharray="3 2"
                           />
@@ -441,7 +441,7 @@ export default function RevolveProfilePreview({
               )
             })}
 
-            <text x={fcx} y={FH - 6} textAnchor="middle" fill="#cbd5e1" fontSize={10} fontFamily="monospace">
+            <text x={fcx} y={FH - 6} textAnchor="middle" fill="var(--color-slate-300)" fontSize={10} fontFamily="monospace">
               Vooraanzicht (X, Y)
               {spec.polar_patterns[0]?.pcd_mm
                 ? ` · ${spec.polar_patterns[0].count}× PCD ${spec.polar_patterns[0].pcd_mm}`

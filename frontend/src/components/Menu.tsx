@@ -30,7 +30,7 @@ export default function Menu({ label, children, align = 'right', title, primary 
     <div ref={ref} className="relative">
       <button className={`btn ${primary ? 'btn-primary' : ''}`} aria-haspopup="menu" aria-expanded={open} title={title}
         onClick={() => setOpen((o) => !o)}>
-        {label} <span aria-hidden className="text-[10px] opacity-70">▾</span>
+        {label} <span aria-hidden className="text-xs opacity-70">▾</span>
       </button>
       <div role="menu" className={`${open ? 'flex' : 'hidden'} absolute z-40 mt-1 min-w-[230px] flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-2xl ${align === 'right' ? 'right-0' : 'left-0'} [&>.btn]:w-full [&>.btn]:justify-start [&>form>.btn]:w-full [&>form>.btn]:justify-start`}>
         {children}
@@ -41,5 +41,5 @@ export default function Menu({ label, children, align = 'right', title, primary 
 
 /** Thin labelled separator inside a Menu. */
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{children}</div>
+  return <div className="px-2 pb-0.5 pt-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{children}</div>
 }

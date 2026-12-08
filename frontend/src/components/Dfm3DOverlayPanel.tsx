@@ -142,16 +142,16 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
         <span>3D-DFM Analyse (B-Rep Engine v3)</span>
         {report && (
           <div className="flex flex-wrap items-center gap-1.5 normal-case tracking-normal">
-            <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-200">
+            <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200">
               {report.material}
             </span>
             {report.rotational_hint && (
-              <span className="rounded border border-cyan-600/70 bg-cyan-500/15 px-1.5 py-0.5 text-[11px] font-medium text-cyan-200">
+              <span className="rounded border border-cyan-600/70 bg-cyan-500/15 px-1.5 py-0.5 text-xs font-medium text-cyan-200">
                 Rotatiedeel / Draaibank
               </span>
             )}
             <span
-              className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+              className={`rounded border px-1.5 py-0.5 text-xs font-medium ${
                 report.requires_5_axis
                   ? 'border-amber-600/70 bg-amber-500/15 text-amber-200'
                   : 'border-emerald-700/70 bg-emerald-500/15 text-emerald-200'
@@ -176,7 +176,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
                   report.recommended_axes.map((ax) => (
                     <span
                       key={ax}
-                      className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] text-sky-200"
+                      className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs text-sky-200"
                     >
                       {ax}
                     </span>
@@ -185,7 +185,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
                   <span className="text-slate-500">—</span>
                 )}
               </div>
-              <div className="flex items-center gap-2 font-mono text-[11px]">
+              <div className="flex items-center gap-2 font-mono text-xs">
                 <span className={report.error_count > 0 ? 'text-rose-300 font-semibold' : 'text-emerald-300'}>
                   {report.error_count} fout(en)
                 </span>
@@ -197,7 +197,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400 mr-1">3D-overlay:</span>
+              <span className="text-xs text-slate-400 mr-1">3D-overlay:</span>
               {(['thin_wall', 'undercut', 'tool_reach', 'internal_radius'] as Dfm3DCategory[]).map((cat) => {
                 const meta = DFM3D_CATEGORY_META[cat]
                 const count = countsByCategory[cat]
@@ -207,7 +207,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
                     key={cat}
                     type="button"
                     onClick={() => toggleCategory(cat)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition ${
                       active
                         ? meta.pillCls
                         : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
@@ -223,7 +223,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
               {focusedFindingId && (
                 <button
                   type="button"
-                  className="btn ml-auto text-[11px]"
+                  className="btn ml-auto text-xs"
                   onClick={() => setFocusedFindingId(null)}
                 >
                   Toon alle actieve overlays
@@ -251,7 +251,7 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
                             : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <span className={`rounded border px-1.5 py-0.5 font-semibold ${SEVERITY_BADGE[f.severity]}`}>
                             {f.severity}
                           </span>
@@ -266,13 +266,13 @@ export default function Dfm3DOverlayPanel({ jobId, refreshKey = 0, onHighlightsC
                             </span>
                           )}
                           {f.face_indices.length > 0 && (
-                            <span className="ml-auto font-mono text-[10px] text-slate-400">
+                            <span className="ml-auto font-mono text-xs text-slate-400">
                               {f.face_indices.length} vlak{f.face_indices.length > 1 ? 'ken' : ''}
                             </span>
                           )}
                         </div>
                         <p className="mt-1 text-xs text-slate-200">{f.message}</p>
-                        {f.suggestion && <p className="mt-0.5 text-[11px] text-slate-400">Tip: {f.suggestion}</p>}
+                        {f.suggestion && <p className="mt-0.5 text-xs text-slate-400">Tip: {f.suggestion}</p>}
                       </button>
                     </li>
                   )

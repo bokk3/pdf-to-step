@@ -194,8 +194,8 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
             <span className="text-sm font-medium text-slate-200">
               Sleep PDF, DXF, STEP of screenshot hierheen
             </span>
-            <span className="text-[11px] text-slate-400">
-              of klik om te bladeren · <kbd className="rounded bg-slate-800 px-1 py-0.5 text-[10px] text-slate-300">Ctrl+V</kbd> plakt direct een screenshot
+            <span className="text-xs text-slate-400">
+              of klik om te bladeren · <kbd className="rounded bg-slate-800 px-1 py-0.5 text-xs text-slate-300">Ctrl+V</kbd> plakt direct een screenshot
             </span>
           </>
         )}
@@ -203,9 +203,9 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
       </div>
 
       {/* Compact image mode selector: Auto (smart ArUco vs screenshot->PDF), explicit Image-as-PDF, or strict A4 Sketch */}
-      <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-900/70 px-2 py-1.5">
-        <span className="text-[11px] font-medium text-slate-400">Afbeelding:</span>
-        <div className="inline-flex rounded bg-slate-950 p-0.5" role="group" aria-label="Modus voor afbeeldingen">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-slate-400">Een afbeelding lezen als</span>
+        <div className="grid grid-cols-3 rounded-lg bg-slate-950 p-1" role="group" aria-label="Modus voor afbeeldingen">
           {IMAGE_MODE_OPTIONS.map((opt) => {
             const active = imageMode === opt.value
             return (
@@ -214,9 +214,9 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
                 type="button"
                 title={opt.title}
                 onClick={() => updateImageMode(opt.value)}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                className={`rounded-md px-2 py-1 text-xs font-medium transition ${
                   active
-                    ? 'bg-sky-600 text-white shadow-sm'
+                    ? 'bg-[var(--surface)] text-slate-100 shadow-sm ring-1 ring-[var(--hairline)]'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >

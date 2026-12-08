@@ -68,9 +68,9 @@ export default function ShopfloorView({ jobId }: { jobId: string }) {
           <h1 className="text-base font-semibold text-slate-100">{data.part_name}</h1>
           <span className="font-mono text-xs text-slate-400">v{data.version}</span>
           {data.verified_at ? (
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] text-emerald-300">gecontroleerd</span>
+            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-300">gecontroleerd</span>
           ) : (
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-200">niet gecontroleerd</span>
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-200">niet gecontroleerd</span>
           )}
         </div>
         <p className="mt-0.5 text-xs text-slate-400">
@@ -102,7 +102,7 @@ export default function ShopfloorView({ jobId }: { jobId: string }) {
       <div className="space-y-2 border-t border-slate-800 px-3 py-2">
         <CamColorLegend palette={data.palette} counts={data.color_counts} active={active} onChange={setActive} />
         <ClippingControls bbox={data.bbox} onChange={setClip} />
-        <p className="text-[11px] text-slate-500">Tik op het model voor de details van een feature.</p>
+        <p className="text-xs text-slate-500">Tik op het model voor de details van een feature.</p>
       </div>
 
       {pick && <FeatureDrawer pick={pick} data={data} onClose={() => setPick(null)} />}
@@ -144,7 +144,7 @@ function FeatureDrawer({ pick, data, onClose }: { pick: Pick; data: Shopfloor; o
           {iss.message}{iss.suggested_fix && <> — {iss.suggested_fix}</>}
         </p>
       ))}
-      <p className="mt-2 font-mono text-[11px] text-slate-500">
+      <p className="mt-2 font-mono text-xs text-slate-500">
         X {pick.point[0].toFixed(2)} · Y {pick.point[1].toFixed(2)} · Z {pick.point[2].toFixed(2)} (G54)
       </p>
     </div>

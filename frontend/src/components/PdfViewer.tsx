@@ -139,7 +139,7 @@ export default function PdfViewer({ url, header }: Props) {
             </select>
           )}
           <button className="btn" onClick={() => zoomBy(1 / 1.25)} aria-label="Uitzoomen">−</button>
-          <span className="w-11 text-center font-mono text-[11px] text-slate-400">{Math.round(zoom * 100)}%</span>
+          <span className="w-11 text-center font-mono text-xs text-slate-400">{Math.round(zoom * 100)}%</span>
           <button className="btn" onClick={() => zoomBy(1.25)} aria-label="Inzoomen (Ctrl + scroll of knijpen)">+</button>
           <button className="btn" onClick={() => setZoom(1)} aria-label="Paginabreedte">⤢</button>
           <a className="btn" href={url} target="_blank" rel="noreferrer" aria-label="PDF openen">↗</a>
@@ -149,7 +149,7 @@ export default function PdfViewer({ url, header }: Props) {
         ref={scroller}
         // one finger scrolls natively; two fingers pinch-zoom the drawing (not the page)
         style={{ touchAction: 'pan-x pan-y' }}
-        className="scroll-thin relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-contain bg-slate-200 p-2 active:cursor-grabbing"
+        className="scroll-thin relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-contain bg-[var(--viewport-bg)] p-3 active:cursor-grabbing"
         onPointerDown={(e) => {
           const el = scroller.current!
           if (e.pointerType === 'touch') {

@@ -177,7 +177,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
             Deterministische CAM-router — Tier 1 Cyclus-Templates · Tier 2 FreeCAD 1.1 · Tier 3 Fusion Bridge
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-[11px]">
+        <div className="flex flex-wrap gap-1.5 text-xs">
           {(['cycle_template', 'freecad_headless', 'fusion_bridge'] as const).map((bid) => {
             const st = health?.[bid]
             const ocl = bid === 'freecad_headless' && Boolean(st?.capabilities?.ocl)
@@ -271,9 +271,9 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
               }`}
             >
               <div className="font-semibold">{TIER_META[bid].label}</div>
-              <div className="mt-0.5 text-[11px] text-slate-400">{TIER_META[bid].desc}</div>
+              <div className="mt-0.5 text-xs text-slate-400">{TIER_META[bid].desc}</div>
               {st && (
-                <div className={`mt-1 text-[10px] ${st.available ? 'text-emerald-300' : 'text-slate-500'}`}>
+                <div className={`mt-1 text-xs ${st.available ? 'text-emerald-300' : 'text-slate-500'}`}>
                   {st.detail}
                 </div>
               )}
@@ -356,7 +356,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
       {tasks.length > 0 && (
         <div className="scroll-thin max-h-[240px] overflow-auto rounded border border-slate-800">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-slate-900 text-[11px] uppercase text-slate-400">
+            <thead className="sticky top-0 bg-slate-900 text-xs uppercase text-slate-400">
               <tr>
                 <th className="px-2 py-1.5">Engine</th>
                 <th className="px-2 py-1.5">Status</th>
@@ -373,7 +373,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
                   <td className="px-2 py-1.5 font-semibold text-slate-200">{TIER_META[t.backend]?.short ?? t.backend}</td>
                   <td className="px-2 py-1.5">
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      className={`rounded px-1.5 py-0.5 text-xs font-bold ${
                         t.status === 'COMPLETED'
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : t.status === 'FAILED'
@@ -406,19 +406,19 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
                       {t.nc_download_url && t.nc_filename && (
                         <>
                           <button
-                            className="btn text-[11px]"
+                            className="btn text-xs"
                             onClick={() => void openNcPreview(t.task_id, t.nc_filename!)}
                           >
                             Bekijk NC
                           </button>
-                          <a className="btn btn-primary text-[11px]" href={t.nc_download_url} download={t.nc_filename}>
+                          <a className="btn btn-primary text-xs" href={t.nc_download_url} download={t.nc_filename}>
                             ↓ {t.nc_filename.split('.').pop()}
                           </a>
                         </>
                       )}
                       {t.project_download_url && t.project_filename && (
                         <a
-                          className="btn text-[11px]"
+                          className="btn text-xs"
                           href={t.project_download_url}
                           download={stampedFilename(t.project_filename, t.completed_at ?? t.created_at)}
                           title="Bewerkbaar CAM-project"
@@ -427,7 +427,7 @@ export default function CamOrchestratorPanel({ jobId, version }: { jobId: string
                         </a>
                       )}
                       <button
-                        className="btn text-[11px]"
+                        className="btn text-xs"
                         onClick={() => navigate(`/jobs/${jobId}/qc`)}
                         title="Open eindcontrole (QC)"
                       >

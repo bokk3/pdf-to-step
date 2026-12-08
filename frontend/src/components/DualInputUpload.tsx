@@ -40,11 +40,11 @@ export default function DualInputUpload({ onUploaded }: UploadProps) {
         <span className="text-xs font-semibold uppercase tracking-wide text-indigo-200">
           Dual-Input (.STEP + .PDF)
         </span>
-        <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
+        <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-xs font-medium text-indigo-200">
           v4.0
         </span>
       </div>
-      <p className="text-[11px] leading-snug text-slate-400">
+      <p className="text-xs leading-snug text-slate-400">
         3D-geometrie komt uit de <span className="text-slate-200">.STEP</span>; de{' '}
         <span className="text-slate-200">.PDF</span> levert alleen toleranties, schroefdraad en ruwheid.
       </p>
@@ -103,7 +103,7 @@ export default function DualInputUpload({ onUploaded }: UploadProps) {
         </button>
       </div>
 
-      {error && <div className="text-[11px] text-rose-400">{error}</div>}
+      {error && <div className="text-xs text-rose-400">{error}</div>}
     </section>
   )
 }
@@ -170,7 +170,7 @@ export function ComplexityGatekeeperBanner({ job, onReload }: BannerProps) {
                 : 'Complexity Gatekeeper: complexe 2D-tekening gedetecteerd'}
             </span>
             {report && (
-              <span className="rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px]">
+              <span className="rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs">
                 score {Math.round(report.score * 100)}% · splines {Math.round(report.spline_ratio * 100)}%
               </span>
             )}

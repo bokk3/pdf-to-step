@@ -244,13 +244,13 @@ function Machines() {
             {lathes.map((l) => (
               <div key={l.id} className="rounded border border-slate-800 bg-slate-950 p-2.5 text-xs">
                 <div className="font-semibold text-slate-100">{l.name}</div>
-                <div className="font-mono text-[11px] text-sky-300">
+                <div className="font-mono text-xs text-sky-300">
                   {l.id} · {l.dialect} ({l.file_extension})
                 </div>
                 <div className="mt-1 text-slate-400">
                   Max draaidiameter Ø{l.max_swing_mm} mm · Max lengte {l.max_turning_length_mm} mm · G50 limiet {Math.min(l.max_rpm, l.chuck_max_rpm)} RPM
                 </div>
-                <div className="font-mono text-[11px] text-slate-400">
+                <div className="font-mono text-xs text-slate-400">
                   Aangedreven gereedschap: {l.has_live_tooling ? 'Ja' : 'Nee'} · C-as: {l.has_c_axis ? 'Ja' : 'Nee'} · Y-as: {l.has_y_axis ? 'Ja' : 'Nee'}
                 </div>
               </div>
@@ -367,7 +367,7 @@ function Rates() {
       <section className="panel overflow-x-auto p-3">
         <h3 className="field-label">Materialen</h3>
         <table className="w-full min-w-[760px] text-sm">
-          <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+          <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
             <tr><th className="py-1">groep</th><th>{r.currency}/kg</th><th>MRR cm³/min</th><th>nafrezen min/100 cm²</th><th>gat s</th><th>tap s</th><th>ruim s</th><th>η spaan</th></tr>
           </thead>
           <tbody>

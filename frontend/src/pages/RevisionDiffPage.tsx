@@ -48,7 +48,7 @@ export default function RevisionDiffPage({ oldId, newId }: { oldId: string; newI
                     onClick={() => setHidden((h) => (on ? [...h, l.name] : h.filter((x) => x !== l.name)))}>
                     <span className="h-3.5 w-3.5 rounded-sm ring-1 ring-black/40" style={{ background: l.swatch }} />
                     {l.label}
-                    {vol != null && <span className="font-mono text-[11px] text-slate-400">{vol.toFixed(1)} mm³</span>}
+                    {vol != null && <span className="font-mono text-xs text-slate-400">{vol.toFixed(1)} mm³</span>}
                   </button>
                 )
               })}
@@ -60,7 +60,7 @@ export default function RevisionDiffPage({ oldId, newId }: { oldId: string; newI
               <span>Wijzigingen</span>
               <span className={`rounded border px-2 py-0.5 normal-case tracking-normal ${CATEGORY[rep.overall].cls}`}>{CATEGORY[rep.overall].label}</span>
             </div>
-            <div className="flex flex-wrap gap-1.5 px-3 pt-2 text-[11px]">
+            <div className="flex flex-wrap gap-1.5 px-3 pt-2 text-xs">
               {Object.entries(rep.counts).filter(([, n]) => n > 0).map(([k, n]) => (
                 <span key={k} className={`rounded border px-1.5 py-0.5 ${CATEGORY[k as ChangeCategory].cls}`}>{CATEGORY[k as ChangeCategory].label}: {n}</span>
               ))}
@@ -69,10 +69,10 @@ export default function RevisionDiffPage({ oldId, newId }: { oldId: string; newI
               {rep.items.map((it, i) => (
                 <li key={i} className="px-3 py-2 text-sm">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`rounded border px-1.5 py-0.5 text-[11px] ${CATEGORY[it.category].cls}`}>{CATEGORY[it.category].label}</span>
-                    <span className="text-[11px] uppercase tracking-wide text-slate-500">{it.change}</span>
+                    <span className={`rounded border px-1.5 py-0.5 text-xs ${CATEGORY[it.category].cls}`}>{CATEGORY[it.category].label}</span>
+                    <span className="text-xs uppercase tracking-wide text-slate-500">{it.change}</span>
                     {(it.id_new || it.id_old) && <span className="font-mono text-xs text-slate-300">{it.id_new ?? it.id_old}</span>}
-                    {it.face && <span className="text-[11px] text-slate-500">{it.face}</span>}
+                    {it.face && <span className="text-xs text-slate-500">{it.face}</span>}
                   </div>
                   <p className="mt-1 text-xs text-slate-300">{it.message}</p>
                 </li>

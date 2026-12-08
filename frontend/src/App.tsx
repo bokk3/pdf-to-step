@@ -231,13 +231,13 @@ export default function App() {
       {backplotTask && job && (
         <NcBackplot jobId={job.job_id} taskId={backplotTask} glbUrl={art['preview.glb']} onClose={() => setBackplotTask(null)} />
       )}
-      <header className="flex items-center gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
+      <header className="flex items-center gap-3 border-b border-[var(--hairline)] bg-[var(--surface)] px-5 py-2.5">
         <a href="/" className="flex items-center gap-2" onClick={(e) => { e.preventDefault(); setJobId(null); navigate('/') }}>
           <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
-          <span className="text-sm font-semibold text-slate-100">PDF → STEP</span>
+          <span className="text-base font-semibold tracking-tight text-slate-100">PDF <span className="text-sky-400">→</span> STEP</span>
         </a>
         <NavLinks />
-        <div className="flex items-center gap-2 text-[11px]" aria-label="Systeemstatus">
+        <div className="flex items-center gap-2 text-xs" aria-label="Systeemstatus">
           <Dot ok={!!health?.occt?.ok} label="CAD" title={health?.occt?.ok ? `OCCT · build123d ${health.occt.build123d}` : 'CAD-kernel niet bereikbaar'} />
           <Dot ok={!!health && !health.deepseek.mock && health.deepseek.reachable !== false} warn={!!health?.deepseek.mock} label="AI"
             title={!health ? 'API offline' : health.deepseek.mock ? 'DeepSeek niet geconfigureerd (offline mock)' : `DeepSeek · ${health.deepseek.vision_model}`} />
@@ -246,7 +246,7 @@ export default function App() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="scroll-thin flex w-72 shrink-0 flex-col gap-2 overflow-y-auto border-r border-slate-800 p-3">
+        <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--hairline)] bg-[var(--surface)] p-4">
           <UploadDropzone onUploaded={onUploaded} showBlank={false} />
           <Menu label="+ Nieuw onderdeel" align="left" title="Zonder tekening beginnen, of een STEP / draaiwerk inlezen">
             <MenuLabel>Zonder AI</MenuLabel>
@@ -282,11 +282,11 @@ export default function App() {
               {/* job header: identity, version, the 3 everyday actions; everything else under "Acties" */}
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
                 <h2 className="max-w-[40ch] truncate text-base font-semibold text-slate-100" title={job.filename}>{job.filename}</h2>
-                <span className={`rounded px-1.5 py-0.5 text-[11px] ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
+                <span className={`rounded px-1.5 py-0.5 text-xs ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
                   {STATUS_LABEL[job.status] ?? job.status}
                 </span>
-                {mode === 'dual_input' && <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-[11px] text-indigo-200">STEP+PDF</span>}
-                {mode === 'turn_mill' && <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-[11px] text-cyan-200">Draaiwerk</span>}
+                {mode === 'dual_input' && <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-xs text-indigo-200">STEP+PDF</span>}
+                {mode === 'turn_mill' && <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-xs text-cyan-200">Draaiwerk</span>}
                 {spec?.part_name && <span className="truncate font-mono text-xs text-slate-400">{spec.part_name}</span>}
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {classic && job.versions.length > 0 && (
@@ -411,13 +411,22 @@ export default function App() {
                   <div className="space-y-3">
                     <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} />
                     {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
-                    <div className="grid gap-3 2xl:grid-cols-2">
-                      <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
-                      {mode !== 'turn_mill' && <NcSkeletonPanel jobId={job.job_id} version={job.version} />}
-                    </div>
-                    <details className="panel" open={mode === 'dual_input'}>
-                      <summary className="panel-title cursor-pointer select-none">Geavanceerd: 5-assig bereik &amp; multi-setup overdracht</summary>
-                      <div className="grid gap-3 p-3 xl:grid-cols-2">
+                    <details className="panel group">
+                      <summary className="panel-title cursor-pointer list-none select-none">
+                        <span>Meer CAM-opties <span className="font-normal text-slate-400">· SOP-instellingen per stap, FreeCAD, NC-skelet zonder CAD</span></span>
+                        <span className="text-slate-400 transition group-open:rotate-180">▾</span>
+                      </summary>
+                      <div className="grid gap-4 p-4 2xl:grid-cols-2">
+                        <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
+                        {mode !== 'turn_mill' && <NcSkeletonPanel jobId={job.job_id} version={job.version} />}
+                      </div>
+                    </details>
+                    <details className="panel group" open={mode === 'dual_input'}>
+                      <summary className="panel-title cursor-pointer list-none select-none">
+                        <span>5-assig &amp; meerdere opspanningen <span className="font-normal text-slate-400">· bereikbaarheid, 3+2-CAM voor vrije-vormdelen</span></span>
+                        <span className="text-slate-400 transition group-open:rotate-180">▾</span>
+                      </summary>
+                      <div className="grid gap-4 p-4 xl:grid-cols-2">
                         <Accessibility5AxPanel jobId={job.job_id} onFaceColorsChange={mode === 'dual_input' ? setAccFaceColors : undefined} />
                         <MultiSetupHandoffCard jobId={job.job_id} onHandoffChanged={() => setQuoteTick((t) => t + 1)} />
                       </div>

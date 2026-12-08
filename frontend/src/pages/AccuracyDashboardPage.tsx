@@ -69,7 +69,7 @@ export default function AccuracyDashboardPage() {
           <section className="panel overflow-x-auto">
             <div className="panel-title">Per featuretype</div>
             <table className="w-full min-w-[640px] text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+              <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
                 <tr><th className="px-3 py-1.5">Type</th><th>Geverifieerd</th><th>Exact goed</th><th>Precisie</th><th>Recall</th><th>MAE</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
@@ -96,8 +96,8 @@ export default function AccuracyDashboardPage() {
               {d.top_failure_modes.map((f) => (
                 <li key={f.tag} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
                   <span className="text-slate-200">{f.message}</span>
-                  <span className="font-mono text-[11px] text-slate-500">{f.tag} · {f.occurrences}× in {f.jobs} job(s)</span>
-                  {f.promoted_to_golden > 0 && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-200">{f.promoted_to_golden} in gouden dataset</span>}
+                  <span className="font-mono text-xs text-slate-500">{f.tag} · {f.occurrences}× in {f.jobs} job(s)</span>
+                  {f.promoted_to_golden > 0 && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-200">{f.promoted_to_golden} in gouden dataset</span>}
                 </li>
               ))}
             </ul>
@@ -107,7 +107,7 @@ export default function AccuracyDashboardPage() {
         <section className="panel overflow-x-auto">
           <div className="panel-title">Correcties van operators</div>
           <table className="w-full min-w-[720px] text-sm">
-            <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+            <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
               <tr><th className="px-3 py-1.5">Job</th><th>Actie</th><th>Wijzigingen</th><th>Prompt</th><th /></tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -115,7 +115,7 @@ export default function AccuracyDashboardPage() {
                 <tr key={r.id}>
                   <td className="px-3 py-1.5"><a className="text-sky-300 hover:underline" href={`/#job=${r.job_id}`}>{r.filename ?? r.job_id}</a> <span className="text-xs text-slate-500">v{r.version}</span></td>
                   <td className="text-xs text-slate-400">{r.action === 'verified' ? 'gecontroleerd' : 'bewerkt'} · {new Date(r.created_at * 1000).toLocaleDateString('nl-NL')}</td>
-                  <td className="max-w-[340px] truncate font-mono text-[11px] text-slate-300" title={r.field_diffs.map((f) => `${f.path}: ${JSON.stringify(f.before)} → ${JSON.stringify(f.after)}`).join('\n')}>
+                  <td className="max-w-[340px] truncate font-mono text-xs text-slate-300" title={r.field_diffs.map((f) => `${f.path}: ${JSON.stringify(f.before)} → ${JSON.stringify(f.after)}`).join('\n')}>
                     {r.field_diffs.slice(0, 3).map((f) => f.path).join(', ')}{r.field_diffs.length > 3 ? ` +${r.field_diffs.length - 3}` : ''}
                   </td>
                   <td className="font-mono text-xs text-slate-400">{r.prompt_version ?? '–'}</td>
@@ -142,10 +142,10 @@ export default function AccuracyDashboardPage() {
             {prompts.map((p) => (
               <li key={p.version} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="font-mono text-slate-100">{p.version}</span>
-                {p.is_active ? <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] text-emerald-300">actief</span>
+                {p.is_active ? <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-300">actief</span>
                   : <button className="btn" onClick={() => void activate(p.version)}>Activeren</button>}
                 <span className="text-xs text-slate-400">{p.notes}</span>
-                {p.last_benchmark_score && <span className="w-full font-mono text-[11px] text-slate-500">laatste score: {JSON.stringify(p.last_benchmark_score.variants ?? p.last_benchmark_score)}</span>}
+                {p.last_benchmark_score && <span className="w-full font-mono text-xs text-slate-500">laatste score: {JSON.stringify(p.last_benchmark_score.variants ?? p.last_benchmark_score)}</span>}
               </li>
             ))}
           </ul>
@@ -178,7 +178,7 @@ function PromoteModal({ row, onClose, onDone }: { row: CorrectionRow; onClose: (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-sm font-semibold text-slate-100">Naar de gouden dataset: {row.filename}</h2>
-        <ul className="my-2 max-h-40 overflow-y-auto font-mono text-[11px] text-slate-400">
+        <ul className="my-2 max-h-40 overflow-y-auto font-mono text-xs text-slate-400">
           {row.field_diffs.map((f, i) => <li key={i}>{f.path}: {JSON.stringify(f.before)} → {JSON.stringify(f.after)}</li>)}
         </ul>
         <label className="block">
@@ -203,7 +203,7 @@ function PromoteModal({ row, onClose, onDone }: { row: CorrectionRow; onClose: (
 function Tile({ label, value }: { label: string; value: string }) {
   return (
     <div className="panel p-3">
-      <div className="text-[11px] uppercase tracking-wide text-slate-400">{label}</div>
+      <div className="text-xs uppercase tracking-wide text-slate-400">{label}</div>
       <div className="mt-1 text-lg font-semibold text-slate-100">{value}</div>
     </div>
   )

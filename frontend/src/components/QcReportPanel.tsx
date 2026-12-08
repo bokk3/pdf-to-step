@@ -91,7 +91,7 @@ export default function QcReportPanel({
       {plan && (
         <div className="scroll-thin max-h-[300px] overflow-auto rounded border border-slate-800">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-slate-900 text-[11px] uppercase text-slate-400">
+            <thead className="sticky top-0 bg-slate-900 text-xs uppercase text-slate-400">
               <tr>
                 <th className="px-2 py-1.5">Ballon</th>
                 <th className="px-2 py-1.5">Kenmerk</th>
@@ -108,7 +108,7 @@ export default function QcReportPanel({
                   <td className="px-2 py-1.5 text-slate-100">
                     {it.label}
                     {it.critical && (
-                      <span className="ml-1.5 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] text-amber-200">
+                      <span className="ml-1.5 rounded bg-amber-500/20 px-1 py-0.5 text-xs text-amber-200">
                         KRITISCH
                       </span>
                     )}

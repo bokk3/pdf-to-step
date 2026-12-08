@@ -144,7 +144,8 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
   const unsupported = (bp?.unsupported.length ?? 0) > 0
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-sm" role="dialog" aria-label="TNC-grafiek">
+    <div data-theme="dark" className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 text-slate-100 backdrop-blur-sm"
+      role="dialog" aria-label="TNC-grafiek">
       {/* header */}
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-800 px-4 py-2">
         <span className="rounded bg-sky-600 px-2 py-0.5 text-xs font-bold text-white">PROGRAMMA-AFLOOP</span>
@@ -175,7 +176,7 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
               <button className={`btn ${showPart ? 'btn-primary' : ''}`} onClick={() => setShowPart((v) => !v)}>Werkstuk</button>
               <button className={`btn ${showAll ? 'btn-primary' : ''}`} onClick={() => setShowAll((v) => !v)}>Hele baan</button>
             </div>
-            <div className="pointer-events-none absolute bottom-2 left-2 flex gap-3 rounded bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
+            <div className="pointer-events-none absolute bottom-2 left-2 flex gap-3 rounded bg-slate-950/70 px-2 py-1 text-xs text-slate-300">
               <span><span className="mr-1 inline-block h-0.5 w-4 bg-rose-500 align-middle" />FMAX</span>
               {Object.keys(bp.tools).map((t) => (
                 <span key={t}><span className="mr-1 inline-block h-0.5 w-4 align-middle" style={{ background: toolColor(Number(t)) }} />T{t}</span>
@@ -188,7 +189,7 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
             <div className="grid grid-cols-3 gap-px border-b border-slate-800 bg-slate-800 text-center">
               {(['X', 'Y', 'Z'] as const).map((a) => (
                 <div key={a} className="bg-[#0a1424] px-2 py-2">
-                  <div className="text-[10px] font-semibold text-slate-500">{a} · IST</div>
+                  <div className="text-xs font-semibold text-slate-500">{a} · IST</div>
                   <div className="dro text-xl text-emerald-300">
                     {(a === 'X' ? readout.x : a === 'Y' ? readout.y : readout.z) >= 0 ? '+' : '−'}
                     {Math.abs(a === 'X' ? readout.x : a === 'Y' ? readout.y : readout.z).toFixed(3)}
@@ -198,18 +199,18 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
             </div>
             <div className="grid grid-cols-3 gap-px border-b border-slate-800 bg-slate-800 text-center text-sm">
               <div className="bg-[#0a1424] px-2 py-1.5">
-                <div className="text-[10px] font-semibold text-slate-500">T</div>
+                <div className="text-xs font-semibold text-slate-500">T</div>
                 <div className="dro flex items-center justify-center gap-1.5 text-amber-300">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: toolColor(mv?.t) }} />
                   {mv ? `T${mv.t}` : '–'} {tool && <span className="text-slate-400">Ø{tool.d}</span>}
                 </div>
               </div>
               <div className="bg-[#0a1424] px-2 py-1.5">
-                <div className="text-[10px] font-semibold text-slate-500">S</div>
+                <div className="text-xs font-semibold text-slate-500">S</div>
                 <div className="dro text-slate-100">{mv?.s ? mv.s : '–'}</div>
               </div>
               <div className="bg-[#0a1424] px-2 py-1.5">
-                <div className="text-[10px] font-semibold text-slate-500">F</div>
+                <div className="text-xs font-semibold text-slate-500">F</div>
                 <div className={`dro ${mv?.r ? 'text-rose-300' : 'text-slate-100'}`}>{mv?.r ? 'FMAX' : mv?.f || '–'}</div>
               </div>
             </div>
@@ -259,7 +260,7 @@ function BlockList({ blocks, current }: { blocks: string[]; current: number }) {
   const from = Math.max(0, current - 12)
   const lines = blocks.slice(from, from + 60)
   return (
-    <div className="min-h-0 flex-1 overflow-hidden px-1 py-1 font-mono text-[12px] leading-[1.45]">
+    <div className="min-h-0 flex-1 overflow-hidden px-1 py-1 font-mono text-xs leading-[1.45]">
       {lines.map((ln, i) => {
         const idx = from + i
         const cur = idx === current

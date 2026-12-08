@@ -123,7 +123,7 @@ export default function MultiSetupHandoffCard({ jobId, onHandoffChanged }: Props
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <label className="flex items-center gap-1 text-[11px] text-slate-300">
+          <label className="flex items-center gap-1 text-xs text-slate-300">
             <input
               type="checkbox"
               checked={preferTurnMill}
@@ -156,11 +156,11 @@ export default function MultiSetupHandoffCard({ jobId, onHandoffChanged }: Props
                 <span className="font-mono text-xs font-bold text-sky-300">
                   Op {st.setup_index} · {st.name}
                 </span>
-                <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-xs text-slate-300">
                   {st.machine_class}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5 text-[10px]">
+              <div className="flex flex-wrap gap-1.5 text-xs">
                 {st.stock_from_preceding_setup && (
                   <span className="rounded border border-emerald-700/70 bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
                     ✓ From Preceding Setup (Rest-Stock)
@@ -177,7 +177,7 @@ export default function MultiSetupHandoffCard({ jobId, onHandoffChanged }: Props
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-xs text-slate-400">
                 Spaanaandeel {Math.round(st.stock_removal_share * 100)}% · ~{st.estimated_tool_count} gereedschappen ·{' '}
                 {st.complexity_mode}
               </div>
@@ -191,14 +191,14 @@ export default function MultiSetupHandoffCard({ jobId, onHandoffChanged }: Props
         <div className="space-y-2.5 rounded-md border border-slate-800 bg-slate-950/80 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              {badge && <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${badge.cls}`}>{badge.label}</span>}
+              {badge && <span className={`rounded border px-2 py-0.5 text-xs font-bold ${badge.cls}`}>{badge.label}</span>}
               {!handoff.can_auto_release_nc && (
-                <span className="rounded border border-rose-700/80 bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-200">
+                <span className="rounded border border-rose-700/80 bg-rose-500/15 px-2 py-0.5 text-xs text-rose-200">
                   Directe NC geblokkeerd tot simulatie-akkoord
                 </span>
               )}
               {handoff.approved_by && (
-                <span className="font-mono text-[11px] text-emerald-300">
+                <span className="font-mono text-xs text-emerald-300">
                   Goedgekeurd door {handoff.approved_by}
                 </span>
               )}

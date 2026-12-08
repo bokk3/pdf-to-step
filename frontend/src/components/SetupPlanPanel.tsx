@@ -58,16 +58,16 @@ export default function SetupPlanPanel({ jobId, version, tick = 0, onSoftjaws }:
             <div className="min-w-0 flex-1 text-sm">
               <div className="flex flex-wrap items-center gap-1.5">
                 {s.faces.map((f) => (
-                  <span key={f} className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] text-sky-200">{faceLabel(f)}</span>
+                  <span key={f} className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-200">{faceLabel(f)}</span>
                 ))}
-                <span className={`rounded px-1.5 py-0.5 text-[11px] ${s.workholding === 'vise_softjaws' ? 'bg-amber-500/15 text-amber-200' : 'bg-slate-800 text-slate-300'}`}>
+                <span className={`rounded px-1.5 py-0.5 text-xs ${s.workholding === 'vise_softjaws' ? 'bg-amber-500/15 text-amber-200' : 'bg-slate-800 text-slate-300'}`}>
                   {WORKHOLDING[s.workholding]}
                 </span>
-                {s.deck_off && <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300">op dikte vlakken</span>}
+                {s.deck_off && <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">op dikte vlakken</span>}
               </div>
               <p className="mt-1 text-xs text-slate-400">{s.clamping}</p>
               {s.feature_ids.length > 0 && (
-                <p className="mt-0.5 font-mono text-[11px] text-slate-500">{s.feature_ids.join(', ')}</p>
+                <p className="mt-0.5 font-mono text-xs text-slate-500">{s.feature_ids.join(', ')}</p>
               )}
             </div>
           </li>

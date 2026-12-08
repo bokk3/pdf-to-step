@@ -286,7 +286,7 @@ export default function FamilyConfiguratorPage() {
               }`}
             >
               <div className="text-xs font-semibold">{fam.display_name}</div>
-              <div className="mt-0.5 max-w-xs truncate text-[11px] text-slate-400">{fam.description}</div>
+              <div className="mt-0.5 max-w-xs truncate text-xs text-slate-400">{fam.description}</div>
             </button>
           ))}
         </div>
@@ -301,7 +301,7 @@ export default function FamilyConfiguratorPage() {
                   AI Parameter-Intake (Zero-AI CAD)
                 </h2>
                 {intakeResult && (
-                  <span className="rounded-full border border-sky-700 bg-sky-950/60 px-2 py-0.5 font-mono text-[11px] text-sky-200">
+                  <span className="rounded-full border border-sky-700 bg-sky-950/60 px-2 py-0.5 font-mono text-xs text-sky-200">
                     Zekerheid {Math.round(intakeResult.confidence * 100)}%
                   </span>
                 )}
@@ -328,7 +328,7 @@ export default function FamilyConfiguratorPage() {
                 </label>
               </div>
               {intakeResult && intakeResult.missing_params.length > 0 && (
-                <div className="rounded border border-amber-600/70 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200">
+                <div className="rounded border border-amber-600/70 bg-amber-950/30 px-2.5 py-1.5 text-xs text-amber-200">
                   <strong>Ontbrekende velden (oranje gemarkeerd):</strong> {intakeResult.missing_params.join(', ')}. Controleer of pas aan vóór genereren.
                 </div>
               )}
@@ -337,14 +337,14 @@ export default function FamilyConfiguratorPage() {
             {/* ETRTO Quick Bolt Presets (for Monoblock Wheel) */}
             {familyId === 'monoblock_wheel' && catalog?.etrto_profiles.common_bolt_presets && (
               <section className="panel p-3">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
                   ETRTO Steekcirkel Presets
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(catalog.etrto_profiles.common_bolt_presets).map(([name, preset]) => (
                     <button
                       key={name}
-                      className="btn text-[11px]"
+                      className="btn text-xs"
                       onClick={() => applyBoltPreset(preset)}
                     >
                       {name.replace(/_/g, ' ')}
@@ -362,7 +362,7 @@ export default function FamilyConfiguratorPage() {
                 </h2>
                 {previewFem && (
                   <span
-                    className={`rounded-full border px-2 py-0.5 font-mono text-[11px] ${
+                    className={`rounded-full border px-2 py-0.5 font-mono text-xs ${
                       previewFem.verdict === 'PASS'
                         ? 'border-emerald-700 text-emerald-300'
                         : previewFem.verdict === 'WARN'
@@ -387,13 +387,13 @@ export default function FamilyConfiguratorPage() {
                       : 'border-slate-700 bg-slate-950'
 
                   return (
-                    <label key={f.key} className="flex flex-col gap-0.5 text-[11px]">
+                    <label key={f.key} className="flex flex-col gap-0.5 text-xs">
                       <span className="flex items-center justify-between text-slate-300">
                         <span>
                           {f.label}
                           {f.unit ? ` (${f.unit})` : ''}
                         </span>
-                        {isMissing && <span className="text-[10px] font-semibold text-amber-400">controleer</span>}
+                        {isMissing && <span className="text-xs font-semibold text-amber-400">controleer</span>}
                       </span>
                       {f.type === 'select' ? (
                         <select
@@ -451,7 +451,7 @@ export default function FamilyConfiguratorPage() {
                         ? '✓ Alle geometrische invariants geldig'
                         : `✕ ${inv.violations.filter((v) => v.severity === 'ERROR').length} invariant-fout(en) — bouw geblokkeerd`}
                     </span>
-                    <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-400">
+                    <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-400">
                       {Object.entries(inv.derived_dimensions).map(([k, v]) => (
                         <span key={k} className="rounded bg-slate-900 px-1.5 py-0.5">
                           {k.replace(/_mm$/, '')}: {v} mm
@@ -471,7 +471,7 @@ export default function FamilyConfiguratorPage() {
                       <div className="font-semibold">
                         [{v.code}] {v.message}
                       </div>
-                      {v.suggested_fix && <div className="mt-0.5 text-[11px] opacity-90">Tip: {v.suggested_fix}</div>}
+                      {v.suggested_fix && <div className="mt-0.5 text-xs opacity-90">Tip: {v.suggested_fix}</div>}
                     </div>
                   ))}
                 </div>
@@ -559,24 +559,24 @@ export default function FamilyConfiguratorPage() {
                 {previewFem ? (
                   <div className="grid grid-cols-3 gap-2 font-mono text-xs">
                     <div className="rounded border border-slate-800 bg-slate-900/70 p-2">
-                      <div className="text-[10px] text-slate-400">Max Von Mises</div>
+                      <div className="text-xs text-slate-400">Max Von Mises</div>
                       <div className="text-sm font-semibold text-slate-100">{previewFem.max_von_mises_mpa.toFixed(1)} MPa</div>
                     </div>
                     <div className="rounded border border-slate-800 bg-slate-900/70 p-2">
-                      <div className="text-[10px] text-slate-400">Veiligheidsfactor</div>
+                      <div className="text-xs text-slate-400">Veiligheidsfactor</div>
                       <div className="text-sm font-semibold text-emerald-300">
                         {previewFem.min_safety_factor.toFixed(2)} (≥ {previewFem.required_safety_factor.toFixed(1)})
                       </div>
                     </div>
                     <div className="rounded border border-slate-800 bg-slate-900/70 p-2">
-                      <div className="text-[10px] text-slate-400">Max Vervorming</div>
+                      <div className="text-xs text-slate-400">Max Vervorming</div>
                       <div className="text-sm font-semibold text-slate-100">{previewFem.max_displacement_mm.toFixed(3)} mm</div>
                     </div>
                   </div>
                 ) : (
                   <p className="text-slate-400">Pas parameters aan en klik op &ldquo;Bouw 3D STEP&rdquo; om het model te genereren.</p>
                 )}
-                <div className="rounded border border-amber-600/80 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-100">
+                <div className="rounded border border-amber-600/80 bg-amber-950/35 px-2.5 py-1.5 text-xs text-amber-100">
                   <strong>⚠ Disclaimer:</strong> {previewFem?.disclaimer || FEM_MANDATORY_DISCLAIMER_TEXT}
                 </div>
               </section>

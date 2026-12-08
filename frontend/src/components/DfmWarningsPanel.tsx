@@ -27,7 +27,7 @@ export default function DfmWarningsPanel({ report, ambiguities, critic, selected
       <div className="panel-title">
         <span>Controle &amp; DFM{report ? ` · v${report.spec_version}` : ''}</span>
         {report && (
-          <span className={`rounded px-1.5 py-0.5 text-[10px] ${report.passed ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
+          <span className={`rounded px-1.5 py-0.5 text-xs ${report.passed ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
             {report.passed ? 'GEOMETRIE OK' : 'GEOMETRIE FOUT'}
           </span>
         )}
@@ -65,7 +65,7 @@ export default function DfmWarningsPanel({ report, ambiguities, critic, selected
         </dl>
       )}
       {report && (
-        <div className="flex gap-3 px-3 pt-2 text-[11px]">
+        <div className="flex gap-3 px-3 pt-2 text-xs">
           {(Object.keys(counts) as Severity[]).map((s) => (
             <span key={s} className={`flex items-center gap-1 ${STYLE[s].text}`}>
               <span className={`h-2 w-2 rounded-full ${STYLE[s].dot}`} />
@@ -77,7 +77,7 @@ export default function DfmWarningsPanel({ report, ambiguities, critic, selected
       <ul className="scroll-thin min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
         {ambiguities.length > 0 && (
           <li className="rounded border border-amber-700/70 bg-amber-500/10 px-2 py-1.5 text-xs">
-            <div className="mb-1 font-mono text-[10px] text-amber-300">ONDUIDELIJKHEDEN (AI)</div>
+            <div className="mb-1 font-mono text-xs text-amber-300">ONDUIDELIJKHEDEN (AI)</div>
             <ul className="list-disc space-y-0.5 pl-4 text-amber-100">
               {ambiguities.map((a, n) => (
                 <li key={n}>{a}</li>
@@ -87,7 +87,7 @@ export default function DfmWarningsPanel({ report, ambiguities, critic, selected
         )}
         {critic && critic.verdict !== 'skipped' && (
           <li className={`rounded border px-2 py-1.5 text-xs ${critic.verdict === 'match' ? 'border-emerald-800 bg-emerald-500/5' : 'border-violet-700 bg-violet-500/10'}`}>
-            <div className="font-mono text-[10px] text-violet-300">
+            <div className="font-mono text-xs text-violet-300">
               VISUELE CONTROLE: {critic.verdict === 'match' ? 'komt overeen met tekening' : 'afwijkingen'}
             </div>
             {critic.discrepancies.length > 0 && (
@@ -114,10 +114,10 @@ export default function DfmWarningsPanel({ report, ambiguities, critic, selected
               <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${STYLE[i.severity].dot}`} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={`font-mono text-[10px] ${STYLE[i.severity].text}`}>{i.code}</span>
+                  <span className={`font-mono text-xs ${STYLE[i.severity].text}`}>{i.code}</span>
                   {i.feature_id && (
                     <button
-                      className="rounded bg-slate-800 px-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700"
+                      className="rounded bg-slate-800 px-1 font-mono text-xs text-sky-300 hover:bg-slate-700"
                       onClick={() => onSelectFeature(i.feature_id!)}
                     >
                       {i.feature_id}

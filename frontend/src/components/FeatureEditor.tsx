@@ -382,9 +382,9 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
       <div className="panel-title">
         <span className="flex flex-wrap items-center gap-2">
           PartSpec · v{version}
-          {dirty && <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-200">gewijzigd</span>}
+          {dirty && <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-xs text-sky-200">gewijzigd</span>}
           {reviewCount > 0 && (
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300" title={`zekerheid < ${REVIEW_CONFIDENCE_THRESHOLD}`}>
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-300" title={`zekerheid < ${REVIEW_CONFIDENCE_THRESHOLD}`}>
               {reviewCount} te controleren
             </span>
           )}
@@ -475,7 +475,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
               <div className="mb-2.5 flex items-center gap-2">
                 <input className="txt-input w-36 font-semibold sm:w-44" aria-label="vlak-id" value={p.id}
                   onChange={(e) => updPlane(idx, 'id', e.target.value)} />
-                <span className="shrink-0 rounded bg-violet-900/50 px-1.5 py-0.5 text-[11px] text-violet-200" title="SPATIAL_XYZ: eerst om X, dan Y, dan Z">schuin werkvlak 3+2</span>
+                <span className="shrink-0 rounded bg-violet-900/50 px-1.5 py-0.5 text-xs text-violet-200" title="SPATIAL_XYZ: eerst om X, dan Y, dan Z">schuin werkvlak 3+2</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   <Conf value={p.confidence} onVerify={() => updPlane(idx, 'confidence', 1)} />
                   <button className="btn btn-danger !px-2" aria-label={`${p.id} verwijderen`}
@@ -501,7 +501,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
               <div className="mb-2.5 flex items-center gap-2">
                 <input className="txt-input w-36 font-semibold sm:w-44" aria-label="feature-id" value={f.id}
                   onChange={(e) => updFeature(idx, 'id', e.target.value)} />
-                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300" title={f.type}>{TYPE_LABEL[f.type]}</span>
+                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300" title={f.type}>{TYPE_LABEL[f.type]}</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   <Conf value={f.confidence} onVerify={() => updFeature(idx, 'confidence', 1)} />
                   <button className="btn btn-danger !px-2" aria-label={`${f.id} verwijderen`}
@@ -545,7 +545,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
             <div key={`e${idx}`} className={cardCls(e.id, e.confidence)} onClick={() => onSelect(e.id)}>
               <div className="mb-2.5 flex items-center gap-2">
                 <input className="txt-input w-36 font-semibold sm:w-44" aria-label="id" value={e.id} onChange={(ev) => updEdge(idx, 'id', ev.target.value)} />
-                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300">randbewerking</span>
+                <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">randbewerking</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   <Conf value={e.confidence} onVerify={() => updEdge(idx, 'confidence', 1)} />
                   <button className="btn btn-danger !px-2" aria-label={`${e.id} verwijderen`}
@@ -585,7 +585,7 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
       ) : (
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <textarea
-            className="scroll-thin min-h-[320px] flex-1 resize-none rounded-md border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] text-slate-200 outline-none focus:border-sky-500 [@media(pointer:coarse)]:text-[13px]"
+            className="scroll-thin min-h-[320px] flex-1 resize-none rounded-md border border-slate-700 bg-slate-950 p-2 font-mono text-xs text-slate-200 outline-none focus:border-sky-500 [@media(pointer:coarse)]:text-[13px]"
             spellCheck={false}
             value={jsonText}
             onChange={(e) => {
@@ -669,7 +669,7 @@ function Conf({ value, onVerify }: { value: number; onVerify: () => void }) {
   return (
     <span className="flex items-center gap-1.5">
       <span title="Zekerheid van de AI-extractie"
-        className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${low ? 'bg-amber-500/25 text-amber-200' : 'bg-emerald-500/10 text-emerald-300'}`}>
+        className={`rounded px-1.5 py-0.5 font-mono text-xs ${low ? 'bg-amber-500/25 text-amber-200' : 'bg-emerald-500/10 text-emerald-300'}`}>
         {Math.round(value * 100)}%
       </span>
       {low && (
@@ -905,7 +905,7 @@ function SlotEditorFields({
                 e.stopPropagation()
                 setEditMode(m.id)
               }}
-              className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+              className={`rounded px-2 py-0.5 text-xs font-medium transition ${
                 editMode === m.id ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -913,7 +913,7 @@ function SlotEditorFields({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-400" title="Visuele stand van de sleuf in bovenaanzicht (+X rechts, +Y omhoog)">
+        <div className="flex items-center gap-2 text-xs text-slate-400" title="Visuele stand van de sleuf in bovenaanzicht (+X rechts, +Y omhoog)">
           <svg width="28" height="28" viewBox="0 0 28 28" className="shrink-0 rounded bg-slate-900/90 border border-slate-800" aria-hidden>
             <line x1="2" y1="14" x2="26" y2="14" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
             <line x1="14" y1="2" x2="14" y2="26" stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
@@ -1035,18 +1035,18 @@ function SlotEditorFields({
 
       {/* Quick angle presets & mirror button */}
       {editMode !== 'endpoints' && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-slate-500">Snel draaien:</span>
-          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(0)}>0° (H)</button>
-          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(90)}>90° (V)</button>
-          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(angleDeg + 90)} title="Draai 90° verder">±90°</button>
-          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(-angleDeg)} title="Spiegel helling (/ ↔ \)">Spiegel (−α)</button>
-          <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => setAngle(180 - angleDeg)} title="Spiegel om Y-as">180°−α</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-xs" onClick={() => setAngle(0)}>0° (H)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-xs" onClick={() => setAngle(90)}>90° (V)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-xs" onClick={() => setAngle(angleDeg + 90)} title="Draai 90° verder">±90°</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-xs" onClick={() => setAngle(-angleDeg)} title="Spiegel helling (/ ↔ \)">Spiegel (−α)</button>
+          <button type="button" className="btn !px-2 !py-0.5 text-xs" onClick={() => setAngle(180 - angleDeg)} title="Spiegel om Y-as">180°−α</button>
         </div>
       )}
 
       {/* Always-visible live derived geometry summary */}
-      <div className="rounded bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-slate-400">
+      <div className="rounded bg-slate-950/60 px-2 py-1 font-mono text-xs text-slate-400">
         Middelpunt ({cx}, {cy}) · H.o.H. <span className="text-slate-200">{ctc}</span> mm · Totaal{' '}
         <span className="text-sky-300">{overall}</span> mm · R{radius} · Hoek{' '}
         <span className="text-slate-200">{angleDeg}°</span>

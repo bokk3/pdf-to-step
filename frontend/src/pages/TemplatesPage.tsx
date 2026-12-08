@@ -82,8 +82,8 @@ export default function TemplatesPage({ templateId }: { templateId: string | nul
                     <button onClick={() => navigate(`/templates/${t.template_id}`)}
                       className={`w-full rounded-lg border px-3 py-2 text-left ${t.template_id === templateId ? 'border-sky-600 bg-sky-500/10' : 'border-slate-800 bg-slate-900/60 hover:bg-slate-800/60'}`}>
                       <div className="text-sm font-medium text-slate-100">{t.name_nl ?? t.name}</div>
-                      <div className="text-[11px] text-slate-400">{t.description}</div>
-                      <div className="mt-1 text-[10px] uppercase tracking-wide text-slate-500">{t.origin === 'custom' ? 'eigen sjabloon' : 'standaard'} · {t.parameter_count} parameters</div>
+                      <div className="text-xs text-slate-400">{t.description}</div>
+                      <div className="mt-1 text-xs uppercase tracking-wide text-slate-500">{t.origin === 'custom' ? 'eigen sjabloon' : 'standaard'} · {t.parameter_count} parameters</div>
                     </button>
                   </li>
                 ))}

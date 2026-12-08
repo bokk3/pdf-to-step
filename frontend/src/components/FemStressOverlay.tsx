@@ -85,7 +85,7 @@ export default function FemStressOverlay({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
             Lokale FEM Sterkte Pre-Check (v5.0)
           </h3>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-xs text-slate-400">
             {engines?.calculix_ready
               ? 'Gmsh + CalculiX ccx lokaal beschikbaar (volledige 3D tet-mesh)'
               : 'Analytische voorfilter actief (Gmsh/CalculiX niet geïnstalleerd — automatische fallback)'}
@@ -152,7 +152,7 @@ export default function FemStressOverlay({
             <div className="font-medium text-slate-200">Belastingsgeval: {report.load_case.description}</div>
             {/* Intuitive Von Mises color scale legend: Blue -> Cyan -> Green -> Yellow -> Red (>= 80% Rp0.2) */}
             <div className="mt-2">
-              <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <div className="flex items-center justify-between text-xs text-slate-400">
                 <span>0 MPa (laag)</span>
                 <span>{Math.round(redCapMpa * 0.5)} MPa</span>
                 <span className="text-rose-300">≥ {redCapMpa} MPa (80% Rp0,2)</span>
@@ -184,7 +184,7 @@ export default function FemStressOverlay({
       {/* HARD CONSTRAINT 4: MANDATORY NON-REMOVABLE FEM DISCLAIMER */}
       <div
         data-testid="fem-mandatory-disclaimer"
-        className="rounded border-2 border-amber-600/80 bg-amber-950/40 px-3 py-2 text-[11px] leading-relaxed text-amber-100"
+        className="rounded border-2 border-amber-600/80 bg-amber-950/40 px-3 py-2 text-xs leading-relaxed text-amber-100"
       >
         <span className="mr-1.5 font-bold uppercase text-amber-300">⚠ Verplichte Disclaimer:</span>
         {report?.disclaimer || FEM_MANDATORY_DISCLAIMER_TEXT}
@@ -214,9 +214,9 @@ function MetricCard({
           : 'text-slate-100'
   return (
     <div className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-2">
-      <div className="text-[10px] uppercase tracking-wide text-slate-400">{label}</div>
+      <div className="text-xs uppercase tracking-wide text-slate-400">{label}</div>
       <div className={`mt-0.5 font-mono text-sm font-semibold ${valCls}`}>{value}</div>
-      {sub && <div className="mt-0.5 truncate text-[10px] text-slate-400">{sub}</div>}
+      {sub && <div className="mt-0.5 truncate text-xs text-slate-400">{sub}</div>}
     </div>
   )
 }

@@ -240,7 +240,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
             />
             {plan && (
               <span
-                className="rounded border border-sky-800 bg-sky-950/60 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
+                className="rounded border border-sky-800 bg-sky-950/60 px-1.5 py-0.5 font-mono text-xs text-sky-200"
                 title="Veilige maximale omtrekdiepte boven klembekken"
               >
                 Max Z {plan.max_safe_perimeter_z_mm.toFixed(1)}
@@ -265,7 +265,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
 
       {/* Visual 7-Step SOP Checklist & Live Operations */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <div className="flex items-center justify-between text-xs text-slate-400">
           <span className="font-semibold uppercase tracking-wider text-slate-300">
             Vaste 7-Staps Werkplaatsvolgorde ({plan?.operations.length ?? 0} operaties)
           </span>
@@ -288,10 +288,10 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                     <span className={`font-semibold ${checked ? 'text-slate-100' : 'text-slate-500 line-through'}`}>
                       {st.title}
                     </span>
-                    <span className="hidden text-[11px] text-slate-400 sm:inline">— {st.subtitle}</span>
+                    <span className="hidden text-xs text-slate-400 sm:inline">— {st.subtitle}</span>
                   </label>
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                    className={`rounded-full px-2 py-0.5 font-mono text-xs ${
                       !checked
                         ? 'bg-slate-800 text-slate-500'
                         : ops.length > 0
@@ -311,12 +311,12 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                       return (
                         <div
                           key={op.op_index}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-900/60 px-2 py-1 text-[11px]"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-900/60 px-2 py-1 text-xs"
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono font-semibold text-sky-300">{op.op_name}</span>
                             <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              className={`rounded px-1.5 py-0.5 font-mono text-xs ${
                                 op.is_placeholder_tool
                                   ? 'bg-amber-950 text-amber-300'
                                   : 'bg-slate-800 text-slate-200'
@@ -325,27 +325,27 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                               T{op.tool_number} Ø{op.tool_diameter_mm} ({op.tool_id})
                             </span>
                             {op.radial_stock_mm > 0 && (
-                              <span className="rounded bg-amber-950/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                              <span className="rounded bg-amber-950/70 px-1.5 py-0.5 font-mono text-xs text-amber-200">
                                 +{op.radial_stock_mm} mm overmaat
                               </span>
                             )}
                             {isFinish && (
-                              <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                              <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 font-mono text-xs text-emerald-300">
                                 0,0 mm · {String(op.params.cutter_comp ?? 'wear')}
                               </span>
                             )}
                             {isTap && (
-                              <span className="rounded bg-violet-950/70 px-1.5 py-0.5 font-mono text-[10px] text-violet-200">
+                              <span className="rounded bg-violet-950/70 px-1.5 py-0.5 font-mono text-xs text-violet-200">
                                 {String(op.params.thread_spec ?? 'Tap')} (P={String(op.params.pitch_mm ?? '')})
                               </span>
                             )}
                             {op.sub_phase === 'chamfer_all' && (
-                              <span className="rounded bg-cyan-950/70 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                              <span className="rounded bg-cyan-950/70 px-1.5 py-0.5 font-mono text-xs text-cyan-200">
                                 {String(op.params.chamfer_width_mm ?? 0.4)}×45° · tip-offset {String(op.params.tip_offset_mm ?? 1.5)} mm
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-300">
+                          <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
                             <span>
                               Z {op.z_top_mm.toFixed(1)}→{op.z_bottom_mm.toFixed(1)}
                             </span>
@@ -375,7 +375,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
         >
           <span>{runBusy === 'freecad_headless' ? 'FreeCAD 1.1 draait 7-staps SOP…' : '⚙ Genereer in FreeCAD (Headless)'}</span>
           <span
-            className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+            className={`rounded-full px-1.5 py-0.5 text-xs ${
               fcOnline ? 'bg-emerald-950/80 text-emerald-300' : 'bg-slate-800 text-slate-400'
             }`}
           >
@@ -391,7 +391,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
         >
           <span>{runBusy === 'fusion_bridge' ? 'Naar Fusion 360 wachtrij…' : '☁ Genereer in Fusion (.f3d)'}</span>
           <span
-            className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+            className={`rounded-full px-1.5 py-0.5 text-xs ${
               f360Online ? 'bg-emerald-950/80 text-emerald-300' : 'bg-amber-950/80 text-amber-200'
             }`}
           >
@@ -406,15 +406,15 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-mono font-semibold text-sky-300">{ncPreview.filename}</span>
             <div className="flex gap-1.5">
-              <a className="btn btn-primary text-[11px]" href={ncPreview.url} download={ncPreview.filename}>
+              <a className="btn btn-primary text-xs" href={ncPreview.url} download={ncPreview.filename}>
                 Download NC
               </a>
-              <button className="btn text-[11px]" onClick={() => setNcPreview(null)}>
+              <button className="btn text-xs" onClick={() => setNcPreview(null)}>
                 Sluiten
               </button>
             </div>
           </div>
-          <pre className="scroll-thin max-h-64 overflow-auto font-mono text-[11px] leading-relaxed">
+          <pre className="scroll-thin max-h-64 overflow-auto font-mono text-xs leading-relaxed">
             {ncPreview.code.split('\n').map((ln, idx) => (
               <div key={idx} className={highlightNcLine(ln)}>
                 {ln}
@@ -427,7 +427,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
       {/* Prior SOP Runs Table */}
       {runs.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             Eerdere 7-Staps SOP Runs ({runs.length})
           </div>
           <div className="divide-y divide-slate-800 rounded-md border border-slate-800 bg-slate-950/50 text-xs">
@@ -435,7 +435,7 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                       r.status === 'COMPLETED'
                         ? 'bg-emerald-950 text-emerald-300'
                         : r.status === 'FAILED'
@@ -448,23 +448,23 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                   <span className="font-semibold text-slate-200">
                     {r.backend === 'freecad_headless' ? 'FreeCAD 1.1' : 'Fusion 360'}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-mono text-xs text-slate-400">
                     {r.sop_id} · Op {r.setup_index} · klem {r.clamp_bite_mm} mm
                   </span>
                   {fmtCamTime(r.completed_at ?? r.created_at) && (
                     <span
-                      className="font-mono text-[11px] text-sky-300"
+                      className="font-mono text-xs text-sky-300"
                       title={r.completed_at ? 'Klaar op' : 'Gestart op'}
                     >
                       🕒 {fmtCamTime(r.completed_at ?? r.created_at)}
                     </span>
                   )}
-                  {r.error_message && <span className="text-[11px] text-rose-300">{r.error_message}</span>}
+                  {r.error_message && <span className="text-xs text-rose-300">{r.error_message}</span>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {r.project_download_url && r.project_filename && (
                     <a
-                      className="btn text-[11px]"
+                      className="btn text-xs"
                       href={r.project_download_url}
                       download={stampedFilename(r.project_filename, r.completed_at ?? r.created_at)}
                     >
@@ -474,12 +474,12 @@ export default function CamSopPanel({ jobId, version, profiles, health, onRunFin
                   {r.nc_download_url && r.nc_filename && (
                     <>
                       <button
-                        className="btn text-[11px]"
+                        className="btn text-xs"
                         onClick={() => void openNcPreview(r.nc_download_url!, r.nc_filename!)}
                       >
                         Bekijk NC
                       </button>
-                      <a className="btn btn-primary text-[11px]" href={r.nc_download_url} download={r.nc_filename}>
+                      <a className="btn btn-primary text-xs" href={r.nc_download_url} download={r.nc_filename}>
                         {r.nc_filename}
                       </a>
                     </>

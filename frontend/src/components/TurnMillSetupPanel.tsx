@@ -130,17 +130,17 @@ export function TurnMillUploadCard({ onUploaded }: { onUploaded: (jobId: string)
         <span className="text-xs font-semibold uppercase tracking-wide text-cyan-200">
           Draai-Frees / Rotatie
         </span>
-        <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
+        <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-xs font-medium text-cyan-200">
           v4.5
         </span>
       </div>
-      <p className="text-[11px] leading-snug text-slate-400">
+      <p className="text-xs leading-snug text-slate-400">
         Assen, bussen &amp; flenzen: <span className="text-slate-200">revolve()</span> STEP, staf-zaagadvies &amp; ISO draai-NC (<code className="text-cyan-300">G50/G96/G71/G76</code>).
       </p>
       <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
-          className="btn justify-center text-[11px]"
+          className="btn justify-center text-xs"
           disabled={!!busy}
           onClick={() => void launchPreset(STEPPED_SHAFT_PRESET, 'Getrapte as')}
         >
@@ -148,7 +148,7 @@ export function TurnMillUploadCard({ onUploaded }: { onUploaded: (jobId: string)
         </button>
         <button
           type="button"
-          className="btn justify-center text-[11px]"
+          className="btn justify-center text-xs"
           disabled={!!busy}
           onClick={() => void launchPreset(WHEEL_HUB_PRESET, 'Velgnaaf 5×112')}
         >
@@ -170,7 +170,7 @@ export function TurnMillUploadCard({ onUploaded }: { onUploaded: (jobId: string)
         className="hidden"
         onChange={(e) => void uploadPdf(e.target.files)}
       />
-      {err && <div className="text-[11px] text-rose-400">{err}</div>}
+      {err && <div className="text-xs text-rose-400">{err}</div>}
     </section>
   )
 }
@@ -371,14 +371,14 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
               <div className="font-mono text-sm font-semibold text-amber-200">
                 Ø{bar.raw_od_mm} {bar.raw_id_mm > 0 ? `× Ø${bar.raw_id_mm}` : ''} mm
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-xs text-slate-400">
                 {bar.bar_feeder_compatible ? '✓ Geschikt voor stangenlader' : 'Zaagstuk / klauwplaat'}
               </div>
             </div>
             <div className="rounded-md border border-slate-800 bg-slate-950/70 p-2.5">
               <div className="field-label">Zaagmaat (L_saw)</div>
               <div className="font-mono text-sm font-semibold text-sky-200">{bar.saw_length_mm} mm</div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-xs text-slate-400">
                 L{bar.finished_length_mm} + {bar.face_allowance_mm} vlak + {bar.chuck_grip_mm} klauw + {bar.parting_blade_mm} afst.
               </div>
             </div>
@@ -387,7 +387,7 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
               <div className="font-mono text-sm font-semibold text-slate-100">
                 {bar.raw_mass_kg.toFixed(2)} → {bar.finished_mass_kg.toFixed(2)} kg
               </div>
-              <div className="text-[11px] text-slate-400">{spec.material}</div>
+              <div className="text-xs text-slate-400">{spec.material}</div>
             </div>
             <div className="rounded-md border border-slate-800 bg-slate-950/70 p-2.5">
               <div className="field-label">Procesroute</div>
@@ -399,7 +399,7 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
                     : 'Puur draaiwerk'}
               </div>
               {setupPlan?.requires_op1b_flip && (
-                <div className="text-[11px] text-amber-300">⚠ Op 1B omspannen vereist</div>
+                <div className="text-xs text-amber-300">⚠ Op 1B omspannen vereist</div>
               )}
             </div>
           </div>
@@ -414,13 +414,13 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
                   <span className="font-mono text-xs font-bold text-sky-300">
                     {st.op_code} · {st.process.toUpperCase()}
                   </span>
-                  <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-xs text-slate-300">
                     {st.machine_type}
                   </span>
                 </div>
                 <p className="text-xs text-slate-200">{st.description}</p>
-                <div className="text-[11px] text-slate-400">Opspanning: {st.workholding}</div>
-                <ul className="list-disc pl-4 text-[11px] text-slate-300 space-y-0.5">
+                <div className="text-xs text-slate-400">Opspanning: {st.workholding}</div>
+                <ul className="list-disc pl-4 text-xs text-slate-300 space-y-0.5">
                   {st.operations.map((op, idx) => (
                     <li key={idx}>{op}</li>
                   ))}
@@ -442,10 +442,10 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
                 if (!chain.length) return null
                 return (
                   <div key={side} className="space-y-1">
-                    <div className="text-[11px] font-semibold uppercase text-slate-400">
+                    <div className="text-xs font-semibold uppercase text-slate-400">
                       {side === 'od_vertices' ? 'Buitencontour (OD)' : 'Binnencontour (ID)'}
                     </div>
-                    <table className="w-full text-left font-mono text-[11px]">
+                    <table className="w-full text-left font-mono text-xs">
                       <thead>
                         <tr className="text-slate-500">
                           <th className="py-0.5">#</th>
@@ -523,7 +523,7 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
                 )}
               </div>
             </div>
-            <pre className="scroll-thin max-h-72 overflow-auto rounded bg-slate-900/90 p-2.5 font-mono text-[11px] leading-relaxed">
+            <pre className="scroll-thin max-h-72 overflow-auto rounded bg-slate-900/90 p-2.5 font-mono text-xs leading-relaxed">
               {turnNc.code.split('\n').map((ln, idx) => (
                 <div key={idx} className={highlightTurningLine(ln)}>
                   <span className="mr-3 inline-block w-7 select-none text-right text-slate-600">{idx + 1}</span>
@@ -545,7 +545,7 @@ export default function TurnMillSetupPanel({ job, onCompiled }: PanelProps) {
                 Download {op2Nc.filename}
               </a>
             </div>
-            <pre className="scroll-thin max-h-56 overflow-auto rounded bg-slate-900/90 p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+            <pre className="scroll-thin max-h-56 overflow-auto rounded bg-slate-900/90 p-2.5 font-mono text-xs leading-relaxed text-slate-200">
               {op2Nc.code}
             </pre>
           </div>

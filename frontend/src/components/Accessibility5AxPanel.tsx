@@ -114,7 +114,7 @@ export default function Accessibility5AxPanel({ jobId, onFaceColorsChange, onAna
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <label className="flex items-center gap-1 text-[11px] text-slate-400">
+          <label className="flex items-center gap-1 text-xs text-slate-400">
             A-limiet:
             <input
               type="number"
@@ -167,7 +167,7 @@ export default function Accessibility5AxPanel({ jobId, onFaceColorsChange, onAna
             {onFaceColorsChange && (
               <button
                 type="button"
-                className={`btn ml-auto py-0.5 text-[11px] ${overlayAll ? 'border-sky-500 text-sky-200' : ''}`}
+                className={`btn ml-auto py-0.5 text-xs ${overlayAll ? 'border-sky-500 text-sky-200' : ''}`}
                 onClick={() => {
                   setSelectedOriId(null)
                   setOverlayAll((v) => !v)
@@ -179,7 +179,7 @@ export default function Accessibility5AxPanel({ jobId, onFaceColorsChange, onAna
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-[11px]">
+            <table className="w-full text-left font-mono text-xs">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400">
                   <th className="py-1 pr-2">Oriëntatie</th>
@@ -238,7 +238,7 @@ export default function Accessibility5AxPanel({ jobId, onFaceColorsChange, onAna
           </div>
 
           {report.notes.length > 0 && (
-            <ul className="list-disc pl-4 text-[11px] text-slate-400 space-y-0.5">
+            <ul className="list-disc pl-4 text-xs text-slate-400 space-y-0.5">
               {report.notes.map((n, i) => (
                 <li key={i}>{n}</li>
               ))}

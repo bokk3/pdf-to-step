@@ -2,6 +2,7 @@ import { GizmoHelper, GizmoViewport, Grid, OrbitControls, useGLTF } from '@react
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
+import { cssVar } from '../lib/theme'
 import {
   api,
   type DualInputBindingResult,
@@ -199,23 +200,23 @@ export default function StepFaceBinder({
         <div className="flex flex-wrap items-center gap-2">
           <span>Dual-Input · 3D Face Binder &amp; XCAF STEP</span>
           {inventory && (
-            <span className="font-mono text-[11px] font-normal normal-case text-slate-400">
+            <span className="font-mono text-xs font-normal normal-case text-slate-400">
               {inventory.faces.length} B-Rep vlakken · {inventory.cylinder_groups.length} cilindergroepen
               {inventory.rotational_hint ? ' · rotatiedeel' : ''}
             </span>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 normal-case tracking-normal">
-          <span className="rounded border border-emerald-700/70 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
+          <span className="rounded border border-emerald-700/70 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-300">
             {confirmedCount} gekoppeld
           </span>
           {(bindingResult?.ambiguous_count ?? 0) > 0 && (
-            <span className="rounded border border-amber-600/70 bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-200">
+            <span className="rounded border border-amber-600/70 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">
               {bindingResult?.ambiguous_count} AMBIGUOUS
             </span>
           )}
           {(bindingResult?.unmatched_count ?? 0) > 0 && (
-            <span className="rounded border border-rose-700/70 bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-300">
+            <span className="rounded border border-rose-700/70 bg-rose-500/15 px-2 py-0.5 text-xs text-rose-300">
               {bindingResult?.unmatched_count} unmatched
             </span>
           )}
@@ -293,34 +294,34 @@ export default function StepFaceBinder({
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-xs font-semibold text-slate-100">{c.raw_text}</span>
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
+                      <span className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
                         {badge.label}
                       </span>
-                      <span className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400">
+                      <span className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-xs text-slate-400">
                         {c.kind}
                       </span>
                       {c.count > 1 && (
-                        <span className="font-mono text-[10px] text-slate-300">{c.count}×</span>
+                        <span className="font-mono text-xs text-slate-300">{c.count}×</span>
                       )}
                       {c.pcd_mm !== null && (
-                        <span className="font-mono text-[10px] text-indigo-300">PCD {c.pcd_mm} mm</span>
+                        <span className="font-mono text-xs text-indigo-300">PCD {c.pcd_mm} mm</span>
                       )}
                       {c.iso_fit && (
-                        <span className="font-mono text-[10px] text-cyan-300">{c.iso_fit}</span>
+                        <span className="font-mono text-xs text-cyan-300">{c.iso_fit}</span>
                       )}
                       {c.thread_spec && (
-                        <span className="font-mono text-[10px] text-amber-200">{c.thread_spec}</span>
+                        <span className="font-mono text-xs text-amber-200">{c.thread_spec}</span>
                       )}
                       {c.roughness_ra !== null && (
-                        <span className="font-mono text-[10px] text-violet-300">Ra {c.roughness_ra}</span>
+                        <span className="font-mono text-xs text-violet-300">Ra {c.roughness_ra}</span>
                       )}
-                      <span className="ml-auto font-mono text-[10px] text-slate-500">
+                      <span className="ml-auto font-mono text-xs text-slate-500">
                         {Math.round(b.confidence * 100)}%
                       </span>
                     </div>
 
                     {b.iso286 && (
-                      <div className="mt-1 font-mono text-[11px] text-emerald-300">
+                      <div className="mt-1 font-mono text-xs text-emerald-300">
                         EN ISO 286: {b.iso286.min_mm.toFixed(4)} .. {b.iso286.max_mm.toFixed(4)} mm (
                         {b.iso286.upper_dev_um >= 0 ? '+' : ''}
                         {b.iso286.upper_dev_um} / {b.iso286.lower_dev_um >= 0 ? '+' : ''}
@@ -328,9 +329,9 @@ export default function StepFaceBinder({
                       </div>
                     )}
 
-                    <div className="mt-1 text-[11px] text-slate-400">{b.match_reason}</div>
+                    <div className="mt-1 text-xs text-slate-400">{b.match_reason}</div>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                       {b.bound_face_indices.length > 0 ? (
                         <span className="font-mono text-emerald-300">
                           Vlakken: {b.bound_face_indices.map((i) => `#${i}`).join(', ')}
@@ -348,7 +349,7 @@ export default function StepFaceBinder({
                           {b.bound_face_indices.length > 0 && b.status !== 'USER_CONFIRMED' && (
                             <button
                               type="button"
-                              className="btn border-emerald-700 text-emerald-200 py-0.5 text-[11px]"
+                              className="btn border-emerald-700 text-emerald-200 py-0.5 text-xs"
                               disabled={patching}
                               onClick={() =>
                                 void applyBindingPatch(c.callout_id, 'USER_CONFIRMED', b.bound_face_indices)
@@ -360,7 +361,7 @@ export default function StepFaceBinder({
                           {b.bound_face_indices.length > 0 && (
                             <button
                               type="button"
-                              className="btn py-0.5 text-[11px]"
+                              className="btn py-0.5 text-xs"
                               disabled={patching}
                               onClick={() => void applyBindingPatch(c.callout_id, 'USER_CONFIRMED', [])}
                             >
@@ -370,7 +371,7 @@ export default function StepFaceBinder({
                           {b.status !== 'REJECTED' && (
                             <button
                               type="button"
-                              className="btn btn-danger py-0.5 text-[11px]"
+                              className="btn btn-danger py-0.5 text-xs"
                               disabled={patching}
                               onClick={() => void applyBindingPatch(c.callout_id, 'REJECTED', [])}
                             >
@@ -389,7 +390,7 @@ export default function StepFaceBinder({
 
         {/* Right pane: Interactive Face-Selectable 3D Viewport */}
         <div className="flex flex-col rounded-md border border-slate-800 bg-slate-950 overflow-hidden min-h-[460px]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-emerald-300">
                 <span className="h-2 w-2 rounded-full bg-[#10b981]" /> Gekoppeld
@@ -404,28 +405,28 @@ export default function StepFaceBinder({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                className={`btn py-0.5 text-[11px] ${wireframe ? 'border-sky-600 text-sky-200' : ''}`}
+                className={`btn py-0.5 text-xs ${wireframe ? 'border-sky-600 text-sky-200' : ''}`}
                 onClick={() => setWireframe((v) => !v)}
               >
                 Draad
               </button>
               <button
                 type="button"
-                className={`btn py-0.5 text-[11px] ${edges ? 'border-sky-600 text-sky-200' : ''}`}
+                className={`btn py-0.5 text-xs ${edges ? 'border-sky-600 text-sky-200' : ''}`}
                 onClick={() => setEdges((v) => !v)}
               >
                 Randen
               </button>
               <button
                 type="button"
-                className={`btn py-0.5 text-[11px] ${grid ? 'border-sky-600 text-sky-200' : ''}`}
+                className={`btn py-0.5 text-xs ${grid ? 'border-sky-600 text-sky-200' : ''}`}
                 onClick={() => setGrid((v) => !v)}
               >
                 Raster
               </button>
               <button
                 type="button"
-                className="btn py-0.5 text-[11px]"
+                className="btn py-0.5 text-xs"
                 onClick={() => setFitTick((t) => t + 1)}
                 title="Passend maken"
               >
@@ -449,7 +450,7 @@ export default function StepFaceBinder({
                 gl={{ antialias: true }}
                 className="!absolute inset-0"
               >
-                <color attach="background" args={['#0b1220']} />
+                <color attach="background" args={[cssVar('--viewport-bg', '#eceef1')]} />
                 <ambientLight intensity={0.5} />
                 <hemisphereLight args={['#f1f5f9', '#334155', 0.95]} />
                 <directionalLight position={[maxDim * 2, -maxDim * 3, maxDim * 4]} intensity={1.5} />
@@ -491,12 +492,12 @@ export default function StepFaceBinder({
 
             <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
               {selectedBinding && (
-                <div className="rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200 backdrop-blur-xs">
+                <div className="rounded border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-xs text-slate-200 backdrop-blur-xs">
                   Actief: <span className="font-mono font-semibold text-sky-300">{selectedBinding.callout.raw_text}</span>
                 </div>
               )}
               {hoveredFace !== null && (
-                <div className="rounded border border-sky-700/80 bg-slate-950/85 px-2 py-1 font-mono text-[11px] text-sky-200 backdrop-blur-xs">
+                <div className="rounded border border-sky-700/80 bg-slate-950/85 px-2 py-1 font-mono text-xs text-sky-200 backdrop-blur-xs">
                   Vlak #{hoveredFace}
                   {hoveredMeta ? ` · ${hoveredMeta.surface_type}` : ''}
                   {hoveredMeta?.diameter_mm ? ` · Ø${hoveredMeta.diameter_mm} mm` : ''}

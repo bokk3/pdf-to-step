@@ -14,6 +14,9 @@ import QcInspectionPage from './pages/QcInspectionPage'
 import FamilyConfiguratorPage from './pages/FamilyConfiguratorPage'
 import { usePath } from './router'
 import './index.css'
+import { initTheme } from './lib/theme'
+
+initTheme()
 
 function Root() {
   const path = usePath()

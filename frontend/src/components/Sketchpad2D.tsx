@@ -272,7 +272,7 @@ export default function Sketchpad2D(p: Props) {
     const m = opts.map ?? ((q: Pt) => q)
     const sel = f.id === selectedId
     const review = f.confidence < REVIEW_CONFIDENCE_THRESHOLD
-    const stroke = opts.hidden ? '#64748b' : sel ? '#38bdf8' : '#7dd3fc'
+    const stroke = opts.hidden ? 'var(--color-slate-500)' : sel ? 'var(--color-sky-400)' : 'var(--color-sky-300)'
     const common = {
       stroke, strokeWidth: (sel ? 2.2 : 1.3) * sw, fill: opts.hidden ? 'none' : sel ? 'rgba(56,189,248,0.16)' : 'rgba(125,211,252,0.07)',
       strokeDasharray: opts.hidden ? `${4 * sw} ${3 * sw}` : undefined, className: review && !opts.hidden ? 'sk-halo' : undefined,
@@ -344,7 +344,7 @@ export default function Sketchpad2D(p: Props) {
 
   const selF = onFace.find((f) => f.id === selectedId)
   const handle = (key: string, q: Pt, onDown: (e: RPointerEvent) => void, title: string) => (
-    <rect key={key} x={q[0] - 5 * sw} y={Y(q[1]) - 5 * sw} width={10 * sw} height={10 * sw} fill="#0ea5e9" stroke="#e0f2fe"
+    <rect key={key} x={q[0] - 5 * sw} y={Y(q[1]) - 5 * sw} width={10 * sw} height={10 * sw} fill="var(--color-sky-500)" stroke="var(--color-sky-100)"
       strokeWidth={sw} style={{ cursor: 'crosshair' }} onPointerDown={onDown}><title>{title}</title></rect>
   )
   const handles: ReactElement[] = []
@@ -383,19 +383,19 @@ export default function Sketchpad2D(p: Props) {
       })
       dims.push(
         <g key="dims" className="pointer-events-auto" onPointerDown={(e) => e.stopPropagation()}>
-          <line x1={0} y1={Y(av)} x2={au} y2={Y(av)} stroke="#fbbf24" strokeWidth={sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
-          <line x1={au} y1={Y(0)} x2={au} y2={Y(av)} stroke="#fbbf24" strokeWidth={sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
-          <text x={au / 2} y={Y(av) - 4 * sw} fontSize={fs} fill="#fde68a" textAnchor="middle" style={{ cursor: 'text', userSelect: 'none' }}
+          <line x1={0} y1={Y(av)} x2={au} y2={Y(av)} stroke="var(--color-amber-400)" strokeWidth={sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
+          <line x1={au} y1={Y(0)} x2={au} y2={Y(av)} stroke="var(--color-amber-400)" strokeWidth={sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
+          <text x={au / 2} y={Y(av) - 4 * sw} fontSize={fs} fill="var(--color-amber-200)" textAnchor="middle" style={{ cursor: 'text', userSelect: 'none' }}
             onDoubleClick={(e) => { e.stopPropagation(); ask('x', au, (v) => setAnchor(0, v)) }}>x {fmt(au)}<title>Dubbelklik: exacte waarde</title></text>
-          <text x={au + 4 * sw} y={Y(av / 2)} fontSize={fs} fill="#fde68a" style={{ cursor: 'text', userSelect: 'none' }}
+          <text x={au + 4 * sw} y={Y(av / 2)} fontSize={fs} fill="var(--color-amber-200)" style={{ cursor: 'text', userSelect: 'none' }}
             onDoubleClick={(e) => { e.stopPropagation(); ask('y', av, (v) => setAnchor(1, v)) }}>y {fmt(av)}<title>Dubbelklik: exacte waarde</title></text>
           {'diameter' in selF && (
-            <text x={au + (selF.diameter / 2) + 6 * sw} y={Y(av) + 14 * sw} fontSize={fs} fill="#bae6fd" style={{ cursor: 'text', userSelect: 'none' }}
+            <text x={au + (selF.diameter / 2) + 6 * sw} y={Y(av) + 14 * sw} fontSize={fs} fill="var(--color-sky-200)" style={{ cursor: 'text', userSelect: 'none' }}
               onDoubleClick={(e) => { e.stopPropagation(); ask('Ø', selF.diameter, (v) => updFeature(selF.id, (f) => ({ ...f, diameter: Math.max(v, 0.1) }) as Feature)) }}>
               Ø{fmt(selF.diameter)}<title>Dubbelklik: exacte diameter</title></text>
           )}
           {(selF.type === 'pocket_rect' || selF.type === 'boss_rect') && (
-            <text x={au} y={Y(av - selF.width_y / 2) + 14 * sw} fontSize={fs} fill="#bae6fd" textAnchor="middle" style={{ cursor: 'text', userSelect: 'none' }}>
+            <text x={au} y={Y(av - selF.width_y / 2) + 14 * sw} fontSize={fs} fill="var(--color-sky-200)" textAnchor="middle" style={{ cursor: 'text', userSelect: 'none' }}>
               <tspan onDoubleClick={(e) => { e.stopPropagation(); ask('lengte x', selF.length_x, (v) => updFeature(selF.id, (f) => ({ ...f, length_x: Math.max(v, 0.5) }) as Feature)) }}>
                 {fmt(selF.length_x)}<title>Dubbelklik: exacte lengte x</title>
               </tspan>
@@ -406,7 +406,7 @@ export default function Sketchpad2D(p: Props) {
             </text>
           )}
           {selF.type === 'slot' && (
-            <text x={(selF.start_x + selF.end_x) / 2} y={Y(Math.min(selF.start_y, selF.end_y) - selF.width / 2) + 14 * sw} fontSize={fs} fill="#bae6fd" textAnchor="middle"
+            <text x={(selF.start_x + selF.end_x) / 2} y={Y(Math.min(selF.start_y, selF.end_y) - selF.width / 2) + 14 * sw} fontSize={fs} fill="var(--color-sky-200)" textAnchor="middle"
               style={{ cursor: 'text', userSelect: 'none' }}
               onDoubleClick={(e) => { e.stopPropagation(); ask('sleufbreedte', selF.width, (v) => updFeature(selF.id, (f) => ({ ...f, width: Math.max(v, 0.5) }) as Feature)) }}>
               B {fmt(selF.width)}<title>Dubbelklik: exacte sleufbreedte</title>
@@ -419,7 +419,7 @@ export default function Sketchpad2D(p: Props) {
   if (face === 'top') {
     const sfs = 10 * sw
     dims.push(
-      <text key="stock-dims" x={u1} y={Y(v1) - 7 * sw} fontSize={sfs} fill="#94a3b8" textAnchor="end"
+      <text key="stock-dims" x={u1} y={Y(v1) - 7 * sw} fontSize={sfs} fill="var(--color-slate-400)" textAnchor="end"
         style={{ cursor: 'text', userSelect: 'none' }} onPointerDown={(e) => e.stopPropagation()}>
         <tspan onDoubleClick={(e) => { e.stopPropagation(); ask('stock lengte x', spec.stock.length_x, (v) => setDraft((s) => ({ ...s, stock: { ...s.stock, length_x: Math.max(v, 1) } }))) }}>
           {fmt(spec.stock.length_x)}<title>Dubbelklik: stock lengte X</title>
@@ -443,7 +443,7 @@ export default function Sketchpad2D(p: Props) {
   const major = 10 * pxPerMm >= 12 ? 10 : 50
   const gx0 = view.cx - view.w / 2
   const gy0 = view.cy - vh / 2
-  for (const [step, color] of [[minor, '#0f1a2e'], [major, '#1e293b']] as const) {
+  for (const [step, color] of [[minor, 'var(--color-slate-950)'], [major, 'var(--color-slate-800)']] as const) {
     if (!step) continue
     for (let u = Math.ceil(gx0 / step) * step; u <= gx0 + view.w; u += step)
       gridLines.push(<line key={`gu${step}${u}`} x1={u} y1={-(gy0 + vh)} x2={u} y2={-gy0} stroke={color} strokeWidth={sw} />)
@@ -453,17 +453,17 @@ export default function Sketchpad2D(p: Props) {
   const ticks: ReactElement[] = []
   const tickStep = 10 * pxPerMm >= 30 ? 10 : 50 * pxPerMm >= 30 ? 50 : 100
   for (let u = Math.ceil(u0 / tickStep) * tickStep; u <= u1 + 1e-9; u += tickStep)
-    ticks.push(<g key={`tu${u}`}><line x1={u} y1={Y(v0)} x2={u} y2={Y(v0) + 5 * sw} stroke="#94a3b8" strokeWidth={sw} />
-      <text x={u} y={Y(v0) + 15 * sw} fontSize={9 * sw} fill="#94a3b8" textAnchor="middle">{fmt(u)}</text></g>)
+    ticks.push(<g key={`tu${u}`}><line x1={u} y1={Y(v0)} x2={u} y2={Y(v0) + 5 * sw} stroke="var(--color-slate-400)" strokeWidth={sw} />
+      <text x={u} y={Y(v0) + 15 * sw} fontSize={9 * sw} fill="var(--color-slate-400)" textAnchor="middle">{fmt(u)}</text></g>)
   for (let v = Math.ceil(v0 / tickStep) * tickStep; v <= v1 + 1e-9; v += tickStep)
-    ticks.push(<g key={`tv${v}`}><line x1={u0} y1={Y(v)} x2={u0 - 5 * sw} y2={Y(v)} stroke="#94a3b8" strokeWidth={sw} />
-      <text x={u0 - 7 * sw} y={Y(v) + 3 * sw} fontSize={9 * sw} fill="#94a3b8" textAnchor="end">{fmt(v)}</text></g>)
+    ticks.push(<g key={`tv${v}`}><line x1={u0} y1={Y(v)} x2={u0 - 5 * sw} y2={Y(v)} stroke="var(--color-slate-400)" strokeWidth={sw} />
+      <text x={u0 - 7 * sw} y={Y(v) + 3 * sw} fontSize={9 * sw} fill="var(--color-slate-400)" textAnchor="end">{fmt(v)}</text></g>)
 
   const prof = spec.outer_profile
   const outline = face === 'top' && prof.type === 'polygon' && (prof.points_2d?.length ?? 0) >= 3
-    ? <polygon points={prof.points_2d!.map(([x, y]) => `${x},${Y(y)}`).join(' ')} fill="rgba(148,163,184,0.06)" stroke="#e2e8f0" strokeWidth={1.6 * sw} />
+    ? <polygon points={prof.points_2d!.map(([x, y]) => `${x},${Y(y)}`).join(' ')} fill="rgba(148,163,184,0.06)" stroke="var(--color-slate-200)" strokeWidth={1.6 * sw} />
     : <rect x={u0} y={Y(v1)} width={u1 - u0} height={v1 - v0} rx={face === 'top' && prof.type === 'rounded_rectangle' ? prof.corner_radius : 0}
-      fill="rgba(148,163,184,0.06)" stroke="#e2e8f0" strokeWidth={1.6 * sw} />
+      fill="rgba(148,163,184,0.06)" stroke="var(--color-slate-200)" strokeWidth={1.6 * sw} />
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -480,12 +480,12 @@ export default function Sketchpad2D(p: Props) {
         {outline}
         {ticks}
         {/* face origin (datum (0,0) on the top face) */}
-        <g stroke="#f43f5e" strokeWidth={1.5 * sw}>
+        <g stroke="var(--color-rose-500)" strokeWidth={1.5 * sw}>
           <line x1={-12 * sw} y1={0} x2={12 * sw} y2={0} />
           <line x1={0} y1={-12 * sw} x2={0} y2={12 * sw} />
         </g>
-        {guides.u !== undefined && <line x1={guides.u} y1={-(gy0 + vh)} x2={guides.u} y2={-gy0} stroke="#a78bfa" strokeWidth={sw} strokeDasharray={`${4 * sw} ${3 * sw}`} />}
-        {guides.v !== undefined && <line x1={gx0} y1={Y(guides.v)} x2={gx0 + view.w} y2={Y(guides.v)} stroke="#a78bfa" strokeWidth={sw} strokeDasharray={`${4 * sw} ${3 * sw}`} />}
+        {guides.u !== undefined && <line x1={guides.u} y1={-(gy0 + vh)} x2={guides.u} y2={-gy0} stroke="var(--color-violet-400)" strokeWidth={sw} strokeDasharray={`${4 * sw} ${3 * sw}`} />}
+        {guides.v !== undefined && <line x1={gx0} y1={Y(guides.v)} x2={gx0 + view.w} y2={Y(guides.v)} stroke="var(--color-violet-400)" strokeWidth={sw} strokeDasharray={`${4 * sw} ${3 * sw}`} />}
         {hidden}
         {onFace.map((f) => (
           <g key={f.id} data-fid={f.id} style={{ cursor: 'move' }} role="button" aria-label={`feature ${f.id}`}
@@ -500,8 +500,8 @@ export default function Sketchpad2D(p: Props) {
               const r = ('diameter' in f ? f.diameter / 2 : 'length_x' in f ? Math.hypot(f.length_x, f.width_y) / 2 : 'width' in f ? f.width : 5) + 1.5
               return (
                 <g pointerEvents="none">
-                  <circle cx={q[0]} cy={Y(q[1])} r={r} fill="none" stroke="#f43f5e" strokeWidth={1.2 * sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
-                  <circle cx={q[0] + r * 0.7} cy={Y(q[1]) - r * 0.7} r={6 * sw} fill="#e11d48" />
+                  <circle cx={q[0]} cy={Y(q[1])} r={r} fill="none" stroke="var(--color-rose-500)" strokeWidth={1.2 * sw} strokeDasharray={`${3 * sw} ${2 * sw}`} />
+                  <circle cx={q[0] + r * 0.7} cy={Y(q[1]) - r * 0.7} r={6 * sw} fill="var(--color-rose-600)" />
                   <text x={q[0] + r * 0.7} y={Y(q[1]) - r * 0.7 + 3.5 * sw} fontSize={9 * sw} fill="white" textAnchor="middle">!</text>
                   <title>{dfm.get(f.id)!.join('\n')}</title>
                 </g>
@@ -512,7 +512,7 @@ export default function Sketchpad2D(p: Props) {
         {dims}
         {handles}
       </svg>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Slepen = verplaatsen (snap {grid > 0 ? `${grid} mm` : 'uit'}), blokjes = maat, dubbelklik op een maat = exacte waarde, wiel = zoomen,
         achtergrond slepen = schuiven. Gestippeld = features op de tegenoverliggende zijde.
         {!frame && ' Onbekend vlak.'}

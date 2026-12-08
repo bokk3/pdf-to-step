@@ -94,7 +94,7 @@ export default function QuoteCalculatorPage({ jobId }: { jobId: string }) {
                 </span>
               </div>
               <table className="w-full min-w-[560px] text-sm">
-                <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+                <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
                   <tr>
                     <th className="px-3 py-2">Stuks</th>
                     {machines.map((m) => (
@@ -139,7 +139,7 @@ export default function QuoteCalculatorPage({ jobId }: { jobId: string }) {
                           <dd className="text-right font-mono text-slate-100">
                             {ln.unit === 'min' ? `${ln.value.toFixed(2)} min` : fmtMoney(ln.value, cur)}
                           </dd>
-                          <dd className="col-span-2 font-mono text-[11px] text-slate-500">{ln.formula}</dd>
+                          <dd className="col-span-2 font-mono text-xs text-slate-500">{ln.formula}</dd>
                         </div>
                       ))}
                     </dl>
@@ -150,7 +150,7 @@ export default function QuoteCalculatorPage({ jobId }: { jobId: string }) {
             {quote.notes.length > 0 && (
               <ul className="space-y-1 text-xs text-amber-200">{quote.notes.map((n) => <li key={n}>• {n}</li>)}</ul>
             )}
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               Deterministisch: elke euro volgt uit volumes, B-Rep-oppervlakken, de gatenlijst, het opspanplan en de tarieven in
               Instellingen → Tarieven. Geen AI-schatting.
             </p>

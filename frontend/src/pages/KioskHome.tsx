@@ -204,7 +204,7 @@ export default function KioskHome() {
         {user && (
           <div className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300">
             <div className="font-semibold text-slate-100">{user.name}</div>
-            <div className="font-mono text-[11px] uppercase text-sky-400">{user.role}</div>
+            <div className="font-mono text-xs uppercase text-sky-400">{user.role}</div>
           </div>
         )}
       </header>
@@ -274,7 +274,7 @@ export default function KioskHome() {
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="truncate text-sm font-bold">{j.part_number || j.part_name}</span>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      className={`rounded px-1.5 py-0.5 text-xs font-bold ${
                         j.qc_status === 'PASSED'
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : j.qc_status === 'FAILED'

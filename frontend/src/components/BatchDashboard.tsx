@@ -1,3 +1,4 @@
+import { useTheme } from '../lib/theme'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, useBatchEvents, type AuthMe, type BatchStatus } from '../api/client'
 import { STATUS_LABEL } from './PipelineProgress'
@@ -99,7 +100,7 @@ function BatchTable({ batch }: { batch: BatchStatus }) {
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+          <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
             <tr>
               <th className="px-3 py-2">Onderdeelnr.</th>
               <th className="px-3 py-2">Pagina's</th>
@@ -146,7 +147,7 @@ export function PageHeader({ title, subtitle }: { title: string; subtitle?: stri
         <span className="text-sm font-semibold text-slate-100">PDF → STEP</span>
       </a>
       <span className="text-sm text-slate-300">/ {title}</span>
-      {subtitle && <span className="text-[11px] text-slate-500">{subtitle}</span>}
+      {subtitle && <span className="text-xs text-slate-500">{subtitle}</span>}
       <NavLinks />
     </header>
   )
@@ -161,12 +162,13 @@ export function NavLinks() {
   const link = (href: string, label: string, inMenu = false) => {
     const active = href === '/' ? here === '/' : here.startsWith(href)
     return (
-      <a href={href} className={`btn ${active && !inMenu ? 'border-sky-700 bg-sky-500/10 text-sky-100' : ''}`}
+      <a href={href} className={inMenu ? 'btn justify-start' : `rounded-lg px-3 py-1.5 text-sm font-medium transition ${active
+        ? 'bg-sky-500/10 text-sky-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
         aria-current={active ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate(href) }}>{label}</a>
     )
   }
   return (
-    <nav className="ml-auto flex items-center gap-1.5" aria-label="Hoofdnavigatie">
+    <nav className="ml-auto flex items-center gap-1" aria-label="Hoofdnavigatie">
       {link('/', 'Werk')}
       {link('/templates', 'Sjablonen')}
       {link('/families', 'Productfamilies')}
@@ -183,6 +185,18 @@ export function NavLinks() {
           </form>
         )}
       </Menu>
+      <ThemeToggle />
     </nav>
+  )
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useTheme()
+  return (
+    <button type="button" className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-lg text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      title={theme === 'dark' ? 'Licht thema (Werkplaats)' : 'Donker thema (Grafiet)'} aria-label="Thema wisselen">
+      {theme === 'dark' ? '☀' : '◐'}
+    </button>
   )
 }

@@ -358,7 +358,7 @@ function Icon({ d, size = 22 }: { d: string; size?: number }) {
 function TabButton({ active, onClick, label, icon, badge }: { active: boolean; onClick: () => void; label: string; icon: string; badge?: ReactNode }) {
   return (
     <button onClick={onClick} aria-current={active ? 'page' : undefined}
-      className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+      className={`relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium ${
         active ? 'text-sky-300' : 'text-slate-400 active:text-slate-200'
       }`}>
       {active && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-sky-400" aria-hidden />}
@@ -373,7 +373,7 @@ function TabButton({ active, onClick, label, icon, badge }: { active: boolean; o
 
 function Count({ n, tone }: { n: number; tone: 'amber' | 'red' }) {
   return (
-    <span className={`min-w-[18px] rounded-full px-1 text-center text-[10px] font-bold leading-[18px] text-slate-950 ${tone === 'red' ? 'bg-rose-500 text-white' : 'bg-amber-400'}`}>
+    <span className={`min-w-[18px] rounded-full px-1 text-center text-xs font-bold leading-[18px] text-slate-950 ${tone === 'red' ? 'bg-rose-500 text-white' : 'bg-amber-400'}`}>
       {n > 99 ? '99+' : n}
     </span>
   )
@@ -385,7 +385,7 @@ function Tile({ label, sub, value, tone, onClick }: { label: string; sub?: strin
     <button onClick={onClick} className={`rounded-lg border bg-slate-950/50 px-3 py-2.5 text-left active:bg-slate-900 ${cls}`}>
       <div className="text-2xl font-semibold leading-none">{value}</div>
       <div className="mt-1 text-xs font-medium text-slate-300">{label}</div>
-      {sub && <div className="text-[11px] text-slate-400">{sub}</div>}
+      {sub && <div className="text-xs text-slate-400">{sub}</div>}
     </button>
   )
 }

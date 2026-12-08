@@ -33,7 +33,7 @@ export default function JobList({ jobs, selectedId, onSelect, large }: Props) {
               <span className={`truncate text-slate-100 ${large ? 'text-base font-medium' : 'text-sm'}`}>{j.filename}</span>
               {large && <span className="ml-auto shrink-0 text-slate-500">›</span>}
             </div>
-            <div className={`mt-0.5 flex flex-wrap gap-x-2 pl-[18px] text-slate-400 ${large ? 'text-xs' : 'text-[11px]'}`}>
+            <div className={`mt-0.5 flex flex-wrap gap-x-2 pl-[18px] text-slate-400 ${large ? 'text-xs' : 'text-xs'}`}>
               <span>{new Date(j.created_at * 1000).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' })}</span>
               {j.current_version > 0 && <span>v{j.current_version}</span>}
               <span>{STATUS_LABEL[j.status] ?? j.status}</span>

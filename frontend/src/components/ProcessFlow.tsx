@@ -146,8 +146,8 @@ export default function ProcessFlow({ job, events, onNavigate }: {
               title={n.tab ? 'Open dit onderdeel' : undefined}>
               <Dot state={n.state} icon={n.icon} progress={n.progress} />
               <span className={`text-[13px] leading-tight font-semibold ${LABEL[n.state]}`}>{n.label}</span>
-              <span className="line-clamp-2 min-h-[2.2em] text-[11px] leading-tight text-slate-400">{n.sub}</span>
-              <span className="dro text-[11px] text-slate-500">
+              <span className="line-clamp-2 min-h-[2.2em] text-xs leading-tight text-slate-400">{n.sub}</span>
+              <span className="dro text-xs text-slate-500">
                 {n.state === 'active' && n.started ? fmtDuration(now - n.started)
                   : n.started && n.ended ? fmtDuration(n.ended - n.started) : ' '}
               </span>
@@ -193,7 +193,7 @@ function Dot({ state, icon, progress }: { state: NodeState; icon: string; progre
         </svg>
       )}
       {badge && (
-        <span key={state} className={`pop-in absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-slate-950 ${
+        <span key={state} className={`pop-in absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold text-slate-950 ${
           state === 'done' ? 'bg-emerald-400' : state === 'failed' ? 'bg-rose-400' : 'bg-amber-400'}`}>{badge}</span>
       )}
     </span>

@@ -91,7 +91,7 @@ export default function ToolLibraryPage() {
 
         <section className="panel overflow-x-auto">
           <table className="w-full min-w-[1040px] text-sm">
-            <thead className="text-left text-[11px] uppercase tracking-wide text-slate-400">
+            <thead className="text-left text-xs uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-2 py-2">Nr.</th><th className="px-2 py-2">Naam</th><th className="px-2 py-2">Type</th>
                 <th className="px-2 py-2">Ø mm</th><th className="px-2 py-2">Snijlengte</th><th className="px-2 py-2">Hoekradius</th>

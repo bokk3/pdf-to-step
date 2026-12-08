@@ -135,7 +135,7 @@ export default function IntegrationsSettings() {
               ['failed/', wf.failed_count, 'text-rose-300'],
             ].map(([lbl, count, cls]) => (
               <div key={String(lbl)} className="rounded border border-slate-800 bg-slate-950 p-2.5">
-                <div className="font-mono text-[11px] text-slate-400">{lbl}</div>
+                <div className="font-mono text-xs text-slate-400">{lbl}</div>
                 <div className={`font-mono text-xl font-bold ${cls}`}>{count}</div>
               </div>
             ))}
@@ -145,7 +145,7 @@ export default function IntegrationsSettings() {
         {wf && wf.recent_files.length > 0 && (
           <div className="max-h-48 overflow-auto rounded border border-slate-800">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-[11px] uppercase text-slate-400">
+              <thead className="bg-slate-900 text-xs uppercase text-slate-400">
                 <tr>
                   <th className="px-2 py-1">Bestand</th>
                   <th className="px-2 py-1">Status</th>
@@ -239,14 +239,14 @@ export default function IntegrationsSettings() {
           {machines.map((m) => (
             <div key={m.id} className="rounded border border-slate-800 bg-slate-950 p-2.5 text-xs">
               <div className="font-semibold text-slate-100">{m.name}</div>
-              <div className="font-mono text-[11px] text-sky-300">
+              <div className="font-mono text-xs text-sky-300">
                 {m.id} · {m.dialect} ({m.file_extension})
               </div>
               <div className="mt-1 text-slate-400">
                 {m.axes}-assig · 3+2: {m.supports_tilted_planes ? 'Ja' : 'Nee'} · Max {m.max_rpm} RPM /{' '}
                 {m.max_feed_mm_min} mm/min
               </div>
-              <div className="font-mono text-[11px] text-slate-400">
+              <div className="font-mono text-xs text-slate-400">
                 Bereik: {m.travel_limits_mm.x} × {m.travel_limits_mm.y} × {m.travel_limits_mm.z} mm
               </div>
             </div>
@@ -336,7 +336,7 @@ export default function IntegrationsSettings() {
                 {AVAILABLE_EVENTS.map((ev) => {
                   const checked = wh.events.includes(ev) || wh.events.includes('*')
                   return (
-                    <label key={ev} className="flex items-center gap-1 text-[11px] text-slate-300">
+                    <label key={ev} className="flex items-center gap-1 text-xs text-slate-300">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -363,7 +363,7 @@ export default function IntegrationsSettings() {
         {deliveries.length > 0 && (
           <div className="max-h-56 overflow-auto rounded border border-slate-800">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-[11px] uppercase text-slate-400">
+              <thead className="bg-slate-900 text-xs uppercase text-slate-400">
                 <tr>
                   <th className="px-2 py-1">Event</th>
                   <th className="px-2 py-1">Webhook</th>
@@ -385,7 +385,7 @@ export default function IntegrationsSettings() {
                     </td>
                     <td className="px-2 py-1 text-right">
                       {d.status !== 'DELIVERED' && (
-                        <button className="btn text-[11px]" onClick={() => void onRetryDelivery(d.id)}>
+                        <button className="btn text-xs" onClick={() => void onRetryDelivery(d.id)}>
                           Retry
                         </button>
                       )}
