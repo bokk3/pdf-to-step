@@ -19,6 +19,9 @@ import TurnMillSetupPanel, { TurnMillUploadCard } from './components/TurnMillSet
 import MobileShell from './components/MobileShell'
 import PdfViewer from './components/PdfViewer'
 import PipelineProgress, { STATUS_LABEL } from './components/PipelineProgress'
+import ProcessFlow from './components/ProcessFlow'
+import FusionLivePanel from './components/FusionLivePanel'
+import NcBackplot from './components/NcBackplot'
 import Step3DViewer from './components/Step3DViewer'
 import UploadDropzone from './components/UploadDropzone'
 import { NavLinks } from './components/BatchDashboard'
@@ -71,6 +74,7 @@ export default function App() {
   const [femOverlayOn, setFemOverlayOn] = useState(false)
   const [qcTick, setQcTick] = useState(0)
   const [quoteTick, setQuoteTick] = useState(0)
+  const [backplotTask, setBackplotTask] = useState<string | null>(null)
   const refreshTimer = useRef<number | undefined>(undefined)
   const [tab, setTabState] = useState<JobTab>(() => {
     try {
@@ -224,6 +228,9 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
+      {backplotTask && job && (
+        <NcBackplot jobId={job.job_id} taskId={backplotTask} glbUrl={art['preview.glb']} onClose={() => setBackplotTask(null)} />
+      )}
       <header className="flex items-center gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
         <a href="/" className="flex items-center gap-2" onClick={(e) => { e.preventDefault(); setJobId(null); navigate('/') }}>
           <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
@@ -318,6 +325,9 @@ export default function App() {
                 <ComplexityGatekeeperBanner job={job} onReload={() => { setEpoch((e) => e + 1); void loadJob(); void loadJobs() }} />
                 <MissingDimensionsModal job={job} onRebuilt={onRebuilt} />
                 {job.step_import && <StepImportNote complete={job.step_import.complete} />}
+                <ProcessFlow job={job} events={events} onNavigate={(t) => {
+                  if (tabs.find((x) => x.key === t && x.enabled)) setTab(t)
+                }} />
                 {running || failed || showLog ? (
                   <PipelineProgress job={job} events={events} live={live} iterations={job.iteration_logs} />
                 ) : (
@@ -399,6 +409,7 @@ export default function App() {
 
                 {activeTab === 'cam' && built && (
                   <div className="space-y-3">
+                    <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} />
                     {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
                     <div className="grid gap-3 2xl:grid-cols-2">
                       <CamOrchestratorPanel jobId={job.job_id} version={job.version} />

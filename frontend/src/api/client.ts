@@ -242,6 +242,10 @@ export const api = {
     },
   ) => request<CAMTaskRecord>(`/api/jobs/${jobId}/cam/run`, { method: 'POST', body: JSON.stringify(body) }),
   listCamTasks: (jobId: string) => request<CAMTaskRecord[]>(`/api/jobs/${jobId}/cam/tasks`),
+  getCamTaskProgress: (jobId: string, taskId: string) =>
+    request<CamProgress>(`/api/jobs/${jobId}/cam/tasks/${taskId}/progress`),
+  getCamBackplot: (jobId: string, taskId: string) =>
+    request<Backplot>(`/api/jobs/${jobId}/cam/tasks/${taskId}/backplot`),
   getFusionTemplates: () => request<{ templates_dir: string; templates: string[] }>('/api/cam/fusion/templates'),
   syncToolsFreecad: () => request<{ toolbits_dir: string; library_file: string; tool_count: number }>('/api/tools/sync-freecad', { method: 'POST' }),
   // ---- v4.0 STEP + PDF Dual-Input, XCAF Annotator, Complexity Gatekeeper & 3D-DFM ---------------------
@@ -817,13 +821,57 @@ export interface CAMRecommendation {
   strategy_preset: 'standard' | 'adaptive_rough_finish' | 'surface_3d'; reason: string
   available_backends: CAMBackendId[]
 }
+/** v6.1 live view: what the Fusion add-in is doing right now */
+export interface CamProgressOp {
+  name: string
+  strategy: string
+  tool?: number
+  d?: number
+  tool_type?: string
+  tool_name?: string
+  tilted?: boolean
+  state: 'wacht' | 'rekent' | 'klaar' | 'waarschuwing' | 'fout'
+  msg?: string
+}
+export interface CamProgress {
+  stage?: string
+  stage_index?: number
+  stages?: string[]
+  message?: string
+  elapsed_s?: number
+  done?: number
+  total?: number
+  setups?: { name: string; ops: CamProgressOp[] }[]
+  updated_at?: string
+}
+
+/** v6.1 the posted program as a playable tool path (TNC-style graphics) */
+export interface BackplotMove {
+  l: number // block number
+  o: number // index into ops
+  t: number // tool number
+  r: boolean // rapid (FMAX)
+  f: string // modal feed ('FMAX' or mm/min)
+  s: number // spindle speed
+  p: [number, number, number][]
+}
+export interface Backplot {
+  filename: string
+  stock: { min: [number, number, number] | null; max: [number, number, number] | null }
+  tools: Record<string, { d: number; kind: string; taper_deg: number; cr: number }>
+  ops: string[]
+  moves: BackplotMove[]
+  blocks: string[]
+  unsupported: string[]
+}
+
 export interface CAMTaskRecord {
   task_id: string; job_id: string; setup_index: number; backend: CAMBackendId
   status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
   machine_profile_id?: string; strategy_preset?: string; fusion_template_name?: string | null
   nc_filename: string | null; project_filename: string | null; estimated_cycle_sec: number | null
   tools_used: Record<string, unknown>[]; warnings: string[]; error_message: string | null
-  created_by?: string; created_at?: string; completed_at?: string | null
+  created_by?: string; created_at?: string; completed_at?: string | null; started_at?: string | null
   nc_download_url?: string | null; project_download_url?: string | null
 }
 

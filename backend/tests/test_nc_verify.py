@@ -131,3 +131,16 @@ def test_tap_needs_a_drilled_hole(model):
     assert ok["taps_deeper_than_hole"] == []
     bad = verify_nc(hdr + _pocket_moves(7.0) + "13 TOOL CALL 8 Z S300\n" + tap, model, res=0.1)
     assert bad["taps_deeper_than_hole"] and bad["taps_deeper_than_hole"][0]["short_mm"] == pytest.approx(4.0, abs=0.1)
+
+
+def test_backplot_carries_blocks_tools_feed_and_speed():
+    from app.services.cam.nc_verify import backplot
+
+    nc = HEAD.replace("5 TOOL CALL 5 Z S8000", "5 TOOL CALL 5 Z S8000") + _pocket_moves(7.0)
+    bp = backplot(nc)
+    assert bp["stock"]["min"] == [0.0, 0.0, -10.0] and bp["stock"]["max"] == [40.0, 40.0, 0.0]
+    assert bp["tools"]["5"]["d"] == 6.0 and bp["ops"] == ["05_Kamer"]
+    feed = [m for m in bp["moves"] if not m["r"]]
+    assert feed and all(m["s"] == 8000 for m in bp["moves"])
+    assert {m["f"] for m in feed} >= {"300", "900"}
+    assert any(m["r"] and m["f"] == "FMAX" for m in bp["moves"])

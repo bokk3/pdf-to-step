@@ -238,6 +238,119 @@ op_input_modelled: set[int] = set()  # chamfer inputs that follow a MODELLED cha
 
 
 
+# --------------------------------------------------------------------------------------------------------------- #
+# v6.1 live progress for the web UI (stage + per-operation state, sent while Fusion works)
+# --------------------------------------------------------------------------------------------------------------- #
+
+STAGES = ["Gereedschap", "Model laden", "Bewerkingen opbouwen", "Freesbanen berekenen", "Controleren",
+          "Postprocessor", "Uploaden"]
+
+
+def _op_info(op: Any) -> dict[str, Any]:
+    """Name, strategy, tool (T number, diameter mm, type), 3+2 flag and state of one operation (main thread)."""
+    info: dict[str, Any] = {"name": op.name, "strategy": str(getattr(op, "strategy", "") or "")}
+    try:
+        tp = op.tool.parameters
+        info["tool"] = int(tp.itemByName("tool_number").value.value)
+        info["d"] = round(float(tp.itemByName("tool_diameter").value.value) * 10.0, 3)
+        info["tool_type"] = str(tp.itemByName("tool_type").value.value)
+        desc = tp.itemByName("tool_description")
+        info["tool_name"] = str(desc.value.value) if desc is not None else ""
+    except Exception:
+        pass
+    try:
+        ov = op.parameters.itemByName("overrideToolView")
+        info["tilted"] = bool(ov is not None and ov.value.value)
+    except Exception:
+        pass
+    try:
+        if getattr(op, "hasError", False):
+            info["state"] = "fout"
+            info["msg"] = str(op.error or "")[:160]
+        elif op.hasToolpath and op.isToolpathValid:
+            info["state"] = "waarschuwing" if getattr(op, "hasWarning", False) else "klaar"
+            if info["state"] == "waarschuwing":
+                info["msg"] = str(op.warning or "")[:160]
+        elif getattr(op, "isGenerating", False):
+            info["state"] = "rekent"
+        else:
+            info["state"] = "wacht"
+    except Exception:
+        info["state"] = "wacht"
+    return info
+
+
+class _Reporter:
+    """Posts {stage, stage_index, message, done, total, setups:[{name, ops:[...]}]} to the backend; the HTTP call
+    runs on a worker thread, the Fusion objects are read on the main thread."""
+
+    def __init__(self, base_url: str, task_id: str):
+        self.url = f"{base_url}/api/cam/fusion/queue/{task_id}/progress"
+        self.stage = STAGES[0]
+        self.message = ""
+        self.setups: list = []
+        self.last = 0.0
+        self.started = None
+
+    def _payload(self, done: Optional[int] = None, total: Optional[int] = None) -> dict[str, Any]:
+        import time
+
+        if self.started is None:
+            self.started = time.time()
+        out: dict[str, Any] = {"stage": self.stage, "stage_index": STAGES.index(self.stage), "stages": STAGES,
+                               "message": self.message, "elapsed_s": round(time.time() - self.started, 1)}
+        if done is not None:
+            out["done"], out["total"] = done, total
+        sets = []
+        for _, st in self.setups:
+            try:
+                ops = [_op_info(st.allOperations.item(i)) for i in range(st.allOperations.count)]
+                sets.append({"name": st.name, "ops": ops})
+            except Exception:
+                pass
+        if sets:
+            out["setups"] = sets
+            if done is None:
+                flat = [o for s_ in sets for o in s_["ops"]]
+                out["done"] = sum(1 for o in flat if o["state"] in ("klaar", "waarschuwing", "fout"))
+                out["total"] = len(flat)
+        return out
+
+    def _post(self, payload: dict[str, Any]) -> None:
+        import threading
+
+        data = json.dumps(payload).encode("utf-8")
+
+        def go() -> None:
+            try:
+                req = urllib.request.Request(self.url, data=data, method="POST",
+                                             headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=3.0).close()
+            except Exception:
+                pass  # the live view is a bonus; never disturb the CAM task
+
+        threading.Thread(target=go, daemon=True).start()
+
+    def send(self, stage: str, message: str = "", done: Optional[int] = None, total: Optional[int] = None) -> None:
+        import time
+
+        self.stage, self.message = stage, message
+        self.last = time.time()
+        try:
+            self._post(self._payload(done, total))
+        except Exception:
+            pass
+
+    def tick(self, done: Optional[int] = None, total: Optional[int] = None) -> None:
+        import time
+
+        if time.time() - self.last >= 2.0:
+            self.send(self.stage, self.message, done, total)
+
+
+_REPORTER: Optional[_Reporter] = None
+
+
 GENERATION_TIMEOUT_S = 600.0  # without any operation finishing (one 3D op on a finned block took > 2 min)
 GENERATION_HARD_LIMIT_S = 7200.0  # a free-form part with ~50 3+2 operations takes well over 30 min
 _LOG = logging.getLogger("PdfToStepCamBridge")  # the add-in's logger (bridge.log)
@@ -263,6 +376,11 @@ def wait_for_generation(future: Any, stall_s: float) -> bool:
             done = last_done
         if done != last_done:
             last_done, last_change = done, now
+        if _REPORTER is not None:
+            try:
+                _REPORTER.tick()
+            except Exception:
+                pass
         if now - last_log > 30:
             last_log = now
             try:
@@ -1294,12 +1412,16 @@ def execute_cam_task_on_main_thread(
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"f360_cam_{task_id}_"))
     doc = None
+    global _REPORTER
+    _REPORTER = _Reporter(base_url, task_id)
+    _REPORTER.send("Gereedschap", "Gereedschapsbibliotheek 'PDF-to-STEP shop' bijwerken")
     try:  # the shop tools are also wanted in Fusion's own library (manual CAM work)
         sync_shop_tool_library(base_url, logger, timeout=timeout)
     except Exception as exc:
         warnings.append(f"Fusion-gereedschapsbibliotheek niet gesynchroniseerd: {exc}")
     try:
         # 1. Download STEP (and optional template + softjaws)
+        _REPORTER.send("Model laden", "STEP-model downloaden en in Fusion importeren")
         step_url = task["step_download_url"]
         if step_url.startswith("/"):
             step_url = f"{base_url}{step_url}"
@@ -1338,6 +1460,7 @@ def execute_cam_task_on_main_thread(
                     fixture_bodies.add(b)
 
         # 3. Switch to Manufacture / CAM product
+        _REPORTER.send("Bewerkingen opbouwen", "Manufacture-werkruimte, opspanning(en), gereedschap en bewerkingen")
         cam_product = None
         try:
             cam_product = doc.products.itemByProductType("CAMProductType")
@@ -1503,6 +1626,8 @@ def execute_cam_task_on_main_thread(
         estimated_cycle_sec: Optional[float] = None
         any_ops = any(st.allOperations.count > 0 for _, st in created_setups)
         if any_ops:
+            _REPORTER.setups = created_setups
+            _REPORTER.send("Freesbanen berekenen", "Fusion berekent de freesbanen")
             if not wait_for_generation(cam.generateAllToolpaths(False), GENERATION_TIMEOUT_S):
                 warnings.append("Toolpath-generatie gestopt (geen voortgang of te lang - open Fusion-dialoog?); "
                                 "bewerkingen zonder geldige toolpath staan niet in de NC.")
@@ -1521,6 +1646,7 @@ def execute_cam_task_on_main_thread(
                 estimated_cycle_sec = round(total_sec, 2)
             # v6.1: an operation whose toolpath is not (or no longer) valid is silently skipped by the
             # post, so regenerate those one by one before anything is reported or posted
+            _REPORTER.send("Controleren", "Ongeldige freesbanen opnieuw, lege afschuinbanen herproberen")
             _regenerate_invalid_toolpaths(cam, created_setups)
             # v6.1: a 2D chamfer that came out empty: other chain side, then no leads (rims ending at a wall)
             _retry_empty_chamfers(cam, created_setups)
@@ -1539,6 +1665,7 @@ def execute_cam_task_on_main_thread(
         for d in dict.fromkeys(_TRACE):
             logger.info("trace: %s", d)
 
+        _REPORTER.send("Postprocessor", "Heidenhain-postprocessor (heidenhain.cps)")
         # 7. Post-process NC file ONLY if allowed (85%-Handoff Guard: never blind-post 5-ax / ERROR collisions!)
         out_nc_path: Optional[Path] = None
         has_collision_err = any(c.get("severity") == "ERROR" for c in all_collisions)
@@ -1598,6 +1725,7 @@ def execute_cam_task_on_main_thread(
         export_mgr.execute(f3d_opts)
 
         # 9. Upload artifacts + collisions + per-setup cycle times back to FastAPI
+        _REPORTER.send("Uploaden", ".f3d en NC-programma naar de server")
         upload_task_completion(
             base_url=base_url,
             task_id=task_id,

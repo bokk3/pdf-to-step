@@ -21,9 +21,9 @@ interface StepMeta {
 const SEVEN_STEPS: StepMeta[] = [
   { num: 1, key: 'face_mill', title: '1. Vlakken Z+1,0 → Z0,0', subtitle: '1 vaste richting (meelopend), geen teruggaande strepen' },
   { num: 2, key: 'outer_perimeter_rough', title: '2. Omtrek ruwfrezen (+0,2 mm)', subtitle: 'Volle snijvoeding, veilig boven klembekken' },
-  { num: 3, key: 'outer_perimeter_finish', title: '3. Omtrek nafrezen (0,0 mm)', subtitle: 'Lagere voeding (0,65×), wear-compensatie G41/RL' },
+  { num: 3, key: 'outer_perimeter_finish', title: '3. Omtrek nafrezen (0,0 mm)', subtitle: 'Lagere voeding (0,65×), contour met RL/RR - TNC rekent met R + DR' },
   { num: 4, key: 'contours_rough_finish', title: '4. Contouren (+0,2 → 0,0 mm)', subtitle: 'Open contouren, schouders & eilanden ruw + na' },
-  { num: 5, key: 'pockets_rough_finish', title: '5. Kamers (+0,2 → 0,0 mm)', subtitle: 'Helix/Adaptive ruw + hoekveilige nafrees (D ≤ 1,6×R)' },
+  { num: 5, key: 'pockets_rough_finish', title: '5. Kamers (+0,2 → 0,0 mm)', subtitle: 'Helix/adaptief ruw + pocket-nafrees met wandgang (blijft altijd binnen de kamer)' },
   { num: 6, key: 'hole_sequence', title: '6. Centreren, boren, ruimen & tappen', subtitle: 'Gegroepeerd per gereedschap, peck > 3×D, star tappen' },
   { num: 7, key: 'chamfer_all', title: '7. Alles chamferen', subtitle: '90° afschuinfrees, tip-offset ≥ 1,2 mm & wandvrijloop' },
 ]

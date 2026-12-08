@@ -1,0 +1,458 @@
+import { Grid, OrbitControls, useGLTF } from '@react-three/drei'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import * as THREE from 'three'
+import { api, type Backplot } from '../api/client'
+import { TOOL_KIND_NL, fmtDuration, opPhase, tncLineClass, toolColor } from '../lib/heidenhain'
+
+// TNC-style program run graphics: the posted Klartext program played over the part - tool, path, current block,
+// position display, T / S / F - so a Heidenhain machinist can follow (and judge) what the program will do.
+
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1)
+
+const RAPID_MM_MIN = 10000
+const SPEEDS = [1, 5, 25, 100, 400]
+
+interface PathData {
+  positions: Float32Array // segment pairs
+  colors: Float32Array
+  t0: Float64Array // start time (s) of each segment
+  dur: Float64Array
+  move: Int32Array // move index of each segment
+  total: number // s
+  moveFirstSeg: Int32Array
+  bbox: THREE.Box3
+}
+
+function buildPath(bp: Backplot): PathData {
+  let n = 0
+  for (const m of bp.moves) n += Math.max(0, m.p.length - 1)
+  const positions = new Float32Array(n * 6)
+  const colors = new Float32Array(n * 6)
+  const t0 = new Float64Array(n)
+  const dur = new Float64Array(n)
+  const move = new Int32Array(n)
+  const moveFirstSeg = new Int32Array(bp.moves.length).fill(-1)
+  const bbox = new THREE.Box3()
+  const c = new THREE.Color()
+  let k = 0
+  let t = 0
+  bp.moves.forEach((m, mi) => {
+    const feed = m.r ? RAPID_MM_MIN : Number(m.f) > 0 ? Number(m.f) : 800
+    const v = feed / 60 // mm/s
+    c.set(m.r ? '#f43f5e' : toolColor(m.t))
+    for (let i = 0; i < m.p.length - 1; i++) {
+      const a = m.p[i]
+      const b = m.p[i + 1]
+      positions.set([a[0], a[1], a[2], b[0], b[1], b[2]], k * 6)
+      colors.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6)
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+      t0[k] = t
+      dur[k] = Math.max(len / v, 1e-4)
+      t += dur[k]
+      move[k] = mi
+      if (moveFirstSeg[mi] < 0) moveFirstSeg[mi] = k
+      if (!m.r) {
+        bbox.expandByPoint(new THREE.Vector3(a[0], a[1], a[2]))
+      }
+      k++
+    }
+  })
+  return { positions, colors, t0, dur, move, total: t, moveFirstSeg, bbox }
+}
+
+function segAt(p: PathData, t: number): number {
+  let lo = 0
+  let hi = p.t0.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (p.t0[mid] <= t) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+interface Readout {
+  seg: number
+  x: number
+  y: number
+  z: number
+}
+
+export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
+  jobId: string
+  taskId: string
+  glbUrl?: string
+  onClose: () => void
+}) {
+  const [bp, setBp] = useState<Backplot | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(25)
+  const [showPart, setShowPart] = useState(true)
+  const [showAll, setShowAll] = useState(true)
+  const [readout, setReadout] = useState<Readout>({ seg: 0, x: 0, y: 0, z: 0 })
+  const timeRef = useRef(0)
+  const seekRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    api.getCamBackplot(jobId, taskId).then(setBp).catch((e: Error) => setErr(e.message))
+  }, [jobId, taskId])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === ' ') { e.preventDefault(); setPlaying((p) => !p) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const path = useMemo(() => (bp ? buildPath(bp) : null), [bp])
+  const blockIndex = useMemo(() => {
+    const m = new Map<number, number>()
+    bp?.blocks.forEach((ln, i) => {
+      const r = /^\s*(\d+)\s/.exec(ln)
+      if (r && !m.has(Number(r[1]))) m.set(Number(r[1]), i)
+    })
+    return m
+  }, [bp])
+
+  const seek = (t: number) => {
+    if (!path) return
+    seekRef.current = Math.min(Math.max(0, t), path.total)
+  }
+  const mv = bp && path ? bp.moves[path.move[readout.seg] ?? 0] : null
+  const stepMove = (dir: 1 | -1) => {
+    if (!bp || !path) return
+    const cur = path.move[readout.seg] ?? 0
+    let target = cur + dir
+    while (target >= 0 && target < bp.moves.length && path.moveFirstSeg[target] < 0) target += dir
+    if (target < 0 || target >= bp.moves.length) return
+    setPlaying(false)
+    seek(path.t0[path.moveFirstSeg[target]] + 1e-6)
+  }
+  const jumpOp = (oi: number) => {
+    if (!bp || !path) return
+    const mi = bp.moves.findIndex((m) => m.o === oi)
+    if (mi >= 0 && path.moveFirstSeg[mi] >= 0) seek(path.t0[path.moveFirstSeg[mi]] + 1e-6)
+  }
+
+  const tool = mv ? bp!.tools[String(mv.t)] : undefined
+  const ph = mv ? opPhase(bp!.ops[mv.o] ?? '') : null
+  const curLine = mv ? blockIndex.get(mv.l) ?? -1 : -1
+  const unsupported = (bp?.unsupported.length ?? 0) > 0
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-sm" role="dialog" aria-label="TNC-grafiek">
+      {/* header */}
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-800 px-4 py-2">
+        <span className="rounded bg-sky-600 px-2 py-0.5 text-xs font-bold text-white">PROGRAMMA-AFLOOP</span>
+        <span className="font-mono text-sm text-sky-200">{bp?.filename ?? '…'}</span>
+        {path && <span className="text-xs text-slate-400">programmatijd ≈ <b className="dro text-slate-200">{fmtDuration(path.total)}</b>
+          <span className="text-slate-500"> (zonder versnellingen)</span></span>}
+        <button className="btn ml-auto px-3 py-1.5 text-sm" onClick={onClose} aria-label="Sluiten">✕ Sluiten <span className="text-slate-500">Esc</span></button>
+      </div>
+
+      {err && <div className="m-4 rounded border border-rose-700 bg-rose-950/50 p-3 text-sm text-rose-200">{err}</div>}
+      {!bp && !err && <div className="m-auto text-slate-400">Programma inlezen…</div>}
+      {bp && unsupported && (
+        <div className="m-4 rounded border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
+          Dit programma gebruikt gekantelde werkvlakken ({bp.unsupported[0]}). Afspelen van 3+2 (PLANE SPATIAL) komt nog;
+          simuleer het in Fusion.
+        </div>
+      )}
+
+      {bp && path && !unsupported && (
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          {/* graphics */}
+          <div className="relative min-h-[45vh] flex-1">
+            <ErrorBoundary fallback={<div className="p-4 text-slate-400">3D-weergave niet beschikbaar</div>}>
+              <Scene bp={bp} path={path} glbUrl={showPart ? glbUrl : undefined} showAll={showAll} playing={playing} speed={speed}
+                timeRef={timeRef} seekRef={seekRef} onTick={setReadout} onEnd={() => setPlaying(false)} />
+            </ErrorBoundary>
+            <div className="pointer-events-auto absolute top-2 left-2 flex gap-1">
+              <button className={`btn ${showPart ? 'btn-primary' : ''}`} onClick={() => setShowPart((v) => !v)}>Werkstuk</button>
+              <button className={`btn ${showAll ? 'btn-primary' : ''}`} onClick={() => setShowAll((v) => !v)}>Hele baan</button>
+            </div>
+            <div className="pointer-events-none absolute bottom-2 left-2 flex gap-3 rounded bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
+              <span><span className="mr-1 inline-block h-0.5 w-4 bg-rose-500 align-middle" />FMAX</span>
+              {Object.keys(bp.tools).map((t) => (
+                <span key={t}><span className="mr-1 inline-block h-0.5 w-4 align-middle" style={{ background: toolColor(Number(t)) }} />T{t}</span>
+              ))}
+            </div>
+          </div>
+
+          {/* TNC panel */}
+          <aside className="flex w-full shrink-0 flex-col border-t border-slate-800 bg-[#0a1424] lg:w-[440px] lg:border-t-0 lg:border-l">
+            <div className="grid grid-cols-3 gap-px border-b border-slate-800 bg-slate-800 text-center">
+              {(['X', 'Y', 'Z'] as const).map((a) => (
+                <div key={a} className="bg-[#0a1424] px-2 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">{a} · IST</div>
+                  <div className="dro text-xl text-emerald-300">
+                    {(a === 'X' ? readout.x : a === 'Y' ? readout.y : readout.z) >= 0 ? '+' : '−'}
+                    {Math.abs(a === 'X' ? readout.x : a === 'Y' ? readout.y : readout.z).toFixed(3)}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-px border-b border-slate-800 bg-slate-800 text-center text-sm">
+              <div className="bg-[#0a1424] px-2 py-1.5">
+                <div className="text-[10px] font-semibold text-slate-500">T</div>
+                <div className="dro flex items-center justify-center gap-1.5 text-amber-300">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: toolColor(mv?.t) }} />
+                  {mv ? `T${mv.t}` : '–'} {tool && <span className="text-slate-400">Ø{tool.d}</span>}
+                </div>
+              </div>
+              <div className="bg-[#0a1424] px-2 py-1.5">
+                <div className="text-[10px] font-semibold text-slate-500">S</div>
+                <div className="dro text-slate-100">{mv?.s ? mv.s : '–'}</div>
+              </div>
+              <div className="bg-[#0a1424] px-2 py-1.5">
+                <div className="text-[10px] font-semibold text-slate-500">F</div>
+                <div className={`dro ${mv?.r ? 'text-rose-300' : 'text-slate-100'}`}>{mv?.r ? 'FMAX' : mv?.f || '–'}</div>
+              </div>
+            </div>
+            <div className="border-b border-slate-800 px-3 py-2">
+              <div className="text-base text-slate-100"><span className="mr-1">{ph?.icon}</span><b>{ph?.phase}</b>
+                {ph?.detail && <span className="text-slate-400"> · {ph.detail}</span>}</div>
+              <div className="text-xs text-slate-400">
+                {tool ? `${TOOL_KIND_NL[tool.kind] ?? tool.kind} Ø${tool.d}` : ''}{ph?.cycle ? ` · ${ph.cycle}` : ''}
+              </div>
+            </div>
+            <BlockList blocks={bp.blocks} current={curLine} />
+          </aside>
+        </div>
+      )}
+
+      {/* transport */}
+      {bp && path && !unsupported && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 px-4 py-2">
+          <button className="btn px-3 py-2 text-base" onClick={() => { seek(0); setPlaying(false) }} title="Naar begin">⏮</button>
+          <button className="btn px-3 py-2 text-base" onClick={() => stepMove(-1)} title="Vorig blok">◀</button>
+          <button className="btn btn-primary min-w-24 px-4 py-2 text-base" onClick={() => setPlaying((p) => !p)}
+            title="Spatiebalk">{playing ? '❚❚ Pauze' : '▶ Start'}</button>
+          <button className="btn px-3 py-2 text-base" onClick={() => stepMove(1)} title="Volgend blok (enkelblok)">▶|</button>
+          <div className="flex items-center gap-1" role="group" aria-label="Snelheid">
+            {SPEEDS.map((s) => (
+              <button key={s} className={`btn px-2 py-1.5 ${speed === s ? 'btn-primary' : ''}`} onClick={() => setSpeed(s)}>{s}×</button>
+            ))}
+          </div>
+          <select className="sel-input py-1.5 text-sm" value={mv?.o ?? 0} onChange={(e) => jumpOp(Number(e.target.value))}
+            aria-label="Spring naar bewerking">
+            {bp.ops.map((o, i) => {
+              const p = opPhase(o)
+              return <option key={o} value={i}>{p.phase}{p.detail ? ` · ${p.detail}` : ''}</option>
+            })}
+          </select>
+          <input type="range" className="min-w-40 flex-1 accent-sky-500" min={0} max={path.total} step={path.total / 2000}
+            value={path.t0[readout.seg] ?? 0} onChange={(e) => seek(Number(e.target.value))} aria-label="Positie in het programma" />
+          <span className="dro text-xs text-slate-400">{fmtDuration(path.t0[readout.seg] ?? 0)} / {fmtDuration(path.total)}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BlockList({ blocks, current }: { blocks: string[]; current: number }) {
+  // TNC-like: a window of blocks around the current one, the current block highlighted
+  const from = Math.max(0, current - 12)
+  const lines = blocks.slice(from, from + 60)
+  return (
+    <div className="min-h-0 flex-1 overflow-hidden px-1 py-1 font-mono text-[12px] leading-[1.45]">
+      {lines.map((ln, i) => {
+        const idx = from + i
+        const cur = idx === current
+        return (
+          <div key={idx} className={`truncate rounded px-2 ${cur ? 'bg-sky-600/40 ring-1 ring-sky-400' : ''} ${tncLineClass(ln)}`}>
+            {ln}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Scene({ bp, path, glbUrl, showAll, playing, speed, timeRef, seekRef, onTick, onEnd }: {
+  bp: Backplot
+  path: PathData
+  glbUrl?: string
+  showAll: boolean
+  playing: boolean
+  speed: number
+  timeRef: React.MutableRefObject<number>
+  seekRef: React.MutableRefObject<number | null>
+  onTick: (r: Readout) => void
+  onEnd: () => void
+}) {
+  const box = useMemo(() => {
+    const b = new THREE.Box3()
+    if (bp.stock.min && bp.stock.max) {
+      b.expandByPoint(new THREE.Vector3(...bp.stock.min))
+      b.expandByPoint(new THREE.Vector3(...bp.stock.max))
+    } else b.copy(path.bbox)
+    return b
+  }, [bp, path])
+  const size = box.getSize(new THREE.Vector3())
+  const center = box.getCenter(new THREE.Vector3())
+  const span = Math.max(size.x, size.y, size.z, 20)
+
+  return (
+    <Canvas dpr={[1, 2]} camera={{ position: [center.x + span * 1.1, center.y - span * 1.5, center.z + span * 1.2], fov: 35,
+      near: 0.1, far: span * 200 }} className="!absolute inset-0">
+      <color attach="background" args={['#05101e']} />
+      <ambientLight intensity={0.5} />
+      <directionalLight position={[span, -span * 2, span * 3]} intensity={1.4} />
+      <OrbitControls makeDefault target={[center.x, center.y, center.z]} enableDamping dampingFactor={0.12} />
+      <Grid position={[center.x, center.y, box.min.z - 0.01]} rotation={[Math.PI / 2, 0, 0]} args={[span * 4, span * 4]}
+        cellSize={5} sectionSize={25} cellColor="#13233a" sectionColor="#1d3557" fadeDistance={span * 6} infiniteGrid />
+      <StockBox box={box} />
+      {glbUrl && <Suspense fallback={null}><Part url={glbUrl} /></Suspense>}
+      <PathLines path={path} showAll={showAll} playing={playing} speed={speed} timeRef={timeRef} seekRef={seekRef}
+        bp={bp} onTick={onTick} onEnd={onEnd} />
+    </Canvas>
+  )
+}
+
+function StockBox({ box }: { box: THREE.Box3 }) {
+  const geo = useMemo(() => {
+    const s = box.getSize(new THREE.Vector3())
+    return new THREE.EdgesGeometry(new THREE.BoxGeometry(s.x, s.y, s.z))
+  }, [box])
+  const c = box.getCenter(new THREE.Vector3())
+  return (
+    <lineSegments geometry={geo} position={[c.x, c.y, c.z]}>
+      <lineBasicMaterial color="#3b5b86" transparent opacity={0.7} />
+    </lineSegments>
+  )
+}
+
+function Part({ url }: { url: string }) {
+  const { scene } = useGLTF(url)
+  const root = useMemo(() => {
+    const clone = scene.clone(true)
+    clone.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.material = new THREE.MeshStandardMaterial({ color: '#9fb3c8', transparent: true, opacity: 0.32, depthWrite: false,
+        metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide })
+      mesh.renderOrder = 1
+    })
+    clone.rotation.set(Math.PI / 2, 0, 0) // the GLB is Y-up (glTF); back to the CAD / NC Z-up frame
+    return clone
+  }, [scene])
+  return <primitive object={root} />
+}
+
+function PathLines({ path, bp, showAll, playing, speed, timeRef, seekRef, onTick, onEnd }: {
+  path: PathData
+  bp: Backplot
+  showAll: boolean
+  playing: boolean
+  speed: number
+  timeRef: React.MutableRefObject<number>
+  seekRef: React.MutableRefObject<number | null>
+  onTick: (r: Readout) => void
+  onEnd: () => void
+}) {
+  const [allGeo, doneGeo] = useMemo(() => {
+    const pos = new THREE.BufferAttribute(path.positions, 3)
+    const col = new THREE.BufferAttribute(path.colors, 3)
+    const a = new THREE.BufferGeometry()
+    a.setAttribute('position', pos)
+    a.setAttribute('color', col)
+    const d = new THREE.BufferGeometry()
+    d.setAttribute('position', pos)
+    d.setAttribute('color', col)
+    d.setDrawRange(0, 0)
+    return [a, d]
+  }, [path])
+  const toolRef = useRef<THREE.Group>(null)
+  const lastTick = useRef(0)
+  const lastTool = useRef(-1)
+  const [toolNo, setToolNo] = useState(bp.moves[0]?.t ?? 0)
+
+  useFrame((_, delta) => {
+    if (seekRef.current !== null) {
+      timeRef.current = seekRef.current
+      seekRef.current = null
+    } else if (playing) {
+      timeRef.current = Math.min(path.total, timeRef.current + delta * speed)
+      if (timeRef.current >= path.total) onEnd()
+    }
+    const t = timeRef.current
+    const k = segAt(path, t)
+    const f = Math.min(1, Math.max(0, (t - path.t0[k]) / path.dur[k]))
+    const o = k * 6
+    const x = path.positions[o] + (path.positions[o + 3] - path.positions[o]) * f
+    const y = path.positions[o + 1] + (path.positions[o + 4] - path.positions[o + 1]) * f
+    const z = path.positions[o + 2] + (path.positions[o + 5] - path.positions[o + 2]) * f
+    toolRef.current?.position.set(x, y, z)
+    doneGeo.setDrawRange(0, (k + (t > 0 ? 1 : 0)) * 2)
+    const mvT = bp.moves[path.move[k]]?.t ?? 0
+    if (mvT !== lastTool.current) {
+      lastTool.current = mvT
+      setToolNo(mvT)
+    }
+    const now = performance.now()
+    if (now - lastTick.current > 90) {
+      lastTick.current = now
+      onTick({ seg: k, x, y, z })
+    }
+  })
+
+  const tool = bp.tools[String(toolNo)]
+  return (
+    <>
+      {showAll && (
+        <lineSegments geometry={allGeo}>
+          <lineBasicMaterial vertexColors transparent opacity={0.16} />
+        </lineSegments>
+      )}
+      <lineSegments geometry={doneGeo}>
+        <lineBasicMaterial vertexColors />
+      </lineSegments>
+      <group ref={toolRef}>
+        <ToolMesh d={tool?.d ?? 6} kind={tool?.kind ?? 'flat end mill'} taper={tool?.taper_deg ?? 0} color={toolColor(toolNo)} />
+      </group>
+    </>
+  )
+}
+
+/** Cutter (tip at the group origin, axis +Z) + holder, roughly to scale. */
+function ToolMesh({ d, kind, taper, color }: { d: number; kind: string; taper: number; color: string }) {
+  const r = d / 2
+  const pointed = /drill|spot|chamfer|center/.test(kind)
+  const half = ((kind.includes('chamfer') ? taper || 45 : (taper || 118) / 2) * Math.PI) / 180
+  const tip = pointed ? Math.min(r / Math.tan(half), d * 1.5) : 0
+  const flute = Math.max(d * 2.5, 12)
+  const holderR = Math.max(r * 1.7, 9)
+  return (
+    <group>
+      {pointed && (
+        <mesh position={[0, 0, tip / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[r, tip, 24]} />
+          <meshStandardMaterial color={color} metalness={0.6} roughness={0.3} />
+        </mesh>
+      )}
+      <mesh position={[0, 0, tip + flute / 2]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[r, r, flute, 24]} />
+        <meshStandardMaterial color={color} metalness={0.6} roughness={0.3} emissive={color} emissiveIntensity={0.15} />
+      </mesh>
+      <mesh position={[0, 0, tip + flute + 14]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[holderR, holderR * 1.15, 28, 32]} />
+        <meshStandardMaterial color="#64748b" metalness={0.7} roughness={0.35} transparent opacity={0.85} />
+      </mesh>
+    </group>
+  )
+}
+
+class ErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}

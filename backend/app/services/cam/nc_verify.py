@@ -684,3 +684,47 @@ def _render(path: Path, grid: Grid, z: np.ndarray, part: np.ndarray, target: np.
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+# ------------------------------------------------------------------------------------------ backplot
+def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
+    """The program as a playable tool path for the UI (TNC-style graphics): per move the block number, operation,
+    tool, rapid / feed, modal F and S, and its tool-tip points. Long programs are thinned evenly (never below 2
+    points per move)."""
+    prog = parse_heidenhain(nc_text)
+    feed: dict[int, str] = {}
+    speed: dict[int, int] = {}
+    f_cur, s_cur = "", 0
+    for i, raw in enumerate(nc_text.splitlines(), 1):
+        m_no = re.match(r"^\s*(\d+)\s", raw)
+        no = int(m_no.group(1)) if m_no else i
+        body = re.sub(r"^\s*\d+\s+", "", raw)
+        m_s = re.search(r"\bTOOL CALL\s+\d+\s+\w*\s*S(\d+)", body)
+        if m_s:
+            s_cur = int(m_s.group(1))
+        if "FMAX" in body:
+            feed[no] = "FMAX"
+        else:
+            m_f = re.search(r"\bF(\d+(?:\.\d+)?)\b", body)
+            if m_f:
+                f_cur = m_f.group(1)
+            feed[no] = f_cur
+        speed[no] = s_cur
+    total = sum(len(m.path) for m in prog.moves) or 1
+    step = max(1, int(math.ceil(total / max_points)))
+    ops = list(dict.fromkeys(m.op for m in prog.moves))
+    moves = []
+    for mv in prog.moves:
+        pts = mv.path if step == 1 or len(mv.path) <= 2 else (mv.path[::step] + [mv.path[-1]])
+        moves.append({"l": mv.line, "o": ops.index(mv.op), "t": mv.tool, "r": mv.rapid,
+                      "f": feed.get(mv.line, ""), "s": speed.get(mv.line, 0),
+                      "p": [[round(c, 3) for c in p] for p in pts]})
+    return {
+        "stock": {"min": list(prog.stock_min) if prog.stock_min else None,
+                  "max": list(prog.stock_max) if prog.stock_max else None},
+        "tools": {str(n): {"d": t.diameter, "kind": t.kind, "taper_deg": t.taper_deg, "cr": t.corner_radius}
+                  for n, t in prog.tools.items()},
+        "ops": ops,
+        "moves": moves,
+        "unsupported": prog.unsupported[:10],
+    }

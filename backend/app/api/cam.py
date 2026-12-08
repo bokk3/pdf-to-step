@@ -158,6 +158,7 @@ async def list_cam_tasks(request: Request, job_id: str) -> list[dict[str, Any]]:
         res["created_by"] = r["created_by"]
         res["created_at"] = r["created_at"]
         res["completed_at"] = r.get("completed_at")
+        res["started_at"] = r.get("started_at")  # v6.1 live view: run time without the queue wait
         res["nc_download_url"] = (
             f"/api/jobs/{job_id}/cam/tasks/{r['id']}/artifact/nc" if r.get("nc_filename") else None
         )
@@ -317,6 +318,60 @@ async def fusion_queue_complete(
 class FusionFailBody(BaseModel):
     error_message: str
     traceback: str | None = None
+
+
+@router.post("/cam/fusion/queue/{task_id}/progress", status_code=204)
+async def fusion_queue_progress(request: Request, task_id: str) -> Response:
+    """v6.1 live view: the add-in reports its stage and per-operation state while Fusion generates."""
+    row = await _store(request).get_cam_task(task_id)
+    if not row:
+        raise HTTPException(404, "CAM-taak niet gevonden.")
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "JSON verwacht") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON-object verwacht")
+    body["updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    d = _pipeline(request).job_dir(row["job_id"]) / "cam" / task_id
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / "progress.json.tmp"
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(d / "progress.json")
+    return Response(status_code=204)
+
+
+@router.get("/jobs/{job_id}/cam/tasks/{task_id}/progress")
+async def cam_task_progress(request: Request, job_id: str, task_id: str) -> dict:
+    await _require_job(request, job_id)
+    p = _pipeline(request).job_dir(job_id) / "cam" / task_id / "progress.json"
+    if not p.is_file():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+@router.get("/jobs/{job_id}/cam/tasks/{task_id}/backplot")
+async def cam_task_backplot(request: Request, job_id: str, task_id: str) -> dict:
+    """The posted program as a playable tool path (TNC-style graphics in the UI)."""
+    import asyncio
+
+    from app.services.cam.nc_verify import backplot
+
+    await _require_job(request, job_id)
+    row = await _store(request).get_cam_task(task_id)
+    if not row or row["job_id"] != job_id or not row.get("nc_filename"):
+        raise HTTPException(404, "Geen NC-programma voor deze taak.")
+    path = _pipeline(request).job_dir(job_id) / "cam" / task_id / Path(row["nc_filename"]).name
+    if not path.is_file():
+        raise HTTPException(404, "NC-bestand ontbreekt op schijf.")
+    text = path.read_text(encoding="utf-8", errors="replace")
+    out = await asyncio.to_thread(backplot, text)
+    out["blocks"] = text.splitlines()
+    out["filename"] = path.name
+    return out
 
 
 @router.post("/cam/fusion/queue/{task_id}/fail", response_model=CAMResult)
