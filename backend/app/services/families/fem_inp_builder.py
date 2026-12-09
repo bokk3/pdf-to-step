@@ -26,7 +26,7 @@ def build_calculix_deck(
     safe_mat = "".join(ch if ch.isalnum() else "_" for ch in material_name.upper())[:24] or "MAT_DEFAULT"
     lines: list[str] = [
         "** ======================================================================",
-        "** PDF-to-STEP v5.0 — INDICATIEVE FEM PRE-CHECK (CalculiX Linear Static)",
+        "** Chamfer — INDICATIEVE FEM PRE-CHECK (CalculiX Linear Static)",
         "** GEEN FORMELE CERTIFICERING (TUV / JWL / CE / ASME)",
         "** Units: mm, N, MPa, tonne (1 kg/m^3 = 1e-12 tonne/mm^3)",
         "** ======================================================================",

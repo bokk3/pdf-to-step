@@ -48,7 +48,7 @@ function hashPasswordPbkdf2(password, iterations = 100_000) {
 }
 
 function buildOtpUri(email, totpSecret) {
-  return `otpauth://totp/PDF-to-STEP:${encodeURIComponent(email)}?secret=${totpSecret}&issuer=PDF-to-STEP&algorithm=SHA1&digits=6&period=30`
+  return `otpauth://totp/Chamfer:${encodeURIComponent(email)}?secret=${totpSecret}&issuer=Chamfer&algorithm=SHA1&digits=6&period=30`
 }
 
 function findLocalPython() {
@@ -97,7 +97,7 @@ async function main() {
     const secret = args[1].trim().toUpperCase()
     const email = (args[2] || 'operator@example.com').trim()
     const otpUri = buildOtpUri(email, secret)
-    console.log(`\nAccount : PDF-to-STEP (${email})`)
+    console.log(`\nAccount : Chamfer (${email})`)
     console.log(`Secret  : ${secret}`)
     console.log(`URI     : ${otpUri}`)
     printTotpQr(otpUri)
@@ -106,7 +106,7 @@ async function main() {
 
   const rl = readline.createInterface({ input, output })
   try {
-    console.log('\n=== PDF-to-STEP Cloudflare Gateway · Secret Generator ===\n')
+    console.log('\n=== Chamfer Cloudflare Gateway · Secret Generator ===\n')
     const password = (await rl.question('Kies een sterk wachtwoord voor https://cad.example.com: ')).trim()
     if (password.length < 8) {
       console.error('Fout: gebruik minimaal 8 tekens voor een publiek endpoint.')

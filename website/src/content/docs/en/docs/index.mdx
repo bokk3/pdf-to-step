@@ -1,0 +1,51 @@
+---
+title: Overview
+description: What Chamfer does, how the pipeline fits together and where to start.
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+**Chamfer** turns an engineering drawing into a machine-ready CNC program: it reads the drawing, builds a
+dimensionally exact 3D model, sets up the machining in Autodesk Fusion and delivers a Heidenhain program that was
+first re-machined against the model. Everything runs locally on a Windows workstation next to Fusion.
+
+```text
+drawing ─► PartSpec ─► STEP + ISO drawing ─► Fusion CAM ─► Heidenhain NC ─► NC check
+ PDF/DXF    measured    B-Rep, ±0.01 mm       7 steps        Klartext         Z-map against
+ sketch     (vectors)   DFM, setup sheet      or 3+2         RL/RR, cycles    the model
+ STEP
+```
+
+## Where to start
+
+<CardGrid>
+  <LinkCard title="Installation" description="Backend, workspace and the Fusion add-in on one Windows machine." href="/en/docs/installatie/" />
+  <LinkCard title="CAM overview" description="Three levels: basic program, FreeCAD or Fusion." href="/en/docs/cam-overzicht/" />
+  <LinkCard title="7-step SOP" description="The fixed shop sequence and its four hard safety rules." href="/en/docs/7-staps-sop/" />
+  <LinkCard title="NC check" description="How every program is re-machined against the model." href="/en/docs/nc-controle/" />
+</CardGrid>
+
+## The three promises
+
+<CardGrid>
+  <Card title="Measured" icon="seti:config">
+    Dimensions come from the drawing's vectors, not from a guess. A geometry lock makes sure an AI correction never
+    moves a measured dimension.
+  </Card>
+  <Card title="Machined" icon="rocket">
+    A complete CAM project in Fusion in a fixed shop sequence, with your tools — including 3+2 for free-form parts.
+  </Card>
+  <Card title="Proven" icon="approve-check">
+    Every posted program is replayed on a virtual stock and compared with the 3D model.
+  </Card>
+</CardGrid>
+
+:::note[Language]
+The full documentation is written in Dutch. The core pages are available in English; the others show the Dutch
+version.
+:::
+
+:::note[Name]
+Chamfer was previously called *PDF → STEP*. Technical names did not change: the add-in folder is still
+`PdfToStepCamBridge`, and API paths and configuration files are the same.
+:::

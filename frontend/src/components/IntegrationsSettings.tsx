@@ -187,7 +187,7 @@ export default function IntegrationsSettings() {
             >
               Sync FreeCAD ToolBits (.fctb/.fctl)
             </button>
-            <a className="btn btn-primary" href="/api/tools/export/fusion.json" download="pdf_to_step_fusion_tools.json">
+            <a className="btn btn-primary" href="/api/tools/export/fusion.json" download="chamfer_fusion_tools.json">
               Exporteer Fusion Tool Library (.json)
             </a>
           </div>
@@ -273,7 +273,7 @@ export default function IntegrationsSettings() {
                   {
                     id: `wh_${webhooks.length + 1}`,
                     name: 'ERP / n8n Webhook',
-                    url: 'http://127.0.0.1:5678/webhook/pdf-to-step',
+                    url: 'http://127.0.0.1:5678/webhook/chamfer',
                     secret: '',
                     events: ['job.ready', 'job.approved', 'qc.passed', 'qc.failed'],
                     enabled: true,

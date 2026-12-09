@@ -1,0 +1,47 @@
+---
+// The six stages from drawing to checked NC, connected by a running dashed line.
+import { ui, type Lang } from '../i18n/ui'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const f = ui[lang].flow
+const icons = [
+  // drawing sheet
+  '<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4"/><path d="M8 12h8M8 16h5"/>',
+  // measured spec (caliper)
+  '<path d="M4 4v16"/><path d="M4 6h15l-3 3H8"/><path d="M8 9v11"/><path d="M11 12h2M11 15h3"/>',
+  // solid
+  '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5"/>',
+  // cutter
+  '<path d="M9 3h6v6l-3 3-3-3z"/><path d="M12 12v4"/><path d="M6 20h12"/><path d="M8 17h8"/>',
+  // program
+  '<path d="M4 5h16v14H4z"/><path d="m7 10 3 2-3 2"/><path d="M12 15h5"/>',
+  // check
+  '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+]
+---
+
+<div class="relative" aria-label={f.label}>
+  <svg class="pointer-events-none absolute top-[38px] right-[8%] left-[8%] hidden h-1 w-[84%] lg:block" preserveAspectRatio="none" viewBox="0 0 100 2" aria-hidden="true">
+    <line x1="0" y1="1" x2="100" y2="1" class="flow-line stroke-petrol-500/60" stroke-width="2" vector-effect="non-scaling-stroke"></line>
+  </svg>
+  <ol class="relative grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    {
+      f.stages.map((s, i) => (
+        <li class="card flex flex-col items-start gap-3 p-4 lg:items-center lg:text-center">
+          <span
+            class={`grid h-12 w-12 place-items-center rounded-xl border ${i === f.stages.length - 1 ? 'stage-live border-petrol-500 bg-petrol-600 text-white' : 'border-line bg-paper text-ink-800 dark:border-ink-700 dark:bg-ink-950 dark:text-ink-200'}`}>
+            <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" set:html={icons[i]} />
+          </span>
+          <span>
+            <span class="block font-mono text-xs text-ink-500">0{i + 1}</span>
+            <span class="block text-[15px] font-semibold">{s.k}</span>
+            <span class="mt-0.5 block text-sm text-ink-600 dark:text-ink-400">{s.d}</span>
+          </span>
+        </li>
+      ))
+    }
+  </ol>
+</div>

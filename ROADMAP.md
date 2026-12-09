@@ -111,3 +111,16 @@ before activating a new prompt version; tune the built-in templates to the works
   stilstand (open dialoog); vrije-vorm-STEP's blokkeren de CAD-worker niet meer.
 - Open: controle op de machine-simulator, balfrees in de bibliotheek voor vrije-vormnafrezen, opspanmiddelen
   (bankschroef/softjaws) als model in Fusion voor botsingscontrole, NC-controle voor 3+2 (voxel i.p.v. Z-map).
+
+## v6.2 — Chamfer: naam, huisstijl, website en publieke documentatie (december 2026)
+
+- ✅ Naam **Chamfer** na marktonderzoek (tekening→CAD, tekening-extractie/offerte en CAM-automatisering bestaan
+  apart; niemand levert het hele pad tot een gecontroleerd Heidenhain-programma). Positionering: *gemeten, gefreesd,
+  gecontroleerd*; doelgroep kleine werkplaatsen, prototypebouw, technische scholen.
+- ✅ Huisstijl in `brand/` (C-monogram met 45°-facet, monolijn-woordmerk, iconen, OG-beelden), gegenereerd door
+  `website/scripts/make-brand.mjs`; kleuren = de Werkplaats/Grafiet-tokens van de app.
+- ✅ App-rebrand (UI + documenten): header-logo, favicon/PWA-manifest, PDF-metadata, schetssjabloon, FEM-kop,
+  webhook-test, Fusion-gereedschapsbibliotheek *Chamfer shop*, tekeningnummer `CHF-…`, gateway-inlogpagina en
+  TOTP-issuer. Code-identifiers (mappen, packages, `PdfToStepCamBridge`, API-paden, `pts.*`) blijven.
+- ✅ `website/`: Astro 7 + Starlight + Tailwind 4, NL/EN productpagina's en documentatie (17 NL-pagina's, 6 EN),
+  Cloudflare Pages-klaar (`SITE_URL`/`CONTACT_EMAIL` als build-variabelen, nooit in git).

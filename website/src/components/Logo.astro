@@ -1,0 +1,53 @@
+---
+// Chamfer lockup drawn inline: the wordmark and body follow currentColor, the facet stays petrol.
+interface Props {
+  class?: string
+  mark?: boolean
+}
+const { class: cls = 'h-8 w-auto', mark = false } = Astro.props
+const H = 2.5
+const K = 5.5
+const top = 22.5
+const base = 37.5
+const asc = 12.5
+const L: Record<string, { w: number; d: string }> = {
+  c: { w: 19, d: `M19 ${top}H${H + K}L${H} ${top + K}V${base - K}L${H + K} ${base}H19` },
+  h: { w: 20, d: `M${H} 10V40M${H} ${top + K}L${H + K} ${top}H${20 - H - K}L${20 - H} ${top + K}V40` },
+  a: { w: 20, d: `M${20 - H} 40V${top}H${H + K}L${H} ${top + K}V${base - K}L${H + K} ${base}H${20 - H}` },
+  m: { w: 32, d: `M${H} 40V${top}H${16 - K}L16 ${top + K}V40M16 ${top + K}L${16 + K} ${top}H${32 - H - K}L${32 - H} ${top + K}V40` },
+  f: { w: 15, d: `M${H + 3} 40V${asc + K}L${H + 3 + K} ${asc}H15M0 ${top}H14` },
+  e: { w: 20, d: `M${H} 30H${20 - H}V${top + K}L${20 - H - K} ${top}H${H + K}L${H} ${top + K}V${base - K}L${H + K} ${base}H19` },
+  r: { w: 15, d: `M${H} 40V${top - H}M${H} ${top + K}L${H + K} ${top}H15` },
+}
+let x = 0
+const glyphs = [...'chamfer'].map((ch) => {
+  const g = { x, d: L[ch].d }
+  x += L[ch].w + 5
+  return g
+})
+const s = 1.45
+const x0 = 78
+const y0 = 58 - 40 * s
+const width = Math.ceil(x0 + (x - 5) * s + 6)
+const body = 'M29.1 6H58V20H26.9L20 26.9V37.1L26.9 44H58V58H21.1L6 42.9V29.1Z'
+const facet = 'M21.1 6H26.1L6 26.1V21.1Z'
+---
+
+{
+  mark ? (
+    <svg class={cls} viewBox="0 0 64 64" role="img" aria-label="Chamfer">
+      <path fill="currentColor" d={body} />
+      <path class="fill-petrol-600 dark:fill-petrol-400" d={facet} />
+    </svg>
+  ) : (
+    <svg class={cls} viewBox={`0 0 ${width} 64`} role="img" aria-label="Chamfer">
+      <path fill="currentColor" d={body} />
+      <path class="fill-petrol-600 dark:fill-petrol-400" d={facet} />
+      <g transform={`translate(${x0} ${y0}) scale(${s})`} fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="miter">
+        {glyphs.map((g) => (
+          <path transform={`translate(${g.x} 0)`} d={g.d} />
+        ))}
+      </g>
+    </svg>
+  )
+}

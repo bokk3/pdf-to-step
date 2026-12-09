@@ -112,7 +112,7 @@ def rectify(data: bytes, out_dir: Path) -> SketchResult:
     missing = sorted(set(MARKERS) - set(found))
     if len(found) < MIN_MARKERS:
         raise SketchError(f"ArUco-merker(s) {missing} niet gevonden: fotografeer het hele blad met minstens 3 van de 4 "
-                          f"hoekmerkers scherp in beeld (gebruik het PDF→STEP schetssjabloon).")
+                          f"hoekmerkers scherp in beeld (gebruik het Chamfer-schetssjabloon).")
     src = np.concatenate([found[i] for i in sorted(found)]).astype(np.float32)
     dst = np.concatenate([np.array(marker_corners_mm(i), dtype=np.float32) * PX_PER_MM for i in sorted(found)])
     H, _ = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)

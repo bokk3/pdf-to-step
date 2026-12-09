@@ -38,3 +38,9 @@ desktop.ini
 
 # school exercise PDFs / comparisons (local only, never commit)
 docs/Examples/
+
+# --- website (Astro) ---------------------------------------------------------------------
+website/node_modules/
+website/dist/
+website/.astro/
+website/.env

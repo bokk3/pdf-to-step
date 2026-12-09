@@ -100,7 +100,7 @@ def render_setup_sheet(shape, spec: PartSpec, vdir: Path, job_id: str, version: 
         report = DFMReport.model_validate_json((vdir / "dfm_report.json").read_text(encoding="utf-8"))
     return generate_setup_sheet(
         spec, shape, report, vdir / "setup_sheet.pdf", job_id=job_id, version=version,
-        drawing_number=spec.drawing_metadata.drawing_number or f"PTS-{job_id[:8].upper()}",
+        drawing_number=spec.drawing_metadata.drawing_number or f"CHF-{job_id[:8].upper()}",
         qr_url=_qr(s.public_tailscale_url, job_id), palette=load_palette(s))
 
 
@@ -129,7 +129,7 @@ def render_drawing(shape, spec: PartSpec, vdir: Path, job_id: str, version: int,
         mass = None
     res = get_engine(o.get("engine")).render(
         spec, shape, vdir, sheet_size=o.get("sheet_size"), scale=o.get("scale"), language=o.get("language"),
-        drawing_number=spec.drawing_metadata.drawing_number or f"PTS-{job_id[:8].upper()}", owner=owner, mass_g=mass,
+        drawing_number=spec.drawing_metadata.drawing_number or f"CHF-{job_id[:8].upper()}", owner=owner, mass_g=mass,
         section_view=o.get("section_view"), qr_url=_qr(public_url, job_id))
     info = {"version": version, "sheet_size": res.sheet_size, "scale": res.scale, "warnings": res.warnings,
             "balloons": res.balloons, "overrides": o, "duration_s": round(time.monotonic() - t, 3)}

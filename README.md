@@ -1,21 +1,30 @@
-# PDF → STEP · CNC CAD/CAM/QC Platform (v1.0 – v5.5)
+<p align="center"><img src="brand/chamfer-lockup.svg" alt="Chamfer" height="56"></p>
 
-Local-first CNC engineering & shopfloor workstation that turns 2D drawings (PDF), layered DXF, paper sketches,
-native 3D STEP + PDF Dual-Input, Turn-Mill profiles, and Parametric 3D Product Families into **native B-Rep STEP
-files** (ISO 10303 AP214 / AP242), **EN ISO 2D detail drawings**, **3-Tier Hybrid CAM & 7-Step SOP programs**,
-**EN ISO 286 QC inspection plans**, and **ERP/Quoting outputs** — all running locally with deterministic Open CASCADE
-geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
+<p align="center"><b>From drawing to first chip — measured, machined, proven.</b><br>
+<i>Van tekening tot eerste spaan — gemeten, gefreesd, gecontroleerd.</i></p>
 
-> **Documentation:** Start with the practical guides in **[docs/README.md](docs/README.md)** or dive into the
-> formal specifications: [ARCHITECTURE.md](ARCHITECTURE.md) (core contract), [DRAWING_SPEC.md](docs/specs/DRAWING_SPEC.md),
-> [SPEC_V1_5_CAM_SHOPFLOOR.md](docs/specs/SPEC_V1_5_CAM_SHOPFLOOR.md), [SPEC_V2_0_MULTISIDE_FIXTURING.md](docs/specs/SPEC_V2_0_MULTISIDE_FIXTURING.md),
-> [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](docs/specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md), [SPEC_V3_0_CNC_BRIDGE_QC_ERP.md](docs/specs/SPEC_V3_0_CNC_BRIDGE_QC_ERP.md),
-> [SPEC_V3_5_HYBRID_CAM_ENGINE.md](docs/specs/SPEC_V3_5_HYBRID_CAM_ENGINE.md), [SPEC_V4_0_STEP_PDF_DUAL_INPUT.md](docs/specs/SPEC_V4_0_STEP_PDF_DUAL_INPUT.md),
-> [SPEC_V4_5_TURN_MILL_ROTATIONAL.md](docs/specs/SPEC_V4_5_TURN_MILL_ROTATIONAL.md), [SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md](docs/specs/SPEC_V4_8_5AX_MULTI_SETUP_HANDOFF.md),
-> [SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md](docs/specs/SPEC_V5_0_PARAMETRIC_FAMILIES_FEM.md), and [SPEC_V5_5_CAM_SOP_ENGINE.md](docs/specs/SPEC_V5_5_CAM_SOP_ENGINE.md).
+**Chamfer** reads an engineering drawing (PDF, DXF, sketch or STEP), builds a dimensionally exact B-Rep STEP model,
+sets up the machining in Autodesk Fusion and delivers a Heidenhain program that has been re-machined against the
+model before it reaches the machine — running locally on a Windows workstation.
 
-![pipeline](https://img.shields.io/badge/pipeline-Intake%20%E2%86%92%20B--Rep%20%E2%86%92%20DFM%2FFEM%20%E2%86%92%20CAM%20%E2%86%92%20QC-0ea5e9)
-![version](https://img.shields.io/badge/release-v5.5-10b981)
+- **Measured:** CAD PDFs are read from their vectors (lines, arcs, bolt circles) and snapped to the drawing grid;
+  the LLM only labels loops, a deterministic builder makes the PartSpec and a geometry lock protects measured values.
+- **Machined:** a complete Fusion CAM project in a fixed 7-step shop sequence (or 3+2 for free-form parts), with
+  your own tool library and cutting data.
+- **Proven:** every posted Heidenhain program is replayed on a Z-map of the stock and compared with the model
+  (gouges, leftover, rapids through material, taps deeper than the hole).
+
+> Chamfer was previously called *PDF → STEP*. Code identifiers keep the old name on purpose (repository and folder
+> names, Python packages, the `PdfToStepCamBridge` add-in folder, API paths, `pts.*` browser keys) so existing
+> installations keep working. Brand assets live in [brand/](brand/README.md); the public website and documentation
+> (Astro + Starlight, NL/EN) in [website/](website/README.md).
+
+> **Documentation:** the public guides are in [website/src/content/docs](website/src/content/docs/docs/); the
+> engineering guides in [docs/README.md](docs/README.md) and the formal specifications in [docs/specs/](docs/specs/)
+> with [ARCHITECTURE.md](ARCHITECTURE.md) as the core contract.
+
+![pipeline](https://img.shields.io/badge/pipeline-drawing%20%E2%86%92%20STEP%20%E2%86%92%20Fusion%20CAM%20%E2%86%92%20Heidenhain%20NC%20%E2%86%92%20NC%20check-13767c)
+![version](https://img.shields.io/badge/release-v6.1-1d2024)
 ![python](https://img.shields.io/badge/python-3.12-3776ab)
 ![react](https://img.shields.io/badge/react-19-61dafb)
 
@@ -99,7 +108,7 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 - **Vector-first drawing reading:** CAD-exported PDFs are read from their vector paths (exact lines and arcs, snapped to
   the drawing grid, polar patterns and bolt circles); the LLM only *labels* the loops it is shown, a deterministic
   builder makes the PartSpec, and a geometry lock keeps AI corrections from moving measured geometry.
-- **School exercises end-to-end:** all 7 school exercises run drawing → PartSpec → STEP → 7-step SOP → Fusion `.f3d`
+- **Reference exercises end-to-end:** all 7 reference workshop exercises run drawing → PartSpec → STEP → 7-step SOP → Fusion `.f3d`
   → Heidenhain NC with every operation generated (face, perimeter rough/finish, contours, pockets, islands, steps,
   spot / drill / countersink / tap, chamfers on every rim).
 - **Z-map NC check** (`app/services/cam/nc_verify.py`): every posted Heidenhain program is replayed against the CAD
@@ -114,7 +123,7 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
   model-engine block (468 faces, 18 fins, 34/34 operations) and its cylinder head (33/33). NC stays behind the
   5-axis review gate.
 - **Free-form STEP intake:** polygonal hidden-line projection for heavy parts (seconds instead of minutes per view).
-- **Shop tool library** synced to Fusion ("PDF-to-STEP shop"); CAM runs and `.f3d` downloads carry a timestamp.
+- **Shop tool library** synced to Fusion ("Chamfer shop"); CAM runs and `.f3d` downloads carry a timestamp.
 
 ## Documentation (`docs/`)
 
@@ -146,7 +155,7 @@ geometry (`build123d` / `OCP`) and zero cloud CAD lock-in.
 ## Quick Start
 
 ```bash
-git clone https://github.com/bokk3/pdf-to-step.git && cd pdf-to-step
+git clone <repository-url> chamfer && cd chamfer
 
 cd backend
 uv venv --python 3.12 .venv
@@ -196,7 +205,7 @@ All settings live in `.env` (loaded from project root or `backend/.env`; see [.e
 
 | Route | View |
 |---|---|
-| `/` | Main CAD/CAM/DFM Workstation (PDF/3D split view, Spec Editor, Sketchpad, CAM/SOP, 5-Ax, Dual-Input, Turn-Mill, FEM) |
+| `/` | Main Chamfer workspace (PDF/3D split view, Spec Editor, Sketchpad, CAM/SOP, 5-Ax, Dual-Input, Turn-Mill, FEM) |
 | `/families` | Parametric 3D Product Families Configurator (`precision_flange_hub`, `monoblock_wheel`, `open_impeller`) |
 | `/kiosk` | Shopfloor Kiosk (touchscreen queue + live camera QR scanner) |
 | `/shopfloor/:jobId` | Read-only tablet viewer (section planes, CAM colour filter, tap-a-face tolerances & tooling) |
@@ -308,6 +317,6 @@ pdf-to-step/
 ## Status
 
 Fully implemented and verified end-to-end through **v6.1** (vector-first drawings, machine-ready Fusion CAM for the
-school exercises, Z-map NC check, 3+2 CAM for free-form STEP parts) on top of **v5.5**: prismatic 2.5D & multi-sided 3+2 CAD, EN ISO drawings, shopfloor CAM package, self-learning loop, NC skeletons, EN ISO 286 QC, Kiosk & ERP integrations, 3-Tier Hybrid CAM (live-verified with **FreeCAD 1.1.4** and **Autodesk Fusion 360 Bridge**), STEP+PDF Dual-Input & 3D-DFM v3, Turn-Mill rotational CAD/CAM, 5-Axis Accessibility & Multi-Setup 85%-Handoff, Parametric Product Families & Local Headless FEM Pre-Check, and the Standardized 7-Step CAM SOP Engine.
+reference exercises, Z-map NC check, 3+2 CAM for free-form STEP parts) on top of **v5.5**: prismatic 2.5D & multi-sided 3+2 CAD, EN ISO drawings, shopfloor CAM package, self-learning loop, NC skeletons, EN ISO 286 QC, Kiosk & ERP integrations, 3-Tier Hybrid CAM (live-verified with **FreeCAD 1.1.4** and **Autodesk Fusion 360 Bridge**), STEP+PDF Dual-Input & 3D-DFM v3, Turn-Mill rotational CAD/CAM, 5-Axis Accessibility & Multi-Setup 85%-Handoff, Parametric Product Families & Local Headless FEM Pre-Check, and the Standardized 7-Step CAM SOP Engine.
 
 No license has been chosen yet; until then all rights are reserved by the author.

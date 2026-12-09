@@ -108,7 +108,7 @@ def _tool_to_fctb(tool: ToolSpec) -> dict[str, Any]:
         "shape": shape,
         "parameter": params,
         "attribute": {
-            "source": "pdf-to-step/tools.json",
+            "source": "chamfer/tools.json",
             "tool_id": tool.id,
             "tool_type": tool.tool_type,
         },
@@ -213,7 +213,7 @@ def export_fusion_tool_library(
             "type": _FUSION_TOOL_TYPE.get(tool.tool_type, "flat end mill"),
             "description": tool.name or tool.id,
             "unit": "millimeters",
-            "vendor": "PDF-to-STEP Shop Library",
+            "vendor": "Chamfer shop library",
             "product-id": tool.id,
             "geometry": geom,
             "post-process": {

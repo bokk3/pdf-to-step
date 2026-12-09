@@ -2,9 +2,9 @@
   "autodeskProduct": "Fusion360",
   "type": "addin",
   "id": "b7c4e8a1-3f92-4d61-9c1a-7e50f2d8b401",
-  "author": "PDF-to-STEP CNC Pipeline",
+  "author": "Chamfer",
   "description": {
-    "": "Local resident Tier-3 CAM bridge polling FastAPI over localhost, importing XCAF-colored STEP files, applying .f3dhsm-templates, saving .f3d and post-processing NC."
+    "": "Chamfer CAM bridge: pulls CAM tasks from the local Chamfer server, builds setups and operations, generates toolpaths, saves .f3d and posts Heidenhain / ISO NC."
   },
   "version": "3.5.0",
   "runOnStartup": false,

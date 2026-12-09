@@ -1,6 +1,6 @@
-# Documentatie — PDF → STEP CNC Platform (v1.0 – v5.5)
+# Documentatie — Chamfer (v1.0 – v6.1)
 
-Welkom in de documentatie van het lokale **PDF → STEP · CNC CAD/CAM/QC-platform**. Deze map bevat praktijkgerichte handleidingen voor alles wat gebouwd is van **v2.5 t/m v5.5**, naast de formele architectuur- en mijlpaalspecificaties in de projectroot.
+Welkom in de documentatie van het lokale **Chamfer** CNC CAD/CAM/QC-platform (voorheen *PDF → STEP*). Deze map bevat praktijkgerichte handleidingen voor alles wat gebouwd is van **v2.5 t/m v5.5**, naast de formele architectuur- en mijlpaalspecificaties in de projectroot.
 
 ## Handleidingen per onderwerp
 

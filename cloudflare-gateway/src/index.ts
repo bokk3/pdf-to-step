@@ -1,5 +1,5 @@
 /**
- * Cloudflare Worker auth + reverse-proxy gateway for PDF-to-STEP (`cad.example.com`).
+ * Cloudflare Worker auth + reverse-proxy gateway for Chamfer (`cad.example.com`).
  *
  * Security properties:
  * 1. Enforces PBKDF2-SHA256 password (+ optional RFC 6238 TOTP) login at the Cloudflare edge.
@@ -291,7 +291,7 @@ async function proxyToOrigin(request: Request, url: URL, env: Env, session: Sess
   } catch {
     if (url.pathname.startsWith('/api/')) {
       return Response.json(
-        { detail: 'Thuis-server (PDF-to-STEP) is tijdelijk niet bereikbaar via de tunnel.' },
+        { detail: 'Thuis-server (Chamfer) is tijdelijk niet bereikbaar via de tunnel.' },
         { status: 503, headers: withSecurityHeaders(new Headers()) },
       )
     }
@@ -302,7 +302,7 @@ async function proxyToOrigin(request: Request, url: URL, env: Env, session: Sess
   if (upstream.status === 530 || upstream.status === 502 || upstream.status === 504) {
     if (url.pathname.startsWith('/api/')) {
       return Response.json(
-        { detail: 'Thuis-server (PDF-to-STEP) is tijdelijk offline of herstart.' },
+        { detail: 'Thuis-server (Chamfer) is tijdelijk offline of herstart.' },
         { status: 503, headers: withSecurityHeaders(new Headers()) },
       )
     }

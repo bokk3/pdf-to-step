@@ -1,0 +1,102 @@
+---
+import Base from '../layouts/Base.astro'
+import Logo from './Logo.astro'
+import { ui, type Lang } from '../i18n/ui'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const b = ui[lang].brand
+const colors = [
+  { n: lang === 'nl' ? 'Petrol' : 'Petrol', hex: '#13767C', role: lang === 'nl' ? 'primair accent' : 'primary accent', dark: true },
+  { n: lang === 'nl' ? 'Grafiet' : 'Graphite', hex: '#1D2024', role: lang === 'nl' ? 'tekst, beeldmerk' : 'text, mark', dark: true },
+  { n: lang === 'nl' ? 'Papier' : 'Paper', hex: '#F5F4F1', role: lang === 'nl' ? 'achtergrond' : 'background', dark: false },
+  { n: lang === 'nl' ? 'Lijn' : 'Line', hex: '#E4E3DF', role: lang === 'nl' ? 'randen, raster' : 'borders, grid', dark: false },
+  { n: lang === 'nl' ? 'Petrol licht' : 'Light petrol', hex: '#3AAEB3', role: lang === 'nl' ? 'accent op donker' : 'accent on dark', dark: false },
+  { n: lang === 'nl' ? 'Brons' : 'Bronze', hex: '#B0862C', role: lang === 'nl' ? 'spaarzaam highlight' : 'sparing highlight', dark: true },
+]
+const files = [
+  ['chamfer-lockup.svg', 'Lockup · SVG'],
+  ['chamfer-lockup.png', 'Lockup · PNG'],
+  ['chamfer-lockup-inverse.svg', `Lockup ${b.onDark} · SVG`],
+  ['chamfer-mark.svg', 'Mark · SVG'],
+  ['chamfer-mark-inverse.svg', `Mark ${b.onDark} · SVG`],
+  ['chamfer-wordmark.svg', 'Wordmark · SVG'],
+  ['icon-512.png', 'App icon · 512 PNG'],
+]
+---
+
+<Base lang={lang} path="/brand/" title={b.title}>
+  <section class="grid-paper border-b border-line dark:border-ink-800">
+    <div class="wrap py-16 sm:py-20">
+      <p class="eyebrow">Chamfer</p>
+      <h1 class="h-display mt-3">{b.title}</h1>
+      <p class="lead mt-5 max-w-2xl">{b.lead}</p>
+    </div>
+  </section>
+
+  <section class="wrap space-y-16 py-16">
+    <div>
+      <h2 class="text-2xl font-bold tracking-tight">{b.logo}</h2>
+      <p class="mt-2 max-w-2xl leading-relaxed text-ink-600 dark:text-ink-400">{b.logoD}</p>
+      <div class="mt-8 grid gap-4 md:grid-cols-2">
+        <div class="grid place-items-center rounded-2xl border border-line bg-[#f5f4f1] p-12">
+          <Logo class="h-14 w-auto text-[#1d2024]" />
+          <span class="mt-6 text-sm text-[#5a6068]">{b.onLight}</span>
+        </div>
+        <div class="grid place-items-center rounded-2xl bg-ink-950 p-12 text-ink-50" data-theme="dark">
+          <Logo class="h-14 w-auto" />
+          <span class="mt-6 text-sm text-ink-400">{b.onDark}</span>
+        </div>
+        <div class="card grid place-items-center p-10">
+          <Logo mark class="h-24 w-24 text-ink-900 dark:text-ink-50" />
+        </div>
+        <div class="card grid place-items-center p-10">
+          <img src="/brand/icon-192.png" alt="" width="120" height="120" class="h-28 w-28" />
+        </div>
+      </div>
+      <ul class="mt-6 space-y-2 text-ink-700 dark:text-ink-300">
+        {b.rules.map((r) => <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rotate-45 bg-petrol-600" />{r}</li>)}
+      </ul>
+      <div class="mt-8 flex flex-wrap gap-2">
+        {files.map(([f, label]) => <a class="chip hover:border-petrol-500" href={`/brand/${f}`} download>{b.download} · {label}</a>)}
+      </div>
+    </div>
+
+    <div>
+      <h2 class="text-2xl font-bold tracking-tight">{b.colors}</h2>
+      <div class="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {
+          colors.map((c) => (
+            <div class="card overflow-hidden">
+              <div class="h-24 border-b border-line dark:border-ink-800" style={`background:${c.hex}`} />
+              <div class="p-4">
+                <p class="font-semibold">{c.n}</p>
+                <p class="font-mono text-sm text-ink-600 dark:text-ink-400">{c.hex}</p>
+                <p class="mt-1 text-sm text-ink-500">{c.role}</p>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <div>
+      <h2 class="text-2xl font-bold tracking-tight">{b.type}</h2>
+      <p class="mt-2 text-ink-600 dark:text-ink-400">{b.typeD}</p>
+      <div class="mt-6 grid gap-4 md:grid-cols-2">
+        <div class="card p-8">
+          <p class="font-mono text-xs text-ink-500">Inter · 700 / 400</p>
+          <p class="mt-3 text-4xl font-bold tracking-tight">Aa Bb 0123</p>
+          <p class="mt-3 text-ink-600 dark:text-ink-400">{ui[lang].footer.tagline}</p>
+        </div>
+        <div class="card p-8">
+          <p class="font-mono text-xs text-ink-500">JetBrains Mono · 500</p>
+          <p class="mt-3 font-mono text-3xl font-medium">Ø20 H7 · M8×1,25</p>
+          <p class="mt-3 font-mono text-sm text-ink-600 dark:text-ink-400">CYCL DEF 207 RIGID TAPPING</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

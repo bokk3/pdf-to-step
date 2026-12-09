@@ -1,0 +1,50 @@
+/* Chamfer docs theme: the app's "Werkplaats" (paper / graphite / petrol) and "Grafiet" palettes. */
+:root {
+  --sl-font: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* dark: Grafiet */
+  --sl-color-accent-low: #163f43;
+  --sl-color-accent: #1a9197;
+  --sl-color-accent-high: #ace2e3;
+  --sl-color-white: #f6f6f7;
+  --sl-color-gray-1: #ececee;
+  --sl-color-gray-2: #d9dadd;
+  --sl-color-gray-3: #9c9fa6;
+  --sl-color-gray-4: #75797f;
+  --sl-color-gray-5: #3f4146;
+  --sl-color-gray-6: #2c2e32;
+  --sl-color-black: #151618;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #d5f1f1;
+  --sl-color-accent: #13767c;
+  --sl-color-accent-high: #154e53;
+  --sl-color-white: #15171a;
+  --sl-color-gray-1: #1d2024;
+  --sl-color-gray-2: #2b2f34;
+  --sl-color-gray-3: #5a6068;
+  --sl-color-gray-4: #7a8089;
+  --sl-color-gray-5: #d3d6da;
+  --sl-color-gray-6: #e7e8ea;
+  --sl-color-gray-7: #f0efeb;
+  --sl-color-black: #f5f4f1;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #f5f4f1;
+}
+
+.site-title img {
+  height: 1.9rem;
+  width: auto;
+}
+
+/* code blocks: Heidenhain listings read better a little larger */
+.sl-markdown-content pre,
+.sl-markdown-content code {
+  font-size: 0.875em;
+}
+
+.sl-markdown-content table {
+  font-size: 0.9rem;
+}

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    PDF-to-STEP as its own self-healing background service on Windows (separate from other autostarts).
+    Chamfer (PDF-to-STEP) as its own self-healing background service on Windows (separate from other autostarts).
 
 .DESCRIPTION
     ensure     (default) Start the API if it is not healthy, verify the `tailscale serve` mapping and

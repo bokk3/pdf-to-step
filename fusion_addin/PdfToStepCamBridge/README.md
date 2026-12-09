@@ -1,6 +1,6 @@
-# PdfToStepCamBridge — Lokale Autodesk Fusion 360 Add-In (Tier 3 · v3.5 – v5.5)
+# Chamfer CAM-bridge — lokale Autodesk Fusion-add-in (`PdfToStepCamBridge`)
 
-Lokale resident Python Add-In voor **Autodesk Fusion 360** waarmee de PDF-to-STEP backend via een veilige lokale pull-wachtrij:
+Lokale resident Python Add-In voor **Autodesk Fusion 360** waarmee de Chamfer-server via een veilige lokale pull-wachtrij:
 
 - **v3.5 Tier 3 CAM:** XCAF-gekleurde STEP-modellen inlaadt, `.f3dhsm-template` CAM-sjablonen toepast, een bewerkbare `.f3d` opslaat en post-processt naar `.h`/`.nc`.
 - **v4.5 Turn-Mill:** Rotationele `TurningOperation`-setups aanmaakt voor draaifreeswerk.
@@ -27,3 +27,4 @@ Lokale resident Python Add-In voor **Autodesk Fusion 360** waarmee de PDF-to-STE
 - Binnen 10 seconden verschijnt **Tier 3 · Fusion Bridge: Online** (inclusief Fusion-versie) in de web-UI en via `GET /api/cam/health`.
 - Logs worden weggeschreven naar `bridge.log` in dezelfde Add-In-map.
 - Zie voor de volledige configuratie, gereedschapssynchronisatie (`GET /api/tools/export/fusion.json`) en SOP-uitleg: [docs/CNC_CAM_AND_SOP_GUIDE.md](../../docs/CNC_CAM_AND_SOP_GUIDE.md).
+- De gereedschapslijst wordt gesynchroniseerd naar de Fusion-bibliotheek **Chamfer shop**. Een oudere bibliotheek met de vroegere naam (*PDF-to-STEP shop*) blijft staan; verwijder ze in Fusion als je ze niet meer gebruikt.

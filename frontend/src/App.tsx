@@ -35,6 +35,7 @@ import { MOBILE_QUERY, useMediaQuery } from './hooks/useMediaQuery'
 import { navigate } from './router'
 import type { JobDetail, JobSummary, PipelineEvent } from './types/partSpec'
 import { TERMINAL } from './types/partSpec'
+import BrandLogo from './components/BrandLogo'
 
 const SOURCE_LABEL: Record<string, string> = {
   extraction: 'AI-extractie',
@@ -232,9 +233,9 @@ export default function App() {
         <NcBackplot jobId={job.job_id} taskId={backplotTask} glbUrl={art['preview.glb']} onClose={() => setBackplotTask(null)} />
       )}
       <header className="flex items-center gap-3 border-b border-[var(--hairline)] bg-[var(--surface)] px-5 py-2.5">
-        <a href="/" className="flex items-center gap-2" onClick={(e) => { e.preventDefault(); setJobId(null); navigate('/') }}>
-          <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
-          <span className="text-base font-semibold tracking-tight text-slate-100">PDF <span className="text-sky-400">→</span> STEP</span>
+        <a href="/" className="flex items-center text-slate-100" aria-label="Chamfer – overzicht"
+          onClick={(e) => { e.preventDefault(); setJobId(null); navigate('/') }}>
+          <BrandLogo className="h-[26px] w-auto" />
         </a>
         <NavLinks />
         <div className="flex items-center gap-2 text-xs" aria-label="Systeemstatus">

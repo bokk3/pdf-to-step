@@ -125,7 +125,7 @@ async def test_webhook(
         "event_id": did,
         "event_type": "webhook.test",
         "timestamp": now_iso,
-        "data": {"message": "PDF-to-STEP v3.0 webhook test", "triggered_by": user.login},
+        "data": {"message": "Chamfer webhook test", "triggered_by": user.login},
     }
     rec = await store.enqueue_webhook_delivery(
         webhook_id=wh.id,

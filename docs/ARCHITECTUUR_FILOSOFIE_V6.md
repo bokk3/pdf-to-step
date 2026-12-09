@@ -1,6 +1,6 @@
 # Architectuurfilosofie — Van 2D-Tekening naar de Volledige Werktuigbouwkundige Werkelijkheid
 
-> **Doel van dit document:** Een richtinggevend kompas voor alle toekomstige ontwikkelaars en AI-agents die aan **PDF → STEP** (v6.0+) werken.
+> **Doel van dit document:** Een richtinggevend kompas voor alle toekomstige ontwikkelaars en AI-agents die aan **Chamfer** (voorheen PDF → STEP, v6.0+) werken.
 > Lees dit document vóórdat je een nieuw feature-type, een schema-uitbreiding, een CAM-operatie of een UI-formulier toevoegt.
 
 > **Scope (november 2026):** de primaire acceptatietest is dat **de schooloefeningen correct en volledig afgewerkt worden tot een

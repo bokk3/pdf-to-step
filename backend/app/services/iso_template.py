@@ -271,7 +271,7 @@ class Sheet:
             x, y = (t.x, t.y - off) if t.rotation == 90 else (t.x + off, t.y)
             page.insert_text(pymupdf.Point(x * MM, y * MM), t.text, fontname="iso", fontsize=self.font.em(t.size) * MM,
                              rotate=t.rotation, color=t.color)
-        doc.set_metadata({"creator": "pdf-to-step drawing_engine", "producer": "PyMuPDF", **(metadata or {})})
+        doc.set_metadata({"creator": "Chamfer drawing engine", "producer": "PyMuPDF", **(metadata or {})})
         try:
             doc.subset_fonts()
         except Exception:  # noqa: BLE001 - subsetting is an optimisation only

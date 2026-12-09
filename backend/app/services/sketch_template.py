@@ -136,8 +136,8 @@ def template_pdf() -> bytes:
         yy = cy0 + 5.5 + i * 6.6
         page.draw_rect(R(cx0 + 2, yy - 2.6, cx0 + 5, yy + 0.4), color=INK, width=0.3 * MM)
         text(item, cx0 + 7, yy, 2.4)
-    text(f"PDF→STEP schetssjabloon v1 · ArUco {ARUCO_DICT} id 0-3 · druk af op 100 % (A4 liggend)", 60, 204.5, 2.0, SOFT)
-    doc.set_metadata({"title": "PDF-to-STEP sketch template A4", "subject": "first-angle sketch sheet with ArUco markers"})
+    text(f"Chamfer schetssjabloon v1 · ArUco {ARUCO_DICT} id 0-3 · druk af op 100 % (A4 liggend)", 60, 204.5, 2.0, SOFT)
+    doc.set_metadata({"title": "Chamfer sketch template A4", "subject": "first-angle sketch sheet with ArUco markers"})
     data = doc.tobytes(garbage=3, deflate=True)
     doc.close()
     return data

@@ -1,0 +1,59 @@
+---
+import '../styles/site.css'
+import Header from '../components/Header.astro'
+import Footer from '../components/Footer.astro'
+import { ui, localePath, type Lang } from '../i18n/ui'
+
+interface Props {
+  lang: Lang
+  path: string
+  title?: string
+  description?: string
+}
+const { lang, title, description, path } = Astro.props
+const t = ui[lang]
+const pageTitle = title ? `${title} · Chamfer` : t.meta.title
+const desc = description ?? t.meta.description
+const site = Astro.site
+const abs = (p: string) => (site ? new URL(p, site).toString() : p)
+const og = abs(`/brand/og-image-${lang}.png`)
+---
+
+<!doctype html>
+<html lang={lang === 'nl' ? 'nl-BE' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={desc} />
+    <meta name="theme-color" content="#f5f4f1" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    {site && <link rel="canonical" href={abs(localePath(lang, path))} />}
+    {site && <link rel="alternate" hreflang="nl" href={abs(localePath('nl', path))} />}
+    {site && <link rel="alternate" hreflang="en" href={abs(localePath('en', path))} />}
+    {site && <link rel="sitemap" href="/sitemap-index.xml" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={desc} />
+    <meta property="og:image" content={og} />
+    <meta property="og:locale" content={lang === 'nl' ? 'nl_BE' : 'en_US'} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      // same theme choice as the docs (Starlight keeps it in localStorage), else follow the system
+      try {
+        const s = localStorage.getItem('starlight-theme')
+        const dark = s === 'dark' || ((!s || s === 'auto') && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      } catch {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
+  </head>
+  <body class="min-h-screen">
+    <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">{t.nav.skip}</a>
+    <Header lang={lang} path={path} />
+    <main id="main"><slot /></main>
+    <Footer lang={lang} />
+  </body>
+</html>

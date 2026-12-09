@@ -1,14 +1,17 @@
 {
-  "name": "PDF → STEP CNC-generator",
-  "short_name": "PDF→STEP",
-  "description": "2D-werktekening naar CNC-klare STEP (build123d / OCCT)",
+  "name": "Chamfer",
+  "short_name": "Chamfer",
+  "description": "Van tekening tot eerste spaan — gemeten, gefreesd, gecontroleerd.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#020617",
-  "theme_color": "#020617",
+  "background_color": "#f5f4f1",
+  "theme_color": "#f5f4f1",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

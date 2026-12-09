@@ -1,0 +1,56 @@
+---
+title: Overzicht
+description: Wat Chamfer doet, hoe de keten in elkaar zit en waar je begint.
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+**Chamfer** maakt van een werktekening een machineklaar CNC-programma: het leest de tekening, bouwt een maatvast
+3D-model, zet de bewerkingen klaar in Autodesk Fusion en levert een Heidenhain-programma dat eerst tegen het model is
+nagefreesd. Alles draait lokaal op een Windows-werkplek naast Fusion.
+
+```text
+tekening ─► PartSpec ─► STEP + ISO-tekening ─► Fusion CAM ─► Heidenhain NC ─► NC-controle
+ PDF/DXF     gemeten     B-Rep, ±0,01 mm       7 stappen       Klartext         Z-map tegen
+ schets      (vectoren)  DFM, opspanblad       of 3+2          RL/RR, cycli     het model
+ STEP
+```
+
+## Waar begin je?
+
+<CardGrid>
+  <LinkCard title="Installatie" description="Backend, werkplek en de Fusion-add-in op één Windows-machine." href="/docs/installatie/" />
+  <LinkCard title="Handleiding in gewone taal" description="De hele werkplek uitgelegd zonder jargon." href="/docs/handleiding/" />
+  <LinkCard title="CAM-overzicht" description="Drie niveaus: basisprogramma, FreeCAD of Fusion." href="/docs/cam-overzicht/" />
+  <LinkCard title="NC-controle" description="Hoe elk programma tegen het model wordt nagefreesd." href="/docs/nc-controle/" />
+</CardGrid>
+
+## De drie beloftes
+
+<CardGrid>
+  <Card title="Gemeten" icon="seti:config">
+    Maten komen uit de vectoren van de tekening, niet uit een gok. Een geometrieslot zorgt dat een AI-correctie nooit
+    een gemeten maat verschuift.
+  </Card>
+  <Card title="Gefreesd" icon="rocket">
+    Een volledig CAM-project in Fusion volgens een vaste werkplaatsvolgorde, met jouw gereedschappen — ook 3+2 voor
+    vrije vormen.
+  </Card>
+  <Card title="Gecontroleerd" icon="approve-check">
+    Elk geposte programma wordt opnieuw afgespeeld op een virtueel ruwdeel en vergeleken met het 3D-model.
+  </Card>
+</CardGrid>
+
+## Wie doet wat?
+
+| Rol | Begin bij |
+|---|---|
+| **Operator** | [Handleiding](/docs/handleiding/), [QC & kiosk](/docs/qc-en-kiosk/) |
+| **CAM-programmeur** | [CAM-overzicht](/docs/cam-overzicht/), [7-staps SOP](/docs/7-staps-sop/), [Fusion-add-in](/docs/fusion-add-in/), [NC-controle](/docs/nc-controle/) |
+| **Werkvoorbereiding & calculatie** | [Tekening & PartSpec](/docs/tekening-en-partspec/), [Offerte & materialen](/docs/offerte-en-materialen/) |
+| **Beheer** | [Installatie](/docs/installatie/), [Configuratie](/docs/configuratie/), [Integraties](/docs/integraties/), [Veiligheid](/docs/veiligheid/) |
+
+:::note[Naam]
+Chamfer heette eerder *PDF → STEP*. Technische namen bleven ongewijzigd: de add-inmap heet nog
+`PdfToStepCamBridge` en API-paden en configuratiebestanden zijn dezelfde.
+:::

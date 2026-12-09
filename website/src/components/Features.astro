@@ -1,0 +1,49 @@
+---
+import Base from '../layouts/Base.astro'
+import Pipeline from './Pipeline.astro'
+import { ui, localePath, type Lang } from '../i18n/ui'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const t = ui[lang]
+const f = t.features
+---
+
+<Base lang={lang} path="/features/" title={f.title}>
+  <section class="grid-paper border-b border-line dark:border-ink-800">
+    <div class="wrap py-16 sm:py-20">
+      <p class="eyebrow">Chamfer</p>
+      <h1 class="h-display mt-3">{f.title}</h1>
+      <p class="lead mt-5 max-w-2xl">{f.lead}</p>
+    </div>
+  </section>
+  <section class="wrap py-14">
+    <Pipeline lang={lang} />
+  </section>
+  <section class="wrap space-y-16 pb-24">
+    {
+      f.groups.map((g, gi) => (
+        <div class="grid gap-8 lg:grid-cols-[260px_1fr]">
+          <div>
+            <p class="font-mono text-xs text-ink-500">0{gi + 1}</p>
+            <h2 class="mt-1 text-2xl font-bold tracking-tight">{g.t}</h2>
+          </div>
+          <dl class="grid gap-4 sm:grid-cols-2">
+            {g.items.map(([k, d]) => (
+              <div class="card p-6">
+                <dt class="font-semibold">{k}</dt>
+                <dd class="mt-2 leading-relaxed text-ink-600 dark:text-ink-400">{d}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))
+    }
+    <div class="flex flex-wrap gap-3 pt-4">
+      <a href={localePath(lang, '/docs/')} class="btn-primary">{t.nav.docs}</a>
+      <a href={`${localePath(lang, '/')}#how`} class="btn-ghost">{t.nav.how}</a>
+    </div>
+  </section>
+</Base>

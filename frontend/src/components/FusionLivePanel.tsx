@@ -106,11 +106,12 @@ export default function FusionLivePanel({ jobId, onPlay, partMaterial }: {
         {starting ? 'Naar Fusion…' : busy ? 'Fusion is bezig…' : '▶ Genereer in Fusion'}
       </button>
       <span className="text-xs text-slate-400">7-staps SOP · Heidenhain TNC 640{partMaterial ? ` · werkstuk: ${partMaterial}` : ''}</span>
-      <span className={`ml-auto flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${fusion?.available
-        ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/10 text-rose-200'}`}
+      <span className={`ml-auto flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${fusion === null
+        ? 'bg-slate-800 text-slate-400' : fusion.available ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/10 text-rose-200'}`}
         title={fusion?.detail ?? ''}>
-        <span className={`h-2 w-2 rounded-full ${fusion?.available ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-        {fusion?.available ? `Fusion verbonden${fusion.version ? ` · ${fusion.version}` : ''}` : 'Fusion niet verbonden'}
+        <span className={`h-2 w-2 rounded-full ${fusion === null ? 'bg-slate-500' : fusion.available ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+        {fusion === null ? 'Fusion controleren…'
+          : fusion.available ? `Fusion verbonden${fusion.version ? ` · ${fusion.version}` : ''}` : 'Fusion niet verbonden'}
       </span>
       {startErr && <span className="w-full text-xs text-rose-300">{startErr}</span>}
     </div>

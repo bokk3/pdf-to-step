@@ -20,6 +20,7 @@ import PdfViewer from './PdfViewer'
 import PipelineProgress, { STATUS_LABEL } from './PipelineProgress'
 import Step3DViewer from './Step3DViewer'
 import UploadDropzone from './UploadDropzone'
+import BrandLogo from './BrandLogo'
 
 type Tab = 'status' | 'drawing' | 'model' | 'spec' | 'check'
 const TAB_SLUG: Record<Tab, string> = { status: 'status', drawing: 'tekening', model: '3d', spec: 'spec', check: 'controle' }
@@ -310,10 +311,10 @@ function HomeScreen(p: Props & { onClose?: () => void; onPick: (id: string) => v
     <div className="flex h-dvh flex-col bg-slate-950">
       <header className="pt-safe shrink-0 border-b border-slate-800">
         <div className="flex h-14 items-center gap-3 px-3">
-          <img src="/icon.svg" alt="" className="h-8 w-8 rounded-lg" />
+          <BrandLogo mark className="h-8 w-8 shrink-0 text-slate-100" />
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold text-slate-100">PDF → STEP</div>
-            <div className="truncate text-xs text-slate-400">CNC-generator · native B-Rep</div>
+            <div className="text-[15px] font-semibold text-slate-100">Chamfer</div>
+            <div className="truncate text-xs text-slate-400">Van tekening tot eerste spaan</div>
           </div>
           {p.onClose && (
             <button className="btn" onClick={p.onClose} aria-label="Terug naar de job">

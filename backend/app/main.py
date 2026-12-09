@@ -91,7 +91,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
             await app.state.webhook_dispatcher.stop()
             await app.state.pipeline.shutdown()
 
-    app = FastAPI(title="PDF-to-STEP CNC Generator", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Chamfer", version="1.0.0", lifespan=lifespan)
     app.add_middleware(BridgeAuthMiddleware, settings=settings)
     app.include_router(auth_bridge_router)
     app.include_router(health.router)

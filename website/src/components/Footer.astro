@@ -1,0 +1,42 @@
+---
+import Logo from './Logo.astro'
+import { ui, localePath, type Lang } from '../i18n/ui'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const t = ui[lang]
+const contact = import.meta.env.CONTACT_EMAIL
+const year = new Date().getFullYear()
+const link = 'hover:text-petrol-600 dark:hover:text-petrol-400'
+---
+
+<footer class="border-t border-line bg-white/50 dark:border-ink-800 dark:bg-ink-900/40">
+  <div class="wrap grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr]">
+    <div class="max-w-sm">
+      <Logo class="h-8 w-auto text-ink-900 dark:text-ink-50" />
+      <p class="mt-4 text-[15px] leading-relaxed text-ink-600 dark:text-ink-400">{t.footer.tagline}</p>
+    </div>
+    <div>
+      <p class="eyebrow">{t.footer.product}</p>
+      <ul class="mt-4 space-y-2.5 text-[15px]">
+        <li><a class={link} href={localePath(lang, '/features/')}>{t.nav.features}</a></li>
+        <li><a class={link} href={`${localePath(lang, '/')}#how`}>{t.nav.how}</a></li>
+        {contact && <li><a class={link} href={`mailto:${contact}`}>{t.nav.cta}</a></li>}
+      </ul>
+    </div>
+    <div>
+      <p class="eyebrow">{t.footer.resources}</p>
+      <ul class="mt-4 space-y-2.5 text-[15px]">
+        <li><a class={link} href={localePath(lang, '/docs/')}>{t.nav.docs}</a></li>
+        <li><a class={link} href={localePath(lang, '/docs/installatie/')}>{t.nav.start}</a></li>
+        <li><a class={link} href={localePath(lang, '/brand/')}>{t.nav.brand}</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap flex flex-col gap-2 border-t border-line py-6 text-sm text-ink-500 sm:flex-row sm:items-start sm:justify-between dark:border-ink-800">
+    <p>© {year} Chamfer</p>
+    <p class="max-w-2xl sm:text-right">{t.footer.tm}</p>
+  </div>
+</footer>

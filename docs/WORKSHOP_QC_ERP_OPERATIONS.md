@@ -61,7 +61,7 @@ Gereedschappen en stafmateriaal staan op `/tools` (`data/config/tools.json`, `da
 
 ### HMAC-SHA256 Webhooks (SQLite Outbox)
 - Gebeurtenissen zoals `job.ready`, `job.verified`, `qc.completed` en `cam.completed` worden transactioneel in een persistente SQLite outbox gezet (`webhooks.py`) — geen externe message broker nodig.
-- Elke HTTP POST krijgt een `X-PdfToStep-Signature: sha256=<hex>` header berekend met het geconfigureerde webhook-secret.
+- Elke HTTP POST krijgt de headers `X-Event-Id`, `X-Event-Type` en `X-Signature-256: sha256=<hex>` (HMAC-SHA256 van de body met het geconfigureerde webhook-secret).
 - Mislukte afleveringen worden met backoff opnieuw geprobeerd of handmatig herstart via `POST /api/integrations/webhooks/deliveries/{delivery_id}/retry`.
 
 ### ERP-Export (`JSON`, `CSV`, `XML`)

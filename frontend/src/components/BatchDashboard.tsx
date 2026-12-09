@@ -4,6 +4,7 @@ import { api, useBatchEvents, type AuthMe, type BatchStatus } from '../api/clien
 import { STATUS_LABEL } from './PipelineProgress'
 import { navigate } from '../router'
 import Menu from './Menu'
+import BrandLogo from './BrandLogo'
 
 let cachedMePromise: Promise<AuthMe | null> | null = null
 function loadMeOnce(): Promise<AuthMe | null> {
@@ -142,9 +143,8 @@ function BatchTable({ batch }: { batch: BatchStatus }) {
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
-      <a href="/" className="flex items-center gap-2" onClick={(e) => { e.preventDefault(); navigate('/') }}>
-        <img src="/icon.svg" alt="" className="h-7 w-7 rounded-md" />
-        <span className="text-sm font-semibold text-slate-100">PDF → STEP</span>
+      <a href="/" className="flex items-center text-slate-100" aria-label="Chamfer – overzicht" onClick={(e) => { e.preventDefault(); navigate('/') }}>
+        <BrandLogo className="h-6 w-auto" />
       </a>
       <span className="text-sm text-slate-300">/ {title}</span>
       {subtitle && <span className="text-xs text-slate-500">{subtitle}</span>}

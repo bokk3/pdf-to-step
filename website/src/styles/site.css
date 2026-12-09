@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* dark mode follows the docs' theme choice (Starlight stores it) or the system setting; see Base.astro */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Werkplaats: paper, graphite, petrol (same tokens as the Chamfer app) */
+  --color-paper: #f5f4f1;
+  --color-paper-deep: #ecebe6;
+  --color-line: #e4e3df;
+  --color-ink-50: #f6f6f7;
+  --color-ink-100: #ececee;
+  --color-ink-200: #d9dadd;
+  --color-ink-300: #bbbec3;
+  --color-ink-400: #9c9fa6;
+  --color-ink-500: #75797f;
+  --color-ink-600: #5a6068;
+  --color-ink-700: #3e434a;
+  --color-ink-800: #2b2f34;
+  --color-ink-900: #1d2024;
+  --color-ink-950: #151618;
+  --color-petrol-50: #effafa;
+  --color-petrol-100: #d5f1f1;
+  --color-petrol-200: #ace2e3;
+  --color-petrol-300: #74cbce;
+  --color-petrol-400: #3aaeb3;
+  --color-petrol-500: #1a9197;
+  --color-petrol-600: #13767c;
+  --color-petrol-700: #135f65;
+  --color-petrol-800: #154e53;
+  --color-petrol-900: #163f43;
+  --color-bronze: #b0862c;
+  --color-bronze-light: #e8c873;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+  body {
+    @apply bg-paper font-sans text-ink-900 antialiased dark:bg-ink-950 dark:text-ink-100;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-petrol-500;
+  }
+  ::selection {
+    @apply bg-petrol-600 text-white;
+  }
+  [id] {
+    scroll-margin-top: 5.5rem;
+  }
+}
+
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6;
+  }
+  .eyebrow {
+    @apply font-mono text-xs font-medium tracking-[0.14em] text-petrol-600 uppercase dark:text-petrol-400;
+  }
+  .h-display {
+    @apply text-4xl font-bold tracking-[-0.03em] text-balance sm:text-5xl lg:text-6xl;
+    line-height: 1.04;
+  }
+  .h-section {
+    @apply text-3xl font-bold tracking-[-0.02em] text-balance sm:text-4xl;
+    line-height: 1.1;
+  }
+  .lead {
+    @apply text-lg leading-relaxed text-ink-700 sm:text-xl dark:text-ink-300;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-white dark:border-ink-800 dark:bg-ink-900;
+  }
+  .btn,
+  .btn-primary,
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold transition;
+  }
+  .btn-primary {
+    @apply bg-petrol-600 text-white shadow-sm hover:bg-petrol-700 dark:bg-petrol-500 dark:hover:bg-petrol-400 dark:text-ink-950;
+  }
+  .btn-ghost {
+    @apply border border-ink-200 bg-white/60 text-ink-900 hover:border-ink-300 hover:bg-white dark:border-ink-700 dark:bg-ink-900/60 dark:text-ink-100 dark:hover:bg-ink-800;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-sm font-medium text-ink-700 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-300;
+  }
+  /* engineering-drawing grid behind hero and CTA */
+  .grid-paper {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--color-line) 80%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 80%, transparent) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  [data-theme="dark"] .grid-paper {
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 0.04) 1px, transparent 1px);
+  }
+}
+
+/* --- motion ---------------------------------------------------------------------------------------------- */
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@keyframes stage-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(19 118 124 / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(19 118 124 / 0.12);
+  }
+}
+@keyframes nc-line {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes cutter {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+.flow-line {
+  stroke-dasharray: 6 6;
+  animation: flow-dash 1.2s linear infinite;
+}
+.stage-live {
+  animation: stage-pulse 2.4s ease-in-out infinite;
+}
+.nc-reveal > * {
+  opacity: 0;
+  animation: nc-line 0.4s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-line,
+  .stage-live {
+    animation: none;
+  }
+  .nc-reveal > * {
+    opacity: 1;
+    animation: none;
+  }
+}

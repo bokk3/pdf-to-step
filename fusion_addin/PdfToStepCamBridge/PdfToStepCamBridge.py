@@ -1,4 +1,4 @@
-"""Fusion 360 Resident Python Add-In — PDF-to-STEP Tier 3 CAM Bridge.
+"""Fusion 360 Resident Python Add-In — Chamfer CAM bridge (Tier 3).
 
 THREADING CONTRACT (NON-NEGOTIABLE):
 - Background thread (`_BridgePollerThread`, `daemon=True`) uses ONLY Python

@@ -239,7 +239,7 @@ def generate_qc_pdf(
     else:
         page.insert_text((MARGIN + 10, fy + 18), "Vrijgave / Handtekening controleur: ____________________________   Datum: ______________", fontsize=8.5, fontname="helv", color=BLACK)
         page.insert_text((MARGIN + 10, fy + 36), "Opmerkingen: ____________________________________________________________________________", fontsize=8.0, fontname="helv", color=MUTED)
-        page.insert_text((MARGIN + 10, fy + 48), "Deterministisch berekend volgens EN ISO 286-2 en ISO 2768-1 (PDF-to-STEP v3.0).", fontsize=7.0, fontname="helv", color=MUTED)
+        page.insert_text((MARGIN + 10, fy + 48), "Deterministisch berekend volgens EN ISO 286-2 en ISO 2768-1 (Chamfer).", fontsize=7.0, fontname="helv", color=MUTED)
 
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_pdf.with_suffix(".pdf.tmp")

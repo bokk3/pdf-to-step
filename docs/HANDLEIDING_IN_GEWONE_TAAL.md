@@ -1,4 +1,4 @@
-# PDF → STEP uitgelegd in gewone mensentaal
+# Chamfer uitgelegd in gewone mensentaal
 
 Geen dikke programmeertaal, gewoon helder uitgelegd wat jouw hele CNC-platform kan en waar je waarvoor moet zijn.
 
@@ -8,7 +8,7 @@ Geen dikke programmeertaal, gewoon helder uitgelegd wat jouw hele CNC-platform k
 
 Stel: je krijgt een **2D-tekening (PDF)**, een **klant-3D-model (STEP)**, een **handschets op papier**, of je wilt zelf snel een **flens, as, velg of waaier** ontwerpen. Normaal kost het een hoop klikwerk om dat om te zetten naar een strak 3D-bestand, een werkplaatstekening, een kostprijsberekening, een CNC-programma én een meetformulier.
 
-**PDF → STEP doet die hele keten op één plek op je eigen laptop:**
+**Chamfer doet die hele keten op één plek op je eigen laptop:**
 
 1. **Inlezen of ontwerpen** → direct een exact, glad 3D-bestand (`STEP`) dat elke CNC- en CAM-software snapt.
 2. **Controleren op fouten** → kan jouw frees daar überhaupt wel bij? Zijn de wanden niet te dun? Welk stuk ruw materiaal heb je nodig?

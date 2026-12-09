@@ -212,4 +212,4 @@ def generate_setup_sheet(spec: PartSpec, shape, report: DFMReport | None, out_pd
                 label = label[:-2] + "…"
             sh.text(label, x + 8, yy, 2.5)
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
-    return sh.to_pdf(out_pdf, {"title": f"{title} - setup sheet", "subject": "CNC setup sheet (PDF-to-STEP v1.5)"})
+    return sh.to_pdf(out_pdf, {"title": f"{title} - setup sheet", "subject": "CNC setup sheet (Chamfer)"})
