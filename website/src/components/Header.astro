@@ -33,6 +33,7 @@ const icon = 'rounded-lg p-2 text-ink-600 hover:bg-white hover:text-ink-900 dark
         <svg class="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"></path></svg>
         <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
       </button>
+      <a href="/login" class="ml-1 hidden rounded-lg px-3 py-2 text-[15px] font-medium text-ink-700 hover:bg-white hover:text-ink-900 dark:text-ink-300 dark:hover:bg-ink-900 dark:hover:text-white md:inline-flex">{t.nav.login}</a>
       <a href={start} class="btn-primary ml-1 hidden !px-4 !py-2 text-sm sm:inline-flex">{t.nav.start}</a>
       <details class="relative md:hidden">
         <summary class={`${icon} list-none`} aria-label="Menu">
@@ -40,6 +41,7 @@ const icon = 'rounded-lg p-2 text-ink-600 hover:bg-white hover:text-ink-900 dark
         </summary>
         <div class="card absolute right-0 mt-2 w-60 p-2 shadow-lg">
           {links.map((l) => <a href={l.href} class="block rounded-lg px-3 py-2.5 text-[15px] font-medium hover:bg-paper dark:hover:bg-ink-800">{l.label}</a>)}
+          <a href="/login" class="mt-1 block rounded-lg px-3 py-2.5 text-[15px] font-medium hover:bg-paper dark:hover:bg-ink-800">{t.nav.login}</a>
           <a href={start} class="mt-1 block rounded-lg px-3 py-2.5 text-[15px] font-semibold text-petrol-600 hover:bg-paper dark:text-petrol-400 dark:hover:bg-ink-800">{t.nav.start}</a>
         </div>
       </details>

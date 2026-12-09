@@ -21,11 +21,14 @@ import {
 } from './crypto'
 import { renderLoginPage, renderOfflinePage } from './loginPage'
 import { LoginRateLimiter, type RateLimitResult } from './rateLimiter'
+import { routeFor } from './routing'
 
 export { LoginRateLimiter }
 
 export interface Env {
   LOGIN_RATE_LIMITER: DurableObjectNamespace
+  /** static public site (website/dist), bound through wrangler.toml [assets] */
+  ASSETS: Fetcher
   AUTH_PASSWORD_HASH: string
   AUTH_TOTP_SECRET?: string
   SESSION_SECRET: string
@@ -317,9 +320,22 @@ async function proxyToOrigin(request: Request, url: URL, env: Env, session: Sess
   })
 }
 
+/** Public site: no auth. Anonymous `/` is the marketing home; responses are never shared between cookies. */
+async function serveSite(request: Request, url: URL, env: Env, pathname = url.pathname): Promise<Response> {
+  const target = pathname === url.pathname ? request : new Request(new URL(pathname, url), request)
+  const upstream = await env.ASSETS.fetch(target)
+  const headers = withSecurityHeaders(new Headers(upstream.headers))
+  if (pathname === '/') {
+    headers.set('Cache-Control', 'private, no-cache')
+    headers.append('Vary', 'Cookie')
+  }
+  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers })
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
+    const route = routeFor(url.pathname)
 
     if (url.pathname === '/auth/health') {
       return Response.json(
@@ -333,7 +349,18 @@ export default {
       )
     }
 
+    if (route === 'public') {
+      return serveSite(request, url, env)
+    }
+
+    if (route === 'login') {
+      if (request.method === 'GET') return handleLoginGet(request, url, env)
+      if (request.method === 'POST') return handleLoginPost(request, url, env)
+      return new Response('Method Not Allowed', { status: 405 })
+    }
+
     if (!isConfigReady(env)) {
+      if (route === 'root') return serveSite(request, url, env, '/')
       return htmlResponse(
         renderLoginPage({
           next: '/',
@@ -357,6 +384,9 @@ export default {
 
     const token = getCookie(request.headers.get('cookie'), SESSION_COOKIE)
     const session = token ? await verifySession(token, env.SESSION_SECRET) : null
+    if (route === 'root' && !session) {
+      return serveSite(request, url, env, '/')
+    }
     if (!session) {
       if (url.pathname.startsWith('/api/')) {
         return Response.json(
@@ -369,13 +399,18 @@ export default {
         status: 302,
         headers: withSecurityHeaders(
           new Headers({
-            Location: `/auth/login?next=${encodeURIComponent(next)}`,
+            Location: `/login?next=${encodeURIComponent(next)}`,
             'Cache-Control': 'no-store',
           }),
         ),
       })
     }
 
-    return proxyToOrigin(request, url, env, session)
+    const proxied = await proxyToOrigin(request, url, env, session)
+    if (route !== 'root') return proxied
+    const headers = new Headers(proxied.headers)
+    headers.set('Cache-Control', 'private, no-cache')
+    headers.append('Vary', 'Cookie')
+    return new Response(proxied.body, { status: proxied.status, statusText: proxied.statusText, headers })
   },
 }

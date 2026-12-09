@@ -15,7 +15,7 @@ export const ui = {
       description:
         'Chamfer leest je werktekening, bouwt een maatvast STEP-model, maakt de CAM in Fusion en levert een Heidenhain-programma dat tegen het model is gecontroleerd. Lokaal, op je eigen werkplek.',
     },
-    nav: { features: 'Functies', how: 'Hoe het werkt', docs: 'Documentatie', brand: 'Huisstijl', cta: 'Demo aanvragen', start: 'Aan de slag', skip: 'Naar de inhoud' },
+    nav: { features: 'Functies', how: 'Hoe het werkt', docs: 'Documentatie', brand: 'Huisstijl', cta: 'Demo aanvragen', start: 'Aan de slag', skip: 'Naar de inhoud', login: 'Inloggen' },
     hero: {
       eyebrow: 'Tekening → CNC-programma',
       title: ['Van tekening', 'tot eerste spaan.'],
@@ -201,7 +201,7 @@ export const ui = {
       description:
         'Chamfer reads your engineering drawing, builds a dimensionally exact STEP model, programs the CAM in Fusion and delivers a Heidenhain program that has been checked against the model. Running locally, on your own workstation.',
     },
-    nav: { features: 'Features', how: 'How it works', docs: 'Docs', brand: 'Brand', cta: 'Request a demo', start: 'Get started', skip: 'Skip to content' },
+    nav: { features: 'Features', how: 'How it works', docs: 'Docs', brand: 'Brand', cta: 'Request a demo', start: 'Get started', skip: 'Skip to content', login: 'Sign in' },
     hero: {
       eyebrow: 'Drawing → CNC program',
       title: ['From drawing', 'to first chip.'],
