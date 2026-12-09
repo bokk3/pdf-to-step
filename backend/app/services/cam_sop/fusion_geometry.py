@@ -224,6 +224,9 @@ def enrich_fusion_payload(payload: dict[str, Any], part_spec: dict[str, Any], to
         elif phase.startswith("hole_") and spec:
             holes = [feats[i] for i in op.get("feature_ids", []) if isinstance(feats.get(i), Hole)]
             sel = [_holes_selector(holes)] if holes else []
+            if holes:  # v6.2: a blind hole ends at its modelled drill point - no breakthrough below it
+                through = {bool(h.through_all) for h in holes}
+                op["hole_depth_mode"] = "mixed" if len(through) > 1 else ("through" if True in through else "blind")
             if phase == "hole_countersink" and holes:
                 op["heights"] = _countersink_heights(op.get("heights") or {}, holes)
         elif phase == "chamfer_all":  # the modelled chamfers (all_top_edges) - else the sharp top rims + width

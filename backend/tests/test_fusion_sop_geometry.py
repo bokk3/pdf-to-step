@@ -126,3 +126,22 @@ def test_step_cut_finish_stays_on_the_floor():
         assert o["strategy"] == "pocket2d" and o["selectors"][0]["kind"] == "pocket_floor"
         x, y = o["selectors"][0]["pt"]
         assert 80 < x < 120 and 0 < y < 80
+
+
+def test_blind_and_through_holes_carry_their_depth_mode():
+    """v6.2: the add-in drills blind holes to the modelled point (no 1 mm breakthrough) - it needs to know."""
+    from app.schemas.part_spec import PartSpec
+    from app.services.cam_sop.fusion_geometry import enrich_fusion_payload
+
+    spec = PartSpec.model_validate({
+        "part_name": "holes", "material": "EN AW-6082", "stock": {"length_x": 60, "width_y": 40, "thickness_z": 20},
+        "features": [
+            {"type": "hole", "id": "blind", "center_x": 15, "center_y": 20, "diameter": 6, "depth": 10},
+            {"type": "hole", "id": "thru", "center_x": 45, "center_y": 20, "diameter": 6, "through_all": True},
+        ]})
+    ops = [{"name": "06B_Boren_blind", "sub_phase": "hole_drill", "feature_ids": ["blind"], "tool": {"diameter_mm": 6}},
+           {"name": "06B_Boren_thru", "sub_phase": "hole_drill", "feature_ids": ["thru"], "tool": {"diameter_mm": 6}},
+           {"name": "06B_Boren_both", "sub_phase": "hole_drill", "feature_ids": ["blind", "thru"], "tool": {"diameter_mm": 6}}]
+    out = enrich_fusion_payload({"fusion_sop_operations": ops}, spec.model_dump(mode="json"), {"data": []})
+    modes = {o["name"]: o.get("hole_depth_mode") for o in out["fusion_sop_operations"]}
+    assert modes == {"06B_Boren_blind": "blind", "06B_Boren_thru": "through", "06B_Boren_both": "mixed"}

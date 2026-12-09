@@ -581,7 +581,9 @@ def verify_nc(nc_text: str, step_path: Path, *, res: float | None = None,
     # on purpose above the vise jaws
     footprint = ndimage.binary_fill_holes(material)
     min_cells = max(3, int(0.05 / res ** 2))
-    g_all = _components(gouge, z - part, grid, owner, tags, min_cells)
+    # depth against the same neighbourhood minimum as the mask: a cell on a hole wall (tool diameter = hole
+    # diameter) is "material at the rim height" on the grid, which would report the whole hole depth (v6.2)
+    g_all = _components(gouge, z - part_lo, grid, owner, tags, min_cells)
     # a chamfer pass that goes a little beyond the MODEL (a rim the model left sharp, a rounded corner of a
     # mitred chamfer) is a model deviation, not a machining error
     chamfer_dev = [c for c in g_all if c.get("op", "").startswith("07_") and c["max_mm"] <= 1.0]

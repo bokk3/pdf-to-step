@@ -1039,14 +1039,28 @@ def resolve_selector(bodies: list[Any], sel: dict[str, Any], part: dict[str, Any
     elif kind == "chamfer_faces":
         # modelled 45 deg chamfers (inclined planes / cones whose top lies on an up-facing face): their LOWER edges
         lower: list[Any] = []
+
+        def _meets_up_face(f: Any, e: Any) -> bool:  # the chamfer's top edge borders an up-facing face
+            for j in range(e.faces.count):
+                g = e.faces.item(j)
+                if g != f:
+                    m = _normal(g)
+                    if m is not None and m.z > 0.99:
+                        return True
+            return False
+
         for f in _faces(bodies):
             n = _normal(f)
             if n is None or not (0.3 < n.z < 0.95):
                 continue
             ztop = f.boundingBox.maxPoint.z
-            for i in range(f.edges.count):
-                e = f.edges.item(i)
-                if e.boundingBox.maxPoint.z < ztop - 1e-4:  # strictly below the chamfer's top
+            edges = [f.edges.item(i) for i in range(f.edges.count)]
+            # a drill point (118 deg cone at the bottom of a blind hole) is inclined too, but its top meets the hole
+            # wall, not an up-facing face, and its lower "edge" is the apex: never a chamfer (v6.2)
+            if not any(e.boundingBox.maxPoint.z >= ztop - 1e-4 and _meets_up_face(f, e) for e in edges):
+                continue
+            for e in edges:
+                if e.boundingBox.maxPoint.z < ztop - 1e-4 and e.length > 1e-4:  # strictly below the chamfer's top
                     lower.append(e)
         # group connected lower edges into chains (one closed rim per pocket / hole / outline)
         groups: list[list[Any]] = []
@@ -1253,8 +1267,14 @@ def execute_sop_operations(
                 if _set_first(params, "bottomHeight_mode", ["'from hole top'", "'from top'", "'from wcs'"]):
                     _set_fusion_param_expr(params, "bottomHeight_offset", f"{float(heights['bottom_mm']):.3f} mm")
             elif phase in ("hole_drill", "hole_peck_drill", "hole_ream"):
-                _set_fusion_param_expr(params, "drillTipThroughBottom", "true")
-                _set_fusion_param_expr(params, "breakThroughDepth", "1 mm")
+                if op_spec.get("hole_depth_mode") == "blind":
+                    # v6.2 (found by the NC check): in a blind hole the drill's tip ends at the modelled drill
+                    # point and a (flat) reamer at the bottom of the cylinder - no 1 mm breakthrough
+                    _set_fusion_param_expr(params, "drillTipThroughBottom", "false" if phase == "hole_ream" else "true")
+                    _set_fusion_param_expr(params, "breakThroughDepth", "0 mm")
+                else:
+                    _set_fusion_param_expr(params, "drillTipThroughBottom", "true")
+                    _set_fusion_param_expr(params, "breakThroughDepth", "1 mm")
 
             # Strategy-specific SOP parameters
             # (parameter names verified against Fusion 2706: see the params[...] dump in bridge.log)
@@ -1345,11 +1365,11 @@ def execute_sop_operations(
     return created_names
 
 
-SHOP_LIBRARY_NAME = "PDF-to-STEP shop"
+SHOP_LIBRARY_NAME = "Chamfer shop"
 
 
 def sync_shop_tool_library(base_url: str, logger: logging.Logger, timeout: float = 30.0) -> str:
-    """Mirror the server's shop tool library (tools.json) into a local Fusion library 'PDF-to-STEP shop'."""
+    """Mirror the server's shop tool library (tools.json) into a local Fusion library 'Chamfer shop'."""
     import adsk.cam  # type: ignore
     import adsk.core  # type: ignore
 
@@ -1414,7 +1434,7 @@ def execute_cam_task_on_main_thread(
     doc = None
     global _REPORTER
     _REPORTER = _Reporter(base_url, task_id)
-    _REPORTER.send("Gereedschap", "Gereedschapsbibliotheek 'PDF-to-STEP shop' bijwerken")
+    _REPORTER.send("Gereedschap", "Gereedschapsbibliotheek 'Chamfer shop' bijwerken")
     try:  # the shop tools are also wanted in Fusion's own library (manual CAM work)
         sync_shop_tool_library(base_url, logger, timeout=timeout)
     except Exception as exc:
@@ -1659,6 +1679,19 @@ def execute_cam_task_on_main_thread(
                     logger.info("op %s: %s %s", op.name, state, msg)
                     if state != "ok":
                         warnings.append(f"{op.name}: {state} {msg}"[:300])
+                    # v6.2: an operation without a valid toolpath (or one whose generation never finished) makes
+                    # postProcess fail for the whole setup ("Initialization fails") - suppress it; the NC
+                    # completeness check then reports it as missing from the program
+                    try:
+                        unfinished = not (op.hasToolpath and op.isToolpathValid)
+                    except Exception:
+                        unfinished = False
+                    if unfinished and not getattr(op, "isSuppressed", False):
+                        try:
+                            op.isSuppressed = True
+                            warnings.append(f"{op.name}: geen geldige freesbaan - onderdrukt, staat niet in de NC")
+                        except Exception as exc:
+                            logger.info("op %s onderdrukken mislukt: %s", op.name, exc)
         warnings.extend(f"diagnose: {d}" for d in dict.fromkeys(_DIAG))
         for d in dict.fromkeys(_DIAG):
             logger.info("diag: %s", d)

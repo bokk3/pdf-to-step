@@ -144,3 +144,56 @@ def test_backplot_carries_blocks_tools_feed_and_speed():
     assert feed and all(m["s"] == 8000 for m in bp["moves"])
     assert {m["f"] for m in feed} >= {"300", "900"}
     assert any(m["r"] and m["f"] == "FMAX" for m in bp["moves"])
+
+
+DRILL = """0 BEGIN PGM D MM
+1 BLK FORM 0.1 Z X+0 Y+0 Z-10
+2 BLK FORM 0.2 X+40 Y+40 Z+0
+3 ;T23 D=+5 CR=+0 TAPER=118deg - ZMIN=-8 - drill
+4 * - 06B_Boren_D5
+5 TOOL CALL 23 Z S7600
+6 L X+20 Y+20 R0 FMAX
+7 L Z+16 R0 FMAX
+8 CYCL DEF 200 DRILLING ~
+  Q200=+5 ;SET-UP CLEARANCE ~
+  Q201={depth} ;DEPTH ~
+  Q206=600 ;FEED RATE FOR PLUNGING ~
+  Q202={infeed} ;INFEED DEPTH ~
+  Q210=0 ;DWELL AT TOP ~
+  Q203=+0 ;SURFACE COORDINATE ~
+  Q204=+6 ;2ND SET-UP CLEARANCE ~
+  Q211=0 ;DWELL AT BOTTOM
+9 L FMAX M99
+10 L Z+100 R0 FMAX M30
+11 END PGM D MM
+"""
+
+
+@pytest.fixture(scope="module")
+def blind_hole(tmp_path_factory):
+    """40 x 40 x 10 block with a blind D5 hole, 6 mm cylinder + 118 deg drill point (apex at Z-7.502)."""
+    from build123d import Cone, Cylinder
+
+    tip = 2.5 / math.tan(math.radians(59))
+    part = (Pos(20, 20, -5) * Box(40, 40, 10) - Pos(20, 20, -3) * Cylinder(2.5, 6.001)
+            - Pos(20, 20, -6 - tip / 2) * Cone(0.0001, 2.5, tip))
+    p = tmp_path_factory.mktemp("h") / "model.step"
+    export_step(part, str(p))
+    return p, tip
+
+
+def test_drill_matching_a_blind_hole_is_clean(blind_hole):
+    """v6.2: drill = hole diameter; the wall cells must not report the whole hole depth (grid aliasing)."""
+    path, tip = blind_hole
+    d = 6 + tip
+    rep = verify_nc(DRILL.format(depth=f"-{d:.3f}", infeed=f"+{d:.3f}"), path, res=0.1)
+    assert rep["gouges"] == [], rep["gouges"]
+
+
+def test_drill_breakthrough_in_a_blind_hole_reports_its_real_depth(blind_hole):
+    """1 mm breakthrough in a blind hole is a real gouge - reported as ~1 mm, not as the hole depth."""
+    path, tip = blind_hole
+    d = 7 + tip
+    rep = verify_nc(DRILL.format(depth=f"-{d:.3f}", infeed=f"+{d:.3f}"), path, res=0.1)
+    assert rep["status"] == "FOUT"
+    assert rep["max_gouge_mm"] == pytest.approx(1.0, abs=0.15)
