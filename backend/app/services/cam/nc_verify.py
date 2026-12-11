@@ -72,8 +72,10 @@ class Move:
     op: str
     tool: int
     rapid: bool
-    path: list[tuple[float, float, float]]  # tool tip centre points (in active plane frame)
+    path: list[tuple[float, float, float]]  # tool tip centre points (in active plane frame, or workpiece frame in TCPM)
     plane: tuple[float, float, float] = (0.0, 0.0, 0.0)  # active PLANE SPATIAL (SPA, SPB, SPC) deg
+    rot_start: tuple[float, float, float] | None = None  # simultaneous 5-axis TCPM start (A, B, C) deg
+    rot_end: tuple[float, float, float] | None = None    # simultaneous 5-axis TCPM end (A, B, C) deg
 
 
 @dataclass
@@ -86,12 +88,13 @@ class Program:
     unsupported: list[str] = field(default_factory=list)
     ops: list[str] = field(default_factory=list)
     has_tilted_planes: bool = False
+    has_simultaneous_5ax: bool = False
     planes_used: list[tuple[float, float, float]] = field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------------------------- parsing
 _NUM = r"[+-]?\d+(?:\.\d*)?|[+-]?\.\d+"
-_WORD = re.compile(r"\b(I?[XYZ]|IPA|PA|R|F|Q\d+)\s*=?\s*(" + _NUM + r")")
+_WORD = re.compile(r"\b(I?[XYZABC]|IPA|PA|R|F|Q\d+)\s*=?\s*(" + _NUM + r")")
 
 
 def _words(text: str) -> dict[str, float]:
@@ -140,6 +143,8 @@ def parse_heidenhain(text: str) -> Program:
     pole: tuple[float, float] = (0.0, 0.0)
     plane = "XY"
     active_spatial: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rot_abc = [0.0, 0.0, 0.0]
+    tcpm_active = False
     cycle: dict[str, Any] | None = None
     run: list[tuple[int, list[tuple[float, float, float]], bool]] = []  # contour run under RL/RR
     run_side = ""
@@ -158,10 +163,25 @@ def parse_heidenhain(text: str) -> Program:
         blocks.append((no, ln))
         i += 1
 
-    def emit(line_no: int, pts: list[tuple[float, float, float]], rapid: bool) -> None:
+    def emit(
+        line_no: int,
+        pts: list[tuple[float, float, float]],
+        rapid: bool,
+        r_start: tuple[float, float, float] | None = None,
+        r_end: tuple[float, float, float] | None = None,
+    ) -> None:
         if comp == "R0":
             prog.moves.append(
-                Move(line_no, op, tool, rapid, [tuple(pos)] + pts, plane=active_spatial)  # type: ignore[list-item]
+                Move(
+                    line_no,
+                    op,
+                    tool,
+                    rapid,
+                    [tuple(pos)] + pts,  # type: ignore[list-item]
+                    plane=active_spatial,
+                    rot_start=r_start,
+                    rot_end=r_end,
+                )
             )
         else:
             run.append((line_no, pts, rapid))
@@ -193,19 +213,32 @@ def parse_heidenhain(text: str) -> Program:
             op = s.lstrip("* -").strip()
             prog.ops.append(op)
             continue
-        if s.upper().startswith("PLANE RESET"):
+        s_up = s.upper()
+        if s_up.startswith("PLANE RESET"):
             if comp != "R0":
                 flush_run(None, line_no)
                 comp = "R0"
             active_spatial = (0.0, 0.0, 0.0)
+            rot_abc = [0.0, 0.0, 0.0]
             pos[2] = SAFE_Z
             continue
+        if "FUNCTION RESET TCPM" in s_up or re.search(r"\bM129\b", s_up):
+            tcpm_active = False
+            continue
+        if "FUNCTION TCPM" in s_up or re.search(r"\bM128\b", s_up):
+            tcpm_active = True
+            prog.has_simultaneous_5ax = True
+            prog.unsupported.append(f"regel {line_no}: {s[:60]}")
+            # Allow L blocks with M128 on the same line to still be parsed for 5-axis backplot
+            if not (s.startswith("L ") or s == "L" or s.startswith("L\t")):
+                continue
         m_pl = _PLANE_SPATIAL_RE.search(s)
         if m_pl:
             if comp != "R0":
                 flush_run(None, line_no)
                 comp = "R0"
             active_spatial = (float(m_pl.group(1)), float(m_pl.group(2)), float(m_pl.group(3)))
+            rot_abc = [active_spatial[0], active_spatial[1], active_spatial[2]]
             if any(abs(a) > 1e-4 for a in active_spatial):
                 prog.has_tilted_planes = True
                 if active_spatial not in prog.planes_used:
@@ -250,6 +283,20 @@ def parse_heidenhain(text: str) -> Program:
                     new[idx] = w[k]
                 if "I" + k in w:
                     new[idx] = pos[idx] + w["I" + k]
+            old_rot = tuple(rot_abc)
+            new_rot = list(rot_abc)
+            has_rot_word = False
+            for k, idx in (("A", 0), ("B", 1), ("C", 2)):
+                if k in w:
+                    new_rot[idx] = w[k]
+                    has_rot_word = True
+                if "I" + k in w:
+                    new_rot[idx] = rot_abc[idx] + w["I" + k]
+                    has_rot_word = True
+            if has_rot_word and any(abs(a) > 1e-4 for a in new_rot):
+                prog.has_simultaneous_5ax = True
+            r_start = old_rot if (tcpm_active or has_rot_word) else None
+            r_end = tuple(new_rot) if (tcpm_active or has_rot_word) else None
             want = "RL" if re.search(r"\bRL\b", s) else "RR" if re.search(r"\bRR\b", s) else \
                 "R0" if re.search(r"\bR0\b", s) else comp
             if want != comp:
@@ -257,20 +304,23 @@ def parse_heidenhain(text: str) -> Program:
                     run_entry = tuple(pos)  # type: ignore[assignment]
                     run_side = want
                     comp = want
-                    emit(line_no, [tuple(new)], rapid)  # type: ignore[list-item]
+                    emit(line_no, [tuple(new)], rapid, r_start, r_end)  # type: ignore[list-item]
                     pos[:] = new
+                    rot_abc[:] = new_rot
                     continue
                 flush_run(tuple(new), line_no)  # type: ignore[arg-type]
                 comp = want
                 pos[:] = new
+                rot_abc[:] = new_rot
                 if want != "R0":
                     run_entry, run_side = tuple(pos), want  # type: ignore[assignment]
                 if call and cycle:
                     _do_cycle(prog, cycle, pos, tool, op, line_no, active_spatial)
                 continue
-            if new != pos:
-                emit(line_no, [tuple(new)], rapid)  # type: ignore[list-item]
+            if new != pos or (has_rot_word and new_rot != list(old_rot)):
+                emit(line_no, [tuple(new)], rapid, r_start, r_end)  # type: ignore[list-item]
                 pos[:] = new
+                rot_abc[:] = new_rot
             if call and cycle:
                 _do_cycle(prog, cycle, pos, tool, op, line_no, active_spatial)
             continue
@@ -1188,18 +1238,42 @@ def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
     from app.schemas.frames import rotation_spatial_xyz
 
     rot_cache: dict[tuple[float, float, float], np.ndarray] = {}
+
+    def _rot(angles: tuple[float, float, float]) -> np.ndarray:
+        R = rot_cache.get(angles)
+        if R is None:
+            R = rotation_spatial_xyz(angles[0], angles[1], angles[2])
+            rot_cache[angles] = R
+        return R
+
     moves = []
     for mv in prog.moves:
         pts = mv.path if step == 1 or len(mv.path) <= 2 else (mv.path[::step] + [mv.path[-1]])
-        if any(abs(a) > 1e-4 for a in mv.plane):
-            R = rot_cache.get(mv.plane)
-            if R is None:
-                R = rotation_spatial_xyz(mv.plane[0], mv.plane[1], mv.plane[2])
-                rot_cache[mv.plane] = R
+        entry: dict[str, Any] = {
+            "l": mv.line,
+            "o": ops.index(mv.op),
+            "t": mv.tool,
+            "r": mv.rapid,
+            "f": feed.get(mv.line, ""),
+            "s": speed.get(mv.line, 0),
+        }
+        if mv.rot_start is not None and mv.rot_end is not None:
+            # Simultaneous 5-axis TCPM: XYZ are already in workpiece coordinates, tool axis interpolates A/B/C
+            ax0 = _rot(mv.rot_start)[:, 2]
+            ax1 = _rot(mv.rot_end)[:, 2]
+            entry["ax"] = [round(float(c), 5) for c in ax0]
+            if any(abs(a - b) > 1e-4 for a, b in zip(ax0, ax1)):
+                entry["ax1"] = [round(float(c), 5) for c in ax1]
+            entry["pl"] = [round(float(c), 2) for c in mv.rot_end]
+            entry["m5"] = True
+        elif any(abs(a) > 1e-4 for a in mv.plane):
+            R = _rot(mv.plane)
             pts = [tuple((R @ np.array(p, dtype=float)).tolist()) for p in pts]
-        moves.append({"l": mv.line, "o": ops.index(mv.op), "t": mv.tool, "r": mv.rapid,
-                      "f": feed.get(mv.line, ""), "s": speed.get(mv.line, 0),
-                      "p": [[round(c, 3) for c in p] for p in pts]})
+            ax = R[:, 2]
+            entry["ax"] = [round(float(c), 5) for c in ax]
+            entry["pl"] = [round(float(c), 2) for c in mv.plane]
+        entry["p"] = [[round(c, 3) for c in p] for p in pts]
+        moves.append(entry)
     return {
         "stock": {"min": list(prog.stock_min) if prog.stock_min else None,
                   "max": list(prog.stock_max) if prog.stock_max else None},
@@ -1207,5 +1281,8 @@ def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
                   for n, t in prog.tools.items()},
         "ops": ops,
         "moves": moves,
+        "is_multiaxis": bool(prog.has_tilted_planes or prog.has_simultaneous_5ax),
+        "has_simultaneous_5ax": bool(prog.has_simultaneous_5ax),
+        "planes": [list(p) for p in prog.planes_used],
         "unsupported": prog.unsupported[:10],
     }

@@ -260,14 +260,56 @@ def test_parse_plane_spatial_is_supported_and_tracks_plane():
     tilted_moves = [m for m in prog.moves if m.plane == (-90.0, 0.0, 0.0)]
     assert len(tilted_moves) >= 2
 
-    # Backplot transforms tilted coordinates to global 3D space
+    # Backplot transforms tilted coordinates to global 3D space and emits tool axis + plane
     bp = backplot(nc)
     assert bp["unsupported"] == []
-    # In Rx(-90°): local (20, 10, 35) -> global (20, 35, -10)
-    last_pt = bp["moves"][-1]["p"][-1]
+    assert bp["is_multiaxis"] is True
+    assert bp["has_simultaneous_5ax"] is False
+    # In Rx(-90°): local (20, 10, 35) -> global (20, 35, -10), tool axis -> (0, 1, 0)
+    tilted_bp = [m for m in bp["moves"] if m.get("pl") == [-90.0, 0.0, 0.0]]
+    assert tilted_bp
+    assert tilted_bp[-1]["ax"] == pytest.approx([0.0, 1.0, 0.0], abs=1e-4)
+    last_pt = tilted_bp[-1]["p"][-1]
     assert last_pt[0] == pytest.approx(20.0, abs=0.05)
     assert last_pt[1] == pytest.approx(35.0, abs=0.05)
     assert last_pt[2] == pytest.approx(-10.0, abs=0.05)
+
+
+def test_backplot_supports_simultaneous_5ax_tcpm_and_fixture_glb(tmp_path: Path):
+    from app.api.cam import _ensure_fixture_glb
+
+    nc_5ax = """0 BEGIN PGM SIM5X MM
+1 BLK FORM 0.1 Z X+0 Y+0 Z-20
+2 BLK FORM 0.2 X+40 Y+40 Z+0
+3 ;T41 D=+6 CR=+3 - ball end mill
+4 * - F_SWARF_5AX
+5 TOOL CALL 41 Z S12000
+6 M128
+7 L X+10 Y+20 Z+5 A+0 C+0 R0 FMAX
+8 L X+30 Y+20 Z-5 A+30 C+0 F800
+9 M129
+10 END PGM SIM5X MM
+"""
+    bp = backplot(nc_5ax)
+    assert bp["is_multiaxis"] is True
+    assert bp["has_simultaneous_5ax"] is True
+    m5_moves = [m for m in bp["moves"] if m.get("m5")]
+    assert len(m5_moves) >= 2
+    # Move 8 tilts A from 0° -> +30°: tool axis changes from (0,0,1) to (0, -sin30, cos30)
+    tilt_mv = m5_moves[-1]
+    assert tilt_mv["pl"] == [30.0, 0.0, 0.0]
+    assert tilt_mv["ax"] == pytest.approx([0.0, 0.0, 1.0], abs=1e-4)
+    assert tilt_mv["ax1"] == pytest.approx([0.0, -0.5, math.sqrt(3) / 2], abs=1e-4)
+
+    # Fixture STEP -> GLB conversion for NcBackplot 3D overlay
+    part = Pos(20, 20, -10) * Box(40, 40, 20)
+    p_step = tmp_path / "m.step"
+    export_step(part, str(p_step))
+    v_step = tmp_path / "fixture_vise.step"
+    v_glb = tmp_path / "fixture_vise.glb"
+    build_vise_fixture_step(p_step, v_step, vise=DEFAULT_VISE)
+    assert _ensure_fixture_glb(v_step, v_glb) is True
+    assert v_glb.read_bytes()[:4] == b"glTF"
 
 
 def test_voxel_3plus2_verifies_clean_side_pocket_and_catches_gouge(tilted_block_step: Path):

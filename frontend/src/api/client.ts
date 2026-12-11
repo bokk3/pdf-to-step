@@ -983,7 +983,7 @@ export interface CamProgress {
   updated_at?: string
 }
 
-/** v6.1 the posted program as a playable tool path (TNC-style graphics) */
+/** v6.1 / v6.3 the posted program as a playable 3-axis / 3+2 / 5-axis tool path (TNC-style graphics) */
 export interface BackplotMove {
   l: number // block number
   o: number // index into ops
@@ -992,6 +992,28 @@ export interface BackplotMove {
   f: string // modal feed ('FMAX' or mm/min)
   s: number // spindle speed
   p: [number, number, number][]
+  ax?: [number, number, number]   // global unit tool-axis vector at move start (default [0,0,1])
+  ax1?: [number, number, number]  // optional end tool-axis vector for simultaneous 5-axis TCPM
+  pl?: [number, number, number]   // active PLANE SPATIAL [SPA, SPB, SPC] or TCPM [A, B, C] deg
+  m5?: boolean                    // true on simultaneous 5-axis TCPM move
+}
+export interface BackplotVerifyFinding {
+  x: number
+  y: number
+  z?: number
+  max_mm: number
+  op?: string
+  plane?: string
+  line?: number
+}
+export interface BackplotVerifySummary {
+  status?: string
+  engine?: string
+  gouges: BackplotVerifyFinding[]
+  fixture_collisions: BackplotVerifyFinding[]
+  rapids_in_material: { line: number; op?: string; depth_mm?: number }[]
+  max_gouge_mm?: number
+  max_leftover_mm?: number
 }
 export interface Backplot {
   filename: string
@@ -1001,6 +1023,11 @@ export interface Backplot {
   moves: BackplotMove[]
   blocks: string[]
   unsupported: string[]
+  is_multiaxis?: boolean
+  has_simultaneous_5ax?: boolean
+  planes?: [number, number, number][]
+  fixture_glb_url?: string | null
+  verify?: BackplotVerifySummary | null
 }
 
 export interface CAMTaskRecord {

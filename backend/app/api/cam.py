@@ -353,24 +353,88 @@ async def cam_task_progress(request: Request, job_id: str, task_id: str) -> dict
         return {}
 
 
+def _ensure_fixture_glb(step_path: Path, glb_path: Path) -> bool:
+    """Convert a fixture STEP (vise or softjaws) to a cached preview GLB for NcBackplot."""
+    if not step_path.is_file():
+        return False
+    if glb_path.is_file() and glb_path.stat().st_mtime >= step_path.stat().st_mtime:
+        return True
+    try:
+        from build123d import import_step
+
+        from app.services.verifier import export_glb
+
+        shape = import_step(str(step_path))
+        export_glb(shape, glb_path, tolerance=0.08, angular_tolerance=0.25)
+        return glb_path.is_file()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 @router.get("/jobs/{job_id}/cam/tasks/{task_id}/backplot")
 async def cam_task_backplot(request: Request, job_id: str, task_id: str) -> dict:
-    """The posted program as a playable tool path (TNC-style graphics in the UI)."""
+    """The posted program as a playable 3-axis / 3+2 / 5-axis tool path (TNC-style graphics in the UI)."""
     import asyncio
+    import json
 
     from app.services.cam.nc_verify import backplot
 
-    await _require_job(request, job_id)
+    job = await _require_job(request, job_id)
     row = await _store(request).get_cam_task(task_id)
     if not row or row["job_id"] != job_id or not row.get("nc_filename"):
         raise HTTPException(404, "Geen NC-programma voor deze taak.")
-    path = _pipeline(request).job_dir(job_id) / "cam" / task_id / Path(row["nc_filename"]).name
+    jd = _pipeline(request).job_dir(job_id)
+    cam_dir = jd / "cam" / task_id
+    path = cam_dir / Path(row["nc_filename"]).name
     if not path.is_file():
         raise HTTPException(404, "NC-bestand ontbreekt op schijf.")
     text = path.read_text(encoding="utf-8", errors="replace")
     out = await asyncio.to_thread(backplot, text)
     out["blocks"] = text.splitlines()
     out["filename"] = path.name
+
+    # Attach optional 3D fixture GLB (Op 1 CNC vise or Op 2 softjaws) for visual collision inspection
+    v = int(job.get("current_version") or 1)
+    vdir = jd / "versions" / f"v{v}"
+    fix_glb_url: str | None = None
+    setup_idx = int(row.get("setup_index") or 1)
+    if setup_idx >= 2:
+        sj_dir = vdir / "softjaws"
+        if sj_dir.is_dir():
+            jaws_steps = sorted(sj_dir.glob("*.step"))
+            if jaws_steps:
+                jaws_glb = jaws_steps[0].with_suffix(".glb")
+                if await asyncio.to_thread(_ensure_fixture_glb, jaws_steps[0], jaws_glb):
+                    fix_glb_url = f"/api/jobs/{job_id}/artifacts/versions/v{v}/softjaws/{jaws_glb.name}"
+    if fix_glb_url is None:
+        vise_step = vdir / "fixtures" / "fixture_vise.step"
+        if not vise_step.is_file():
+            vise_step = vdir / "fixtures" / "fixture_vise_3plus2.step"
+        if vise_step.is_file():
+            vise_glb = vise_step.with_suffix(".glb")
+            if await asyncio.to_thread(_ensure_fixture_glb, vise_step, vise_glb):
+                fix_glb_url = f"/api/jobs/{job_id}/artifacts/versions/v{v}/fixtures/{vise_glb.name}"
+    out["fixture_glb_url"] = fix_glb_url
+
+    # Attach cached NC verification findings (gouges, fixture collisions, rapids) for 3D overlay markers
+    verify_p = cam_dir / "nc_verify.json"
+    if verify_p.is_file():
+        try:
+            vdata = json.loads(verify_p.read_text(encoding="utf-8"))
+            out["verify"] = {
+                "status": vdata.get("status"),
+                "engine": vdata.get("engine"),
+                "gouges": vdata.get("gouges") or [],
+                "fixture_collisions": vdata.get("fixture_collisions") or [],
+                "rapids_in_material": vdata.get("rapids_in_material") or [],
+                "max_gouge_mm": vdata.get("max_gouge_mm", 0.0),
+                "max_leftover_mm": vdata.get("max_leftover_mm", 0.0),
+            }
+        except Exception:  # noqa: BLE001
+            out["verify"] = None
+    else:
+        out["verify"] = None
+
     return out
 
 
