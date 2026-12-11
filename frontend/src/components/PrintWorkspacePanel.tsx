@@ -33,6 +33,7 @@ const PROTOCOL_LABEL: Record<string, string> = {
   moonraker: 'Moonraker / Klipper',
   octoprint: 'OctoPrint',
   prusalink: 'PrusaLink',
+  bambu_lan: 'Bambu Lab LAN (FTPS/MQTT)',
   none: 'Geen netwerkkoppeling',
 }
 
@@ -48,9 +49,10 @@ export default function PrintWorkspacePanel({
   const [runs, setRuns] = useState<PrintRunRecord[]>([])
   const [lastExport, setLastExport] = useState<PrintExportResponse | null>(null)
   const [lastSlice, setLastSlice] = useState<PrintSliceResult | null>(null)
-  const [busy, setBusy] = useState<'export' | 'slice' | 'send' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'slice' | 'send' | 'queue' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sendMsg, setSendMsg] = useState<string | null>(null)
+  const [queueMsg, setQueueMsg] = useState<string | null>(null)
   const [startPrint, setStartPrint] = useState(false)
   const [apiKeyOverride, setApiKeyOverride] = useState('')
 
@@ -62,6 +64,7 @@ export default function PrintWorkspacePanel({
     setLastExport(null)
     setLastSlice(null)
     setSendMsg(null)
+    setQueueMsg(null)
     setError(null)
     api.listPrintRuns(jobId).then(setRuns).catch(() => setRuns([]))
   }, [jobId])
@@ -110,7 +113,7 @@ export default function PrintWorkspacePanel({
     try {
       const res = await api.sendToPrinter(jobId, {
         printer_id: selectedPrinter.id,
-        artifact_key: 'gcode',
+        artifact_key: selectedPrinter.network_protocol === 'bambu_lan' ? 'auto' : 'gcode',
         start_print: startPrint,
         api_key_override: apiKeyOverride.trim() || undefined,
       })
@@ -122,10 +125,33 @@ export default function PrintWorkspacePanel({
     }
   }
 
+  const doEnqueue = async () => {
+    setBusy('queue')
+    setError(null)
+    setQueueMsg(null)
+    try {
+      await api.enqueuePrintJob({
+        job_id: jobId,
+        printer_id: selectedPrinter?.id ?? '',
+        filament_id: selectedFilament?.id ?? '',
+        copies: 1,
+        priority: 5,
+        settings: settings as unknown as Record<string, unknown>,
+      })
+      setQueueMsg(`Toegevoegd aan printwachtrij${selectedPrinter ? ` (${selectedPrinter.name})` : ''}.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const hasGcode = Boolean(lastSlice?.output_files?.gcode || runs.some((r) => r.output_files?.gcode))
+  const has3mf = Boolean(lastExport?.threemf_url || lastSlice?.output_files?.threemf || runs.some((r) => r.output_files?.threemf))
   const netProto = selectedPrinter?.network_protocol ?? 'none'
   const netUrl = selectedPrinter?.network_url || selectedPrinter?.prusalink_url || ''
   const hasNetConnector = netProto !== 'none' && Boolean(netUrl)
+  const canSendNow = hasGcode || (netProto === 'bambu_lan' && has3mf)
 
   return (
     <div className="space-y-4">
@@ -145,13 +171,22 @@ export default function PrintWorkspacePanel({
                 : 'Niet geïnstalleerd — ondersteunt OrcaSlicer, PrusaSlicer & CuraEngine (.3MF werkt altijd)'}
             </span>
           </div>
-          <button
-            type="button"
-            className="btn !px-2.5 !py-1 text-xs"
-            onClick={() => navigate('/settings/printers')}
-          >
-            3D-Printers &amp; Filamenten instellen
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className="btn !px-2.5 !py-1 text-xs"
+              onClick={() => navigate('/printers')}
+            >
+              3D-Printer Manager
+            </button>
+            <button
+              type="button"
+              className="btn !px-2.5 !py-1 text-xs"
+              onClick={() => navigate('/settings/printers')}
+            >
+              Printers &amp; Filamenten instellen
+            </button>
+          </div>
         </div>
       </div>
 
@@ -327,6 +362,9 @@ export default function PrintWorkspacePanel({
             <button type="button" className="btn" disabled={!!busy} onClick={() => void doExport()}>
               {busy === 'export' ? 'Exporteren…' : 'Alleen .3MF & .STL exporteren'}
             </button>
+            <button type="button" className="btn border-sky-700/70 text-sky-200" disabled={!!busy} onClick={() => void doEnqueue()}>
+              {busy === 'queue' ? 'Toevoegen…' : '+ In printwachtrij'}
+            </button>
 
             {lastExport && (
               <>
@@ -339,6 +377,15 @@ export default function PrintWorkspacePanel({
               </>
             )}
           </div>
+
+          {queueMsg && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-800/70 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+              <span>✓ {queueMsg}</span>
+              <button type="button" className="btn !px-2 !py-0.5 text-[11px]" onClick={() => navigate('/printers')}>
+                Open Printwachtrij →
+              </button>
+            </div>
+          )}
 
           {/* Latest Slice Summary */}
           {lastSlice && (
@@ -432,11 +479,11 @@ export default function PrintWorkspacePanel({
                     <button
                       type="button"
                       className="btn btn-primary !py-1 text-xs"
-                      disabled={!!busy || !hasGcode}
+                      disabled={!!busy || !canSendNow}
                       title={
-                        hasGcode
-                          ? `Stuur geslicete G-code via ${PROTOCOL_LABEL[netProto]}`
-                          : 'Slice eerst met een lokale CLI-slicer (OrcaSlicer / PrusaSlicer / CuraEngine)'
+                        canSendNow
+                          ? `Stuur bestand via ${PROTOCOL_LABEL[netProto]}`
+                          : 'Slice eerst met een lokale CLI-slicer (of exporteer .3MF voor Bambu LAN)'
                       }
                       onClick={() => void doSendToPrinter()}
                     >

@@ -422,12 +422,22 @@ async def send_to_printer(
     start_print: bool = False,
     api_key_override: str | None = None,
 ) -> PrinterSendResponse:
-    """Upload sliced G-code to a local 3D printer via Moonraker (Klipper), OctoPrint, or PrusaLink."""
+    """Upload sliced G-code / 3MF to a local 3D printer via Moonraker, OctoPrint, PrusaLink, or Bambu LAN."""
     protocol = printer.network_protocol
+    if protocol == "bambu_lan":
+        from app.services.printing.fleet_manager import send_to_bambu_lan
+
+        return await send_to_bambu_lan(
+            printer,
+            file_path,
+            remote_filename=remote_filename,
+            start_print=start_print,
+            api_key_override=api_key_override,
+        )
     base_url = (printer.network_url or printer.prusalink_url or "").strip().rstrip("/")
     if not base_url or protocol == "none":
         raise ValueError(
-            f"Geen netwerkkoppeling (Moonraker / OctoPrint / PrusaLink) geconfigureerd voor {printer.name} (stel in via /settings/printers)"
+            f"Geen netwerkkoppeling (Moonraker / OctoPrint / PrusaLink / Bambu LAN) geconfigureerd voor {printer.name} (stel in via /settings/printers)"
         )
     api_key = (api_key_override or "").strip()
     env_var = printer.network_api_key_env or printer.prusalink_api_key_env

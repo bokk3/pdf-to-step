@@ -49,15 +49,25 @@ Op tabblad **`1 · Model & Printbaarheid`** controleert Chamfer je model determi
 | **Tier 1** *(altijd online)* | `estimator` | Ingebouwde printtijd-, grammen-, meter- en laagschatting + universele **`.3MF`** (millimeterschaal + metadata) & binaire **`.STL`** (`draft` / `standard` / `fine`) — werkt met **elke** slicer. |
 | **Tier 2** *(optioneel gratis CLI)* | `orcaslicer_cli` / `prusaslicer_cli` / `cura_cli` | Detecteert automatisch gratis open-source CLI-slicers (**OrcaSlicer**, **PrusaSlicer** of **CuraEngine**, of via `SLICER_CMD` in `.env`) voor directe G-code en exacte slicertijden. |
 
-### Optionele directe printer-upload (`/settings/printers`)
-Kies per 3D-printer het netwerkprotocol dat bij jouw printer past:
+### Optionele directe printer-upload & vlootbeheer (`/settings/printers` & `/printers`)
+Kies per 3D-printer het lokale netwerkprotocol dat bij jouw printer past (100% lokaal, geen cloud vereist):
 - **Moonraker / Klipper** (`POST /server/files/upload` — Voron, RatRig, Creality K1, Qidi, Sovol, etc.)
 - **OctoPrint** (`POST /api/files/local` — werkt met vrijwel elke Marlin/USB-printer)
 - **PrusaLink** (`PUT /api/v1/files/local/<file>`)
+- **Bambu Lab LAN-mode** (impliciete FTPS poort `990` + lokale MQTT TLS poort `8883` via open-source `paho-mqtt`, met LAN Access Code en serienummer — werkt zonder Bambu Cloud)
 - **Geen** (gewoon `.3MF` / `.STL` / `.GCODE` downloaden voor je eigen slicer of SD/USB).
 
 ---
 
-## 5. Additieve Offerte & Vergelijking met Verspanen
+## 5. Ingebouwde 3D-Printer Manager (`/printers`)
+
+Via **`3D-Printers`** in de bovenbalk open je de live vloot- en wachtrijmanager:
+- **Live telemetrie & veilige bediening:** Parallelle status-polling van alle gekoppelde printers (status, nozzle/bed/kamertemperatuur, voortgang, laagnummer, ETA) + knoppen voor **Pauzeer**, **Hervat** en **Annuleer** (met bevestiging).
+- **Webcam-preview & directe Web-UI link:** Server-side webcam-snapshot proxy (`/api/printers/{id}/camera/snapshot`) zodat API-keys nooit naar de browser lekken, plus een directe link naar Mainsail, Fluidd, OctoPrint of PrusaLink.
+- **Printwachtrij met "Bed leeg?"-veiligheidsdrempel:** Voeg onderdelen (met aantallen en prioriteit) toe aan de wachtrij. Chamfer matcht automatisch compatibele printers (bouwvolume, behuizing, maximale temperatuur) en blokkeert een nieuwe start totdat de operator bevestigt dat het bouwbed leeg is.
+
+---
+
+## 6. Additieve Offerte & Vergelijking met Verspanen
 
 Op tabblad **`Offerte & controle`** berekent Chamfer filament-, machine- en voorbereidingskosten inclusief **automatische bouwplaat-nesting** voor staffels (`1, 5, 10, 25, 50` stuks) — én toont voor elk B-Rep onderdeel een directe **3D-Print vs. CNC vergelijking**.

@@ -153,24 +153,24 @@ const PRINTER_PRESETS: Record<string, Omit<PrinterProfile, 'id'>> = {
     slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'moonraker', network_url: '', network_api_key_env: '',
   },
   bambu_p1s_x1c: {
-    name: 'Bambu Lab P1S / X1C (256×256×256)',
+    name: 'Bambu Lab P1S / X1C (256×256×256 · LAN-mode)',
     manufacturer: 'Bambu Lab',
     kinematics: 'corexy',
     bed_x_mm: 256, bed_y_mm: 256, bed_z_mm: 256,
     nozzle_mm: 0.4, supported_nozzles_mm: [0.2, 0.4, 0.6, 0.8],
     enclosed: true, input_shaper: true, max_nozzle_c: 300, max_bed_c: 110,
     hourly_rate_eur: 2.4, speed_factor: 1.45, setup_minutes: 4,
-    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'none', network_url: '', network_api_key_env: '',
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'bambu_lan', network_url: '', network_api_key_env: 'BAMBU_ACCESS_CODE', bambu_serial: '', camera_url: '', web_ui_url: '',
   },
   bambu_a1_mini: {
-    name: 'Bambu Lab A1 Mini (180×180×180)',
+    name: 'Bambu Lab A1 Mini (180×180×180 · LAN-mode)',
     manufacturer: 'Bambu Lab',
     kinematics: 'bedslinger',
     bed_x_mm: 180, bed_y_mm: 180, bed_z_mm: 180,
     nozzle_mm: 0.4, supported_nozzles_mm: [0.2, 0.4, 0.6, 0.8],
     enclosed: false, input_shaper: true, max_nozzle_c: 300, max_bed_c: 80,
     hourly_rate_eur: 1.5, speed_factor: 1.3, setup_minutes: 4,
-    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'none', network_url: '', network_api_key_env: '',
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'bambu_lan', network_url: '', network_api_key_env: 'BAMBU_ACCESS_CODE', bambu_serial: '', camera_url: '', web_ui_url: '',
   },
   prusa_core_one: {
     name: 'Prusa CORE One (250×220×270)',
@@ -665,10 +665,11 @@ function Printers() {
         <div>
           <h2 className="text-sm font-semibold text-slate-100">Additief · 3D-Printers &amp; Filamenten</h2>
           <p className="text-xs text-slate-400">
-            Merkoafhankelijk: stel elke FDM-printer in (Generic, Voron/Klipper, Bambu, Prusa, Creality…) met optioneel Moonraker, OctoPrint of PrusaLink.
+            Merkoafhankelijk: stel elke FDM-printer in (Generic, Voron/Klipper, Bambu LAN, Prusa, Creality…) met Moonraker, OctoPrint, PrusaLink of Bambu Lab LAN (FTPS/MQTT).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button className="btn" onClick={() => navigate('/printers')}>Open 3D-Printer Manager</button>
           <button className="btn" onClick={load}>Herladen</button>
           <select
             className="sel-input text-xs"
@@ -731,11 +732,26 @@ function Printers() {
                   <option value="moonraker">Moonraker / Klipper</option>
                   <option value="octoprint">OctoPrint</option>
                   <option value="prusalink">PrusaLink</option>
+                  <option value="bambu_lan">Bambu Lab LAN (FTPS / MQTT)</option>
                 </select></label>
-              <label className="col-span-2 block"><span className="field-label">Netwerk URL (bv. http://192.168.1.50)</span>
-                <input className="txt-input w-full text-xs" value={p.network_url || p.prusalink_url || ''} onChange={(e) => upd(i, { network_url: e.target.value })} placeholder="http://192.168.1.x" /></label>
-              <label className="block"><span className="field-label">API-key env-var</span>
-                <input className="txt-input w-full font-mono text-xs" value={p.network_api_key_env || p.prusalink_api_key_env || ''} onChange={(e) => upd(i, { network_api_key_env: e.target.value })} placeholder="PRINTER_API_KEY" /></label>
+              <label className="col-span-2 block">
+                <span className="field-label">
+                  {p.network_protocol === 'bambu_lan' ? 'Printer LAN IP-adres (bv. 192.168.1.50)' : 'Netwerk URL (bv. http://192.168.1.50)'}
+                </span>
+                <input className="txt-input w-full text-xs" value={p.network_url || p.prusalink_url || ''} onChange={(e) => upd(i, { network_url: e.target.value })} placeholder={p.network_protocol === 'bambu_lan' ? '192.168.1.50' : 'http://192.168.1.x'} />
+              </label>
+              <label className="block">
+                <span className="field-label">{p.network_protocol === 'bambu_lan' ? 'Access Code env-var' : 'API-key env-var'}</span>
+                <input className="txt-input w-full font-mono text-xs" value={p.network_api_key_env || p.prusalink_api_key_env || ''} onChange={(e) => upd(i, { network_api_key_env: e.target.value })} placeholder={p.network_protocol === 'bambu_lan' ? 'BAMBU_ACCESS_CODE' : 'PRINTER_API_KEY'} />
+              </label>
+              {p.network_protocol === 'bambu_lan' && (
+                <label className="col-span-2 block"><span className="field-label">Bambu Serienummer (voor LAN MQTT)</span>
+                  <input className="txt-input w-full font-mono text-xs" value={p.bambu_serial || ''} onChange={(e) => upd(i, { bambu_serial: e.target.value })} placeholder="01P00A3B1200123" /></label>
+              )}
+              <label className="col-span-2 block"><span className="field-label">Webcam snapshot URL (optioneel)</span>
+                <input className="txt-input w-full text-xs" value={p.camera_url || ''} onChange={(e) => upd(i, { camera_url: e.target.value })} placeholder="Automatisch voor Moonraker/OctoPrint/PrusaLink" /></label>
+              <label className="col-span-2 block"><span className="field-label">Web-UI URL (Mainsail / Fluidd / OctoPrint)</span>
+                <input className="txt-input w-full text-xs" value={p.web_ui_url || ''} onChange={(e) => upd(i, { web_ui_url: e.target.value })} placeholder="Standaard gelijk aan Netwerk URL" /></label>
             </div>
 
             <div className="flex flex-wrap gap-4 text-xs text-slate-300">

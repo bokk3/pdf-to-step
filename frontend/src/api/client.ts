@@ -490,6 +490,68 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  // ---- 3D Printer Fleet Manager & Print Queue ----
+  getFleetStatus: () => request<FleetStatusResponse>('/api/fleet/status'),
+  controlPrinter: (
+    printerId: string,
+    body: { action: PrinterControlAction; api_key_override?: string },
+  ) =>
+    request<PrinterControlResponse>(`/api/printers/${encodeURIComponent(printerId)}/control`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  setPrinterBedClear: (printerId: string, bed_clear: boolean) =>
+    request<{ printer_id: string; bed_clear: boolean }>(`/api/printers/${encodeURIComponent(printerId)}/bed-clear`, {
+      method: 'POST',
+      body: JSON.stringify({ bed_clear }),
+    }),
+  listPrintQueue: (includeDone = true, pollLive = false) =>
+    request<PrintQueueItemView[]>(
+      `/api/print/queue?include_done=${includeDone ? 'true' : 'false'}&poll_live=${pollLive ? 'true' : 'false'}`,
+    ),
+  enqueuePrintJob: (body: {
+    job_id: string
+    printer_id?: string
+    filament_id?: string
+    copies?: number
+    priority?: number
+    notes?: string
+    settings?: Record<string, unknown>
+  }) =>
+    request<PrintQueueItemView>('/api/print/queue', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  patchPrintQueueItem: (
+    queueId: string,
+    body: {
+      printer_id?: string
+      filament_id?: string
+      copies?: number
+      copies_completed?: number
+      priority?: number
+      status?: PrintQueueStatus
+      notes?: string
+      increment_completed?: boolean
+    },
+  ) =>
+    request<PrintQueueItemView>(`/api/print/queue/${encodeURIComponent(queueId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deletePrintQueueItem: (queueId: string) =>
+    request<{ ok: boolean }>(`/api/print/queue/${encodeURIComponent(queueId)}`, { method: 'DELETE' }),
+  dispatchPrintQueueItem: (
+    queueId: string,
+    body: { printer_id?: string; confirm_bed_clear?: boolean; api_key_override?: string; artifact_key?: string } = {},
+  ) =>
+    request<{ ok: boolean; send: PrinterSendResponse; queue_item: PrintQueueItemView }>(
+      `/api/print/queue/${encodeURIComponent(queueId)}/dispatch`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
 }
 
 /**
@@ -1650,8 +1712,11 @@ export interface SOPRunHistoryItem {
 // ---- Additive / 3D Printing (Vendor-Agnostic FDM) --------------------------------------------------
 export type MeshResolution = 'draft' | 'standard' | 'fine'
 export type SupportMode = 'none' | 'buildplate' | 'everywhere'
-export type PrinterNetworkProtocol = 'none' | 'moonraker' | 'octoprint' | 'prusalink'
+export type PrinterNetworkProtocol = 'none' | 'moonraker' | 'octoprint' | 'prusalink' | 'bambu_lan'
 export type SlicerTier = 'estimator' | 'orcaslicer_cli' | 'prusaslicer_cli' | 'cura_cli'
+export type PrinterState = 'offline' | 'idle' | 'printing' | 'paused' | 'finished' | 'error' | 'unconfigured'
+export type PrinterControlAction = 'pause' | 'resume' | 'cancel'
+export type PrintQueueStatus = 'queued' | 'waiting_bed_clear' | 'printing' | 'completed' | 'failed' | 'cancelled'
 
 export interface PrinterProfile {
   id: string
@@ -1675,6 +1740,9 @@ export interface PrinterProfile {
   network_protocol: PrinterNetworkProtocol
   network_url: string
   network_api_key_env: string
+  bambu_serial?: string
+  camera_url?: string
+  web_ui_url?: string
   prusaslicer_profile?: string
   prusalink_url?: string
   prusalink_api_key_env?: string
@@ -1882,3 +1950,75 @@ export interface PrinterSendResponse {
 }
 
 export type PrusaLinkSendResponse = PrinterSendResponse
+
+export interface PrinterLiveStatus {
+  printer_id: string
+  printer_name: string
+  manufacturer: string
+  protocol: PrinterNetworkProtocol
+  online: boolean
+  state: PrinterState
+  nozzle_temp_c: number | null
+  nozzle_target_c: number | null
+  bed_temp_c: number | null
+  bed_target_c: number | null
+  chamber_temp_c: number | null
+  progress_pct: number | null
+  current_file: string | null
+  elapsed_sec: number | null
+  remaining_sec: number | null
+  layer_current: number | null
+  layer_total: number | null
+  bed_clear: boolean
+  camera_available: boolean
+  camera_snapshot_url: string | null
+  web_ui_url: string | null
+  error: string | null
+  checked_at: string
+}
+
+export interface FleetStatusResponse {
+  printers: PrinterLiveStatus[]
+  summary: Record<string, number>
+  checked_at: string
+}
+
+export interface PrinterControlResponse {
+  ok: boolean
+  printer_id: string
+  protocol: PrinterNetworkProtocol
+  action: PrinterControlAction
+  detail: string
+}
+
+export interface PrinterMatchCandidate {
+  printer_id: string
+  printer_name: string
+  compatible: boolean
+  ready_now: boolean
+  bed_clear: boolean
+  state: PrinterState
+  reasons: string[]
+}
+
+export interface PrintQueueItemView {
+  id: string
+  job_id: string
+  job_filename: string
+  printer_id: string
+  assigned_printer_id: string | null
+  filament_id: string
+  copies: number
+  copies_completed: number
+  priority: number
+  status: PrintQueueStatus
+  settings: Record<string, unknown>
+  notes: string
+  last_error: string | null
+  created_by: string
+  created_at: string
+  updated_at: string
+  compatible_printers: PrinterMatchCandidate[]
+  has_gcode: boolean
+  has_threemf: boolean
+}

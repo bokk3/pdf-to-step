@@ -12,6 +12,7 @@ import AccuracyDashboardPage from './pages/AccuracyDashboardPage'
 import KioskHome from './pages/KioskHome'
 import QcInspectionPage from './pages/QcInspectionPage'
 import FamilyConfiguratorPage from './pages/FamilyConfiguratorPage'
+import PrinterManagerPage from './pages/PrinterManagerPage'
 import { usePath } from './router'
 import './index.css'
 import { initTheme } from './lib/theme'
@@ -21,6 +22,7 @@ initTheme()
 function Root() {
   const path = usePath()
   if (/^\/families\/?$/.test(path)) return <FamilyConfiguratorPage />
+  if (/^\/printers\/?$/.test(path)) return <PrinterManagerPage />
   if (/^\/kiosk\/?$/.test(path)) return <KioskHome />
   const qc = path.match(/^\/jobs\/([a-f0-9]+)\/qc\/?$/)
   if (qc) return <QcInspectionPage jobId={qc[1]} />

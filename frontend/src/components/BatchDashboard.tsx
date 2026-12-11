@@ -170,6 +170,7 @@ export function NavLinks() {
   return (
     <nav className="ml-auto flex items-center gap-1" aria-label="Hoofdnavigatie">
       {link('/', 'Werk')}
+      {link('/printers', '3D-Printers')}
       {link('/templates', 'Sjablonen')}
       {link('/families', 'Productfamilies')}
       {link('/batches', 'Batches')}

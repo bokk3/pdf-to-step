@@ -283,6 +283,32 @@ CREATE TABLE IF NOT EXISTS print_runs (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_print_runs_job ON print_runs(job_id, created_at);
+CREATE TABLE IF NOT EXISTS print_queue (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    printer_id TEXT NOT NULL DEFAULT '',
+    assigned_printer_id TEXT,
+    filament_id TEXT NOT NULL DEFAULT '',
+    copies INTEGER NOT NULL DEFAULT 1,
+    copies_completed INTEGER NOT NULL DEFAULT 0,
+    priority INTEGER NOT NULL DEFAULT 5,
+    status TEXT NOT NULL DEFAULT 'queued',
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    notes TEXT NOT NULL DEFAULT '',
+    last_error TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_print_queue_status ON print_queue(status, priority, created_at);
+CREATE TABLE IF NOT EXISTS printer_bed_states (
+    printer_id TEXT PRIMARY KEY,
+    bed_clear INTEGER NOT NULL DEFAULT 1,
+    last_job_id TEXT,
+    last_queue_id TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 + 3D-print additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -1343,6 +1369,133 @@ class JobStore:
             rows = await cur.fetchall()
         return [_row_to_print_run(r) for r in rows]
 
+    # ---- 3D Printer Manager: Print Queue & Bed Clear Safety States ----------
+
+    async def create_print_queue_item(
+        self,
+        *,
+        job_id: str,
+        printer_id: str,
+        filament_id: str,
+        copies: int,
+        priority: int,
+        settings: dict[str, Any],
+        notes: str,
+        created_by: str,
+    ) -> dict[str, Any]:
+        qid = f"pq_{uuid.uuid4().hex[:12]}"
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO print_queue (id, job_id, printer_id, assigned_printer_id, filament_id, copies, "
+                "copies_completed, priority, status, settings_json, notes, last_error, created_by, created_at, updated_at) "
+                "VALUES (?,?,?,NULL,?,?,0,?,'queued',?,?,NULL,?,?,?)",
+                (
+                    qid,
+                    job_id,
+                    printer_id,
+                    filament_id,
+                    int(copies),
+                    int(priority),
+                    json.dumps(settings, ensure_ascii=False),
+                    notes,
+                    created_by,
+                    now,
+                    now,
+                ),
+            )
+            await db.commit()
+        return await self.get_print_queue_item(qid)  # type: ignore[return-value]
+
+    async def get_print_queue_item(self, queue_id: str) -> dict[str, Any] | None:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM print_queue WHERE id=?", (queue_id,))).fetchone()
+        return _row_to_print_queue(row) if row else None
+
+    async def list_print_queue(self, include_done: bool = True) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            if include_done:
+                sql = (
+                    "SELECT * FROM print_queue ORDER BY "
+                    "CASE status WHEN 'printing' THEN 0 WHEN 'waiting_bed_clear' THEN 1 "
+                    "WHEN 'queued' THEN 2 WHEN 'failed' THEN 3 WHEN 'completed' THEN 4 ELSE 5 END, "
+                    "priority DESC, created_at ASC"
+                )
+                rows = await (await db.execute(sql)).fetchall()
+            else:
+                sql = (
+                    "SELECT * FROM print_queue WHERE status NOT IN ('completed','cancelled') "
+                    "ORDER BY priority DESC, created_at ASC"
+                )
+                rows = await (await db.execute(sql)).fetchall()
+        return [_row_to_print_queue(r) for r in rows]
+
+    async def update_print_queue_item(self, queue_id: str, **fields: Any) -> dict[str, Any] | None:
+        if not fields:
+            return await self.get_print_queue_item(queue_id)
+        if "settings" in fields:
+            fields["settings_json"] = json.dumps(fields.pop("settings"), ensure_ascii=False)
+        fields["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        cols = ", ".join(f"{k}=?" for k in fields)
+        async with self._connect() as db:
+            await db.execute(f"UPDATE print_queue SET {cols} WHERE id=?", (*fields.values(), queue_id))  # noqa: S608
+            await db.commit()
+        return await self.get_print_queue_item(queue_id)
+
+    async def delete_print_queue_item(self, queue_id: str) -> bool:
+        async with self._connect() as db:
+            cur = await db.execute("DELETE FROM print_queue WHERE id=?", (queue_id,))
+            await db.commit()
+            return (cur.rowcount or 0) > 0
+
+    async def get_printer_bed_state(self, printer_id: str) -> dict[str, Any]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (
+                await db.execute("SELECT * FROM printer_bed_states WHERE printer_id=?", (printer_id,))
+            ).fetchone()
+        if not row:
+            return {"printer_id": printer_id, "bed_clear": True, "last_job_id": None, "last_queue_id": None}
+        d = dict(row)
+        d["bed_clear"] = bool(d["bed_clear"])
+        return d
+
+    async def list_printer_bed_states(self) -> dict[str, dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute("SELECT * FROM printer_bed_states")).fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            d = dict(r)
+            d["bed_clear"] = bool(d["bed_clear"])
+            out[d["printer_id"]] = d
+        return out
+
+    async def set_printer_bed_state(
+        self,
+        printer_id: str,
+        *,
+        bed_clear: bool,
+        updated_by: str = "operator",
+        last_job_id: str | None = None,
+        last_queue_id: str | None = None,
+    ) -> dict[str, Any]:
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO printer_bed_states (printer_id, bed_clear, last_job_id, last_queue_id, updated_by, updated_at) "
+                "VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(printer_id) DO UPDATE SET bed_clear=excluded.bed_clear, "
+                "last_job_id=COALESCE(excluded.last_job_id, printer_bed_states.last_job_id), "
+                "last_queue_id=COALESCE(excluded.last_queue_id, printer_bed_states.last_queue_id), "
+                "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+                (printer_id, int(bool(bed_clear)), last_job_id, last_queue_id, updated_by, now),
+            )
+            await db.commit()
+        return await self.get_printer_bed_state(printer_id)
+
 
 def _row_to_accessibility(row) -> dict[str, Any]:
     d = dict(row)
@@ -1437,6 +1590,12 @@ def _row_to_print_run(row) -> dict[str, Any]:
     d["settings"] = json.loads(d.pop("settings_json") or "{}")
     d["output_files"] = json.loads(d.pop("output_files_json") or "{}")
     d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+    return d
+
+
+def _row_to_print_queue(row) -> dict[str, Any]:
+    d = dict(row)
+    d["settings"] = json.loads(d.pop("settings_json") or "{}")
     return d
 
 

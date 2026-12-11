@@ -16,6 +16,12 @@ from app.config import Settings
 from app.main import create_app
 from app.schemas.printing import FilamentProfile, PrintSettings, PrinterProfile
 from app.services.deepseek_client import MockDeepSeekClient
+from app.services.printing.fleet_manager import (
+    _parse_bambu_report,
+    control_printer,
+    match_compatible_printers,
+    poll_printer_status,
+)
 from app.services.printing.mesh_io import (
     export_binary_stl,
     export_threemf,
@@ -358,3 +364,198 @@ def test_end_to_end_mesh_upload_export_slice_quote_and_mode_switch(tmp_path: Pat
             "travel_limits_mm": {"x": 600, "y": 400, "z": 350},
         })
         assert client.put("/api/machines", json=machines).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_fleet_polling_controls_and_bambu_lan(tmp_path: Path):
+    # 1) Moonraker polling + pause control
+    p_moon = PrinterProfile(
+        id="voron", name="Voron 2.4", bed_x_mm=350, bed_y_mm=350, bed_z_mm=330,
+        enclosed=True, network_protocol="moonraker", network_url="http://192.168.1.80:7125",
+    )
+    moon_payload = {
+        "result": {
+            "status": {
+                "extruder": {"temperature": 240.2, "target": 245.0},
+                "heater_bed": {"temperature": 85.0, "target": 85.0},
+                "print_stats": {"state": "printing", "filename": "bracket.gcode", "print_duration": 1800, "info": {"current_layer": 42, "total_layer": 120}},
+                "virtual_sdcard": {"progress": 0.35},
+            }
+        }
+    }
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value.get = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: moon_payload))
+    mock_client.__aenter__.return_value.post = AsyncMock(return_value=MagicMock(status_code=200, text="ok"))
+    with patch("app.services.printing.fleet_manager.httpx.AsyncClient", return_value=mock_client):
+        st = await poll_printer_status(p_moon, bed_clear=False)
+        assert st.online and st.state == "printing"
+        assert st.nozzle_temp_c == 240.2 and st.bed_temp_c == 85.0
+        assert st.progress_pct == 35.0 and st.layer_current == 42 and st.layer_total == 120
+        assert st.camera_available and st.web_ui_url == "http://192.168.1.80:7125"
+
+        ctrl = await control_printer(p_moon, "pause")
+        assert ctrl.ok and ctrl.action == "pause"
+        assert mock_client.__aenter__.return_value.post.call_args.args[0].endswith("/printer/print/pause")
+
+    # 2) OctoPrint polling + cancel control
+    p_octo = PrinterProfile(
+        id="octo", name="Ender Octo", bed_x_mm=220, bed_y_mm=220, bed_z_mm=250,
+        network_protocol="octoprint", network_url="http://192.168.1.70",
+    )
+    octo_printer = MagicMock(status_code=200, json=lambda: {
+        "state": {"flags": {"paused": True}},
+        "temperature": {"tool0": {"actual": 210.0, "target": 210.0}, "bed": {"actual": 60.0, "target": 60.0}},
+    })
+    octo_job = MagicMock(status_code=200, json=lambda: {
+        "job": {"file": {"display": "gear.gcode"}},
+        "progress": {"completion": 62.5, "printTime": 900, "printTimeLeft": 540},
+    })
+    mock_octo = AsyncMock()
+    mock_octo.__aenter__.return_value.get = AsyncMock(side_effect=[octo_printer, octo_job])
+    mock_octo.__aenter__.return_value.post = AsyncMock(return_value=MagicMock(status_code=204, text=""))
+    with patch("app.services.printing.fleet_manager.httpx.AsyncClient", return_value=mock_octo):
+        st_o = await poll_printer_status(p_octo, api_key_override="k")
+        assert st_o.online and st_o.state == "paused" and st_o.current_file == "gear.gcode" and st_o.progress_pct == 62.5
+        ctrl_o = await control_printer(p_octo, "cancel", api_key_override="k")
+        assert ctrl_o.ok
+
+    # 3) Bambu Lab LAN telemetry parser + FTPS/MQTT upload & control
+    p_bambu = PrinterProfile(
+        id="bambu_p1s", name="Bambu P1S", manufacturer="Bambu Lab", bed_x_mm=256, bed_y_mm=256, bed_z_mm=256,
+        enclosed=True, network_protocol="bambu_lan", network_url="192.168.1.55", bambu_serial="01P00A3B1200001",
+    )
+    parsed = _parse_bambu_report(
+        {
+            "print": {
+                "gcode_state": "RUNNING",
+                "nozzle_temper": 255.0,
+                "nozzle_target_temper": 255.0,
+                "bed_temper": 90.0,
+                "bed_target_temper": 90.0,
+                "chamber_temper": 42.0,
+                "mc_percent": 48,
+                "mc_remaining_time": 25,
+                "layer_num": 60,
+                "total_layer_num": 125,
+                "subtask_name": "housing_v2.3mf",
+            }
+        },
+        await poll_printer_status(PrinterProfile(id="bambu_p1s", name="Bambu P1S", bed_x_mm=256, bed_y_mm=256, bed_z_mm=256)),
+    )
+    assert parsed.online and parsed.state == "printing" and parsed.chamber_temp_c == 42.0
+    assert parsed.progress_pct == 48.0 and parsed.remaining_sec == 1500 and parsed.current_file == "housing_v2.3mf"
+
+    threemf = tmp_path / "housing.3mf"
+    threemf.write_bytes(b"PK\x03\x04fake-3mf")
+    with (
+        patch("app.services.printing.fleet_manager._upload_bambu_ftps_sync") as m_ftp,
+        patch("app.services.printing.fleet_manager._bambu_mqtt_request_sync") as m_mqtt,
+    ):
+        res_b = await send_to_printer(
+            p_bambu, threemf, remote_filename="housing.3mf", start_print=True, api_key_override="12345678"
+        )
+        assert res_b.ok and res_b.protocol == "bambu_lan" and res_b.started_print
+        assert m_ftp.called and m_mqtt.called
+        assert m_mqtt.call_args.args[3]["print"]["command"] == "project_file"
+
+        ctrl_b = await control_printer(p_bambu, "pause", api_key_override="12345678")
+        assert ctrl_b.ok and m_mqtt.call_args.args[3]["print"]["command"] == "pause"
+
+    # 4) Auto-printer matching respects enclosure & bed volume
+    asa = FilamentProfile(
+        id="asa", name="ASA", polymer="ASA", density_g_cm3=1.07, cost_eur_kg=30.0,
+        nozzle_temp_c=260, bed_temp_c=100, requires_enclosure=True,
+    )
+    matches = match_compatible_printers(
+        part_bbox_mm=(200.0, 200.0, 50.0),
+        filament=asa,
+        printers=[p_octo, p_moon],
+        statuses_by_id={},
+        bed_states={},
+    )
+    assert matches[0].printer_id == "voron" and matches[0].compatible is True
+    assert any(m.printer_id == "octo" and not m.compatible for m in matches)
+
+
+def test_fleet_queue_bed_clear_gate_and_camera_proxy(tmp_path: Path):
+    from app.schemas.printing import PrinterSendResponse
+
+    with _make_client(tmp_path) as client:
+        # Configure a Moonraker printer
+        r_put = client.put(
+            "/api/printers",
+            json={
+                "schema_version": "1.0",
+                "profiles": [
+                    {
+                        "id": "klipper_1",
+                        "name": "Voron Klipper",
+                        "manufacturer": "Voron",
+                        "kinematics": "corexy",
+                        "bed_x_mm": 300,
+                        "bed_y_mm": 300,
+                        "bed_z_mm": 300,
+                        "nozzle_mm": 0.4,
+                        "enclosed": True,
+                        "max_nozzle_c": 300,
+                        "max_bed_c": 120,
+                        "network_protocol": "moonraker",
+                        "network_url": "http://192.168.1.88:7125",
+                    }
+                ],
+            },
+        )
+        assert r_put.status_code == 200
+
+        # Upload a mesh job and create a fake sliced gcode so dispatch can upload it
+        box = trimesh.creation.box(extents=[40.0, 30.0, 15.0])
+        r_up = client.post("/api/jobs/from-mesh", files={"file": ("clip.stl", trimesh.exchange.stl.export_stl(box), "model/stl")})
+        assert r_up.status_code == 201
+        job_id = r_up.json()["job_id"]
+        gcode_path = tmp_path / "data" / "jobs" / job_id / "print" / "model_print.gcode"
+        gcode_path.parent.mkdir(parents=True, exist_ok=True)
+        gcode_path.write_text("; sliced\nG28\n", encoding="utf-8")
+
+        # Enqueue 2 copies
+        r_q = client.post(
+            "/api/print/queue",
+            json={"job_id": job_id, "printer_id": "klipper_1", "filament_id": "petg", "copies": 2, "priority": 8},
+        )
+        assert r_q.status_code == 200, r_q.text
+        qid = r_q.json()["id"]
+        assert r_q.json()["has_gcode"] is True
+
+        # Mark bed occupied -> dispatch without confirm_bed_clear MUST be blocked with HTTP 409
+        r_occ = client.post("/api/printers/klipper_1/bed-clear", json={"bed_clear": False})
+        assert r_occ.status_code == 200 and r_occ.json()["bed_clear"] is False
+        r_blocked = client.post(f"/api/print/queue/{qid}/dispatch", json={"confirm_bed_clear": False})
+        assert r_blocked.status_code == 409
+
+        # Confirm bed clear -> dispatch succeeds, starts print, marks bed occupied again
+        mock_send = AsyncMock(
+            return_value=PrinterSendResponse(
+                ok=True, protocol="moonraker", printer_id="klipper_1",
+                printer_name="Voron Klipper", remote_filename="clip.gcode",
+                started_print=True, detail="Uploaded",
+            )
+        )
+        with patch("app.api.printing.send_to_printer", mock_send):
+            r_go = client.post(f"/api/print/queue/{qid}/dispatch", json={"confirm_bed_clear": True})
+            assert r_go.status_code == 200, r_go.text
+            assert r_go.json()["queue_item"]["status"] == "printing"
+
+        # Mark copy 1/2 done -> moves to waiting_bed_clear
+        r_c1 = client.patch(f"/api/print/queue/{qid}", json={"increment_completed": True})
+        assert r_c1.status_code == 200
+        assert r_c1.json()["copies_completed"] == 1
+        assert r_c1.json()["status"] == "waiting_bed_clear"
+
+        # Mark copy 2/2 done -> completed
+        r_c2 = client.patch(f"/api/print/queue/{qid}", json={"increment_completed": True})
+        assert r_c2.status_code == 200 and r_c2.json()["status"] == "completed"
+
+        # Webcam snapshot proxy endpoint
+        mock_cam = AsyncMock(return_value=(b"\xff\xd8\xff\xe0JPEG", "image/jpeg"))
+        with patch("app.api.printing.fetch_camera_snapshot", mock_cam):
+            r_cam = client.get("/api/printers/klipper_1/camera/snapshot")
+            assert r_cam.status_code == 200 and r_cam.headers["content-type"] == "image/jpeg"
