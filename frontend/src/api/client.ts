@@ -192,6 +192,12 @@ export const api = {
   runGoldenBench: (few_shot: string[]) =>
     request<{ run_id: string; status: string }>('/api/benchmarks/run-golden', { method: 'POST', body: JSON.stringify({ few_shot }) }),
   benchStatus: (runId: string) => request<{ run_id: string; status: string; report?: unknown }>(`/api/benchmarks/${runId}`),
+  // ---- v6.5 Closed-Loop Shopfloor Calibration ---------------------------------------------------------
+  getCalibrationDashboard: (days = 90) => request<CalibrationDashboard>(`/api/calibration/dashboard?days=${days}`),
+  logCycleTime: (body: CycleTimeLogCreate) =>
+    request<CycleTimeLogRecord>('/api/calibration/cycle-logs', { method: 'POST', body: JSON.stringify(body) }),
+  applyCalibration: (body: CalibrationApplyRequest) =>
+    request<CalibrationAuditRecord>('/api/calibration/apply', { method: 'POST', body: JSON.stringify(body) }),
   reextract: (id: string, hint: string) =>
     request<{ job_id: string; status: string }>(`/api/jobs/${id}/reextract`, {
       method: 'POST',
@@ -2060,4 +2066,115 @@ export interface PrintQueueItemView {
   compatible_printers: PrinterMatchCandidate[]
   has_gcode: boolean
   has_threemf: boolean
+}
+
+// ---- v6.5 Closed-Loop Shopfloor Calibration ---------------------------------------------------------
+export interface CycleTimeLogCreate {
+  job_id: string
+  cam_task_id?: string | null
+  setup_index?: number
+  machine_class: 'lathe_2ax' | 'mill_3ax' | 'mill_5ax' | 'turnmill_cy'
+  material_group: 'aluminum' | 'steel' | 'stainless' | 'plastic' | 'brass_copper'
+  estimated_cycle_sec: number
+  actual_cycle_sec: number
+  actual_setup_min?: number | null
+  notes?: string
+}
+
+export interface CycleTimeLogRecord {
+  id: string
+  job_id: string
+  job_filename: string | null
+  cam_task_id: string | null
+  setup_index: number
+  machine_class: string
+  material_group: string
+  estimated_cycle_sec: number
+  actual_cycle_sec: number
+  actual_setup_min: number | null
+  ratio: number
+  error_pct: number
+  operator: string
+  notes: string
+  recorded_at: string
+}
+
+export interface CycleGroupStat {
+  machine_class: string
+  material_group: string
+  sample_count: number
+  mean_ratio: number
+  median_ratio: number
+  mean_error_pct: number
+  avg_estimated_min: number
+  avg_actual_min: number
+  avg_setup_min: number | null
+}
+
+export interface QCDriftStat {
+  material_group: string
+  feature_category: 'hole_fit' | 'pocket_wall' | 'outer_contour' | 'depth_z'
+  label: string
+  sample_count: number
+  mean_bias_um: number
+  std_um: number
+  cpk: number | null
+  pass_rate: number
+}
+
+export interface CalibrationProposal {
+  proposal_id: string
+  category: 'quoting_buffer' | 'quoting_machinability' | 'quoting_setup' | 'sop_finish' | 'sop_ream'
+  severity: 'info' | 'recommended' | 'high'
+  title: string
+  target_kind: 'quoting_v2' | 'sop_recipe'
+  target_id: string
+  parameter_path: string
+  current_value: unknown
+  proposed_value: unknown
+  unit: string
+  sample_count: number
+  rationale: string
+}
+
+export interface CalibrationApplyRequest {
+  proposal_id: string
+  target_kind: 'quoting_v2' | 'sop_recipe'
+  target_id: string
+  parameter_path: string
+  new_value: unknown
+  sample_count: number
+  rationale: string
+}
+
+export interface CalibrationAuditRecord {
+  id: string
+  proposal_id: string
+  target_kind: string
+  target_id: string
+  parameter_path: string
+  old_value: unknown
+  new_value: unknown
+  sample_count: number
+  rationale: string
+  applied_by: string
+  applied_at: string
+}
+
+export interface CalibrationDashboard {
+  summary: {
+    days: number
+    cycle_log_count: number
+    overall_cycle_error_pct: number | null
+    current_shopfloor_buffer: number
+    qc_measurement_count: number
+    overall_qc_pass_rate: number | null
+    proposal_count: number
+    applied_count: number
+  }
+  cycle_stats: CycleGroupStat[]
+  qc_drift: QCDriftStat[]
+  proposals: CalibrationProposal[]
+  recent_cycle_logs: CycleTimeLogRecord[]
+  audit_log: CalibrationAuditRecord[]
 }

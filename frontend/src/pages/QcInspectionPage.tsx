@@ -41,6 +41,10 @@ export default function QcInspectionPage({ jobId }: { jobId: string }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [cycEstMin, setCycEstMin] = useState('')
+  const [cycActMin, setCycActMin] = useState('')
+  const [cycSetupMin, setCycSetupMin] = useState('')
+  const [cycSaving, setCycSaving] = useState(false)
 
   const hydrateSession = (detail: QCSessionDetail) => {
     setActive(detail)
@@ -403,6 +407,89 @@ export default function QcInspectionPage({ jobId }: { jobId: string }) {
                 onClick={() => void saveAll()}
               >
                 {busy ? 'Opslaan…' : 'Alles opslaan & eindoordeel bijwerken'}
+              </button>
+            </section>
+
+            <section className="panel flex flex-wrap items-end gap-3 p-4">
+              <div className="w-full text-xs font-semibold uppercase tracking-wide text-slate-400">
+                Closed-loop terugkoppeling (v6.5) — Werkelijke machinetijd loggen
+              </div>
+              <label className="w-36">
+                <span className="field-label">Geschat (min)</span>
+                <input
+                  className="txt-input min-h-[44px] w-full font-mono text-base"
+                  value={cycEstMin}
+                  onChange={(e) => setCycEstMin(e.target.value)}
+                  placeholder="bv. 12"
+                />
+              </label>
+              <label className="w-36">
+                <span className="field-label">Werkelijk (min)</span>
+                <input
+                  className="txt-input min-h-[44px] w-full font-mono text-base"
+                  value={cycActMin}
+                  onChange={(e) => setCycActMin(e.target.value)}
+                  placeholder="bv. 14.5"
+                />
+              </label>
+              <label className="w-40">
+                <span className="field-label">Omsteltijd (min, opt.)</span>
+                <input
+                  className="txt-input min-h-[44px] w-full font-mono text-base"
+                  value={cycSetupMin}
+                  onChange={(e) => setCycSetupMin(e.target.value)}
+                  placeholder="bv. 30"
+                />
+              </label>
+              <button
+                className="btn min-h-[44px] px-4 text-sm font-semibold"
+                disabled={cycSaving || !cycEstMin.trim() || !cycActMin.trim()}
+                onClick={async () => {
+                  const est = Number(cycEstMin.replace(',', '.'))
+                  const act = Number(cycActMin.replace(',', '.'))
+                  const setup = cycSetupMin.trim() ? Number(cycSetupMin.replace(',', '.')) : null
+                  if (!Number.isFinite(est) || est <= 0 || !Number.isFinite(act) || act <= 0) {
+                    setErr('Vul geldige cyclustijden (> 0 min) in.')
+                    return
+                  }
+                  setCycSaving(true)
+                  setErr(null)
+                  try {
+                    const matRaw = (plan?.material ?? '').toLowerCase()
+                    const matGrp = matRaw.includes('rvs') || matRaw.includes('316') || matRaw.includes('304')
+                      ? 'stainless'
+                      : matRaw.includes('staal') || matRaw.includes('s355') || matRaw.includes('c45') || matRaw.includes('42crmo')
+                        ? 'steel'
+                        : matRaw.includes('pom') || matRaw.includes('kunststof')
+                          ? 'plastic'
+                          : 'aluminum'
+                    await api.logCycleTime({
+                      job_id: jobId,
+                      machine_class: 'mill_3ax',
+                      material_group: matGrp,
+                      estimated_cycle_sec: Math.round(est * 60),
+                      actual_cycle_sec: Math.round(act * 60),
+                      actual_setup_min: setup != null && Number.isFinite(setup) ? setup : null,
+                      notes: `QC sessie ${active.serial_number}`,
+                    })
+                    setCycEstMin('')
+                    setCycActMin('')
+                    setCycSetupMin('')
+                    setMsg('Werkelijke cyclustijd gelogd voor v6.5 werkplaats-kalibratie.')
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : String(e))
+                  } finally {
+                    setCycSaving(false)
+                  }
+                }}
+              >
+                {cycSaving ? 'Opslaan…' : 'Cyclustijd loggen'}
+              </button>
+              <button
+                className="btn ml-auto min-h-[44px] px-3 text-xs text-sky-300"
+                onClick={() => navigate('/accuracy')}
+              >
+                Naar kalibratie →
               </button>
             </section>
           </>

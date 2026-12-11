@@ -309,6 +309,36 @@ CREATE TABLE IF NOT EXISTS printer_bed_states (
     updated_by TEXT,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shopfloor_cycle_logs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    cam_task_id TEXT REFERENCES cam_tasks(id) ON DELETE SET NULL,
+    setup_index INTEGER NOT NULL DEFAULT 1,
+    machine_class TEXT NOT NULL DEFAULT 'mill_3ax',
+    material_group TEXT NOT NULL DEFAULT 'aluminum',
+    estimated_cycle_sec REAL NOT NULL,
+    actual_cycle_sec REAL NOT NULL,
+    actual_setup_min REAL,
+    operator TEXT NOT NULL DEFAULT 'operator',
+    notes TEXT NOT NULL DEFAULT '',
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cycle_logs_recorded ON shopfloor_cycle_logs(recorded_at);
+CREATE INDEX IF NOT EXISTS idx_cycle_logs_job ON shopfloor_cycle_logs(job_id, recorded_at);
+CREATE TABLE IF NOT EXISTS calibration_audit_log (
+    id TEXT PRIMARY KEY,
+    proposal_id TEXT NOT NULL,
+    target_kind TEXT NOT NULL,             -- quoting_v2 | sop_recipe
+    target_id TEXT NOT NULL,               -- e.g. 'quoting_rates_v2.json' or 'sop_alu_std'
+    parameter_path TEXT NOT NULL,          -- e.g. 'cam_verified_shopfloor_buffer' or 'steps.outer_perimeter_finish.spring_pass'
+    old_value_json TEXT NOT NULL,
+    new_value_json TEXT NOT NULL,
+    sample_count INTEGER NOT NULL DEFAULT 0,
+    rationale TEXT NOT NULL DEFAULT '',
+    applied_by TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cal_audit_time ON calibration_audit_log(applied_at);
 """
 JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 + 3D-print additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
@@ -1496,6 +1526,126 @@ class JobStore:
             await db.commit()
         return await self.get_printer_bed_state(printer_id)
 
+    # ---- v6.5 Closed-Loop Shopfloor Calibration -----------------------------
+
+    async def add_cycle_log(
+        self,
+        *,
+        job_id: str,
+        estimated_cycle_sec: float,
+        actual_cycle_sec: float,
+        setup_index: int = 1,
+        cam_task_id: str | None = None,
+        machine_class: str = "mill_3ax",
+        material_group: str = "aluminum",
+        actual_setup_min: float | None = None,
+        operator: str = "operator",
+        notes: str = "",
+        recorded_at: str | None = None,
+    ) -> dict[str, Any]:
+        cid = "cyc_" + uuid.uuid4().hex[:12]
+        ts = recorded_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO shopfloor_cycle_logs (id, job_id, cam_task_id, setup_index, machine_class, "
+                "material_group, estimated_cycle_sec, actual_cycle_sec, actual_setup_min, operator, notes, recorded_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    cid,
+                    job_id,
+                    cam_task_id,
+                    int(setup_index),
+                    machine_class,
+                    material_group,
+                    float(estimated_cycle_sec),
+                    float(actual_cycle_sec),
+                    float(actual_setup_min) if actual_setup_min is not None else None,
+                    operator,
+                    notes,
+                    ts,
+                ),
+            )
+            await db.commit()
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM shopfloor_cycle_logs WHERE id=?", (cid,))).fetchone()
+        return dict(row) if row else {"id": cid}
+
+    async def list_cycle_logs(self, *, days: int = 90, limit: int = 500) -> list[dict[str, Any]]:
+        cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max(1, days) * 86400))
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT c.*, j.filename AS job_filename FROM shopfloor_cycle_logs c "
+                "LEFT JOIN jobs j ON j.id = c.job_id "
+                "WHERE c.recorded_at >= ? ORDER BY c.recorded_at DESC LIMIT ?",
+                (cutoff, limit),
+            )).fetchall()
+        return [dict(r) for r in rows]
+
+    async def list_qc_measurements_for_calibration(self, *, days: int = 90, limit: int = 5000) -> list[dict[str, Any]]:
+        cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max(1, days) * 86400))
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT m.id, m.session_id, m.balloon_id, m.feature_id, m.nominal_mm, m.min_mm, m.max_mm, "
+                "m.measured_mm, m.instrument, m.status, m.recorded_at, s.job_id, j.current_version, j.filename "
+                "FROM qc_measurements m "
+                "JOIN qc_sessions s ON s.id = m.session_id "
+                "JOIN jobs j ON j.id = s.job_id "
+                "WHERE m.measured_mm IS NOT NULL AND m.nominal_mm IS NOT NULL AND m.recorded_at >= ? "
+                "ORDER BY m.recorded_at DESC LIMIT ?",
+                (cutoff, limit),
+            )).fetchall()
+        return [dict(r) for r in rows]
+
+    async def add_calibration_audit(
+        self,
+        *,
+        proposal_id: str,
+        target_kind: str,
+        target_id: str,
+        parameter_path: str,
+        old_value: Any,
+        new_value: Any,
+        sample_count: int,
+        rationale: str,
+        applied_by: str,
+        applied_at: str | None = None,
+    ) -> dict[str, Any]:
+        aid = "cal_" + uuid.uuid4().hex[:12]
+        ts = applied_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO calibration_audit_log (id, proposal_id, target_kind, target_id, parameter_path, "
+                "old_value_json, new_value_json, sample_count, rationale, applied_by, applied_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    aid,
+                    proposal_id,
+                    target_kind,
+                    target_id,
+                    parameter_path,
+                    json.dumps(old_value, ensure_ascii=False),
+                    json.dumps(new_value, ensure_ascii=False),
+                    int(sample_count),
+                    rationale,
+                    applied_by,
+                    ts,
+                ),
+            )
+            await db.commit()
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute("SELECT * FROM calibration_audit_log WHERE id=?", (aid,))).fetchone()
+        return _row_to_cal_audit(row) if row else {"id": aid}
+
+    async def list_calibration_audits(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            rows = await (await db.execute(
+                "SELECT * FROM calibration_audit_log ORDER BY applied_at DESC LIMIT ?", (limit,)
+            )).fetchall()
+        return [_row_to_cal_audit(r) for r in rows]
+
 
 def _row_to_accessibility(row) -> dict[str, Any]:
     d = dict(row)
@@ -1596,6 +1746,13 @@ def _row_to_print_run(row) -> dict[str, Any]:
 def _row_to_print_queue(row) -> dict[str, Any]:
     d = dict(row)
     d["settings"] = json.loads(d.pop("settings_json") or "{}")
+    return d
+
+
+def _row_to_cal_audit(row) -> dict[str, Any]:
+    d = dict(row)
+    d["old_value"] = json.loads(d.pop("old_value_json") or "null")
+    d["new_value"] = json.loads(d.pop("new_value_json") or "null")
     return d
 
 
