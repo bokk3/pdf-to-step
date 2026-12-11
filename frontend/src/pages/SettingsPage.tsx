@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { api, validationLines, type LatheProfile, type MachineProfile, type ShopRates, type ViseSpec } from '../api/client'
+import { api, validationLines, type LatheProfile, type MachineProfile, type PrinterProfile, type ShopRates, type ViseSpec } from '../api/client'
 import { PageHeader } from '../components/BatchDashboard'
 import IntegrationsSettings from '../components/IntegrationsSettings'
 import { navigate } from '../router'
 
-type Tab = 'machines' | 'vises' | 'rates' | 'integrations'
+type Tab = 'machines' | 'printers' | 'vises' | 'rates' | 'integrations'
 
-/** v2.0–v5.0 settings: CNC machine profiles, workshop vises, shop rates, and CNC/ERP integrations. */
+/** v2.0–v6.x settings: CNC machine profiles, 3D printers, workshop vises, shop rates, and CNC/ERP integrations. */
 export default function SettingsPage({ tab }: { tab: Tab }) {
   return (
     <div className="flex h-full flex-col">
@@ -15,6 +15,7 @@ export default function SettingsPage({ tab }: { tab: Tab }) {
         {(
           [
             ['machines', 'Machineprofielen'],
+            ['printers', '3D-Printers'],
             ['vises', 'Bankschroeven'],
             ['rates', 'Tarieven'],
             ['integrations', 'Integraties & CAM'],
@@ -26,7 +27,7 @@ export default function SettingsPage({ tab }: { tab: Tab }) {
         <button className="btn" onClick={() => navigate('/tools')}>Gereedschap</button>
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
-        {tab === 'machines' ? <Machines /> : tab === 'vises' ? <Vises /> : tab === 'rates' ? <Rates /> : <IntegrationsSettings />}
+        {tab === 'machines' ? <Machines /> : tab === 'printers' ? <Printers /> : tab === 'vises' ? <Vises /> : tab === 'rates' ? <Rates /> : <IntegrationsSettings />}
       </div>
     </div>
   )
@@ -385,6 +386,154 @@ function Rates() {
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary" onClick={() => void save()}>Opslaan</button>
         {msg && <p className={`w-full text-sm ${msg.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{msg.text}</p>}
+      </div>
+    </div>
+  )
+}
+
+function Printers() {
+  const [profiles, setProfiles] = useState<PrinterProfile[] | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = () => {
+    setMsg(null)
+    api
+      .getPrinters()
+      .then((lib) => setProfiles(lib.profiles))
+      .catch((e: Error) => {
+        setProfiles([])
+        setMsg({ ok: false, text: `Kan /api/printers niet laden: ${e.message}` })
+      })
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  const upd = (i: number, patch: Partial<PrinterProfile>) => {
+    if (!profiles) return
+    setProfiles(profiles.map((p, j) => (j === i ? { ...p, ...patch } : p)))
+  }
+
+  const addPrinter = () => {
+    if (!profiles) return
+    setProfiles([
+      ...profiles,
+      {
+        id: `fdm_printer_${profiles.length + 1}`,
+        name: 'Nieuwe FDM 3D-Printer',
+        manufacturer: 'Prusa Research',
+        kinematics: 'corexy',
+        bed_x_mm: 250,
+        bed_y_mm: 220,
+        bed_z_mm: 250,
+        nozzle_mm: 0.4,
+        supported_nozzles_mm: [0.25, 0.4, 0.6, 0.8],
+        enclosed: true,
+        input_shaper: true,
+        max_nozzle_c: 290,
+        max_bed_c: 120,
+        hourly_rate_eur: 2.2,
+        speed_factor: 1.2,
+        setup_minutes: 5,
+        prusaslicer_profile: '',
+        gcode_flavor: 'bgcode',
+        prusalink_url: '',
+        prusalink_api_key_env: '',
+      },
+    ])
+  }
+
+  const save = async () => {
+    if (!profiles) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const saved = await api.putPrinters({ schema_version: '1.0', profiles })
+      setProfiles(saved.profiles)
+      setMsg({ ok: true, text: `${saved.profiles.length} 3D-printerprofiel(en) opgeslagen in data/config/printers.json` })
+    } catch (e) {
+      setMsg({ ok: false, text: validationLines(e).join(' · ') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (profiles === null) return <p className="text-sm text-slate-500">3D-printers laden…</p>
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-100">FDM 3D-Printers (data/config/printers.json)</h2>
+          <p className="text-xs text-slate-400">
+            Gebruikt voor bouwvolume-controle, auto-oriëntatie, PrusaSlicer CLI, PrusaLink-upload en 3D-print offertes.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn" onClick={load}>Herladen</button>
+          <button className="btn" onClick={addPrinter}>+ 3D-Printer</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            {busy ? 'Opslaan…' : 'Opslaan'}
+          </button>
+        </div>
+      </div>
+
+      {msg && (
+        <div className={`rounded-md border px-3 py-2 text-xs ${msg.ok ? 'border-emerald-700/70 bg-emerald-500/10 text-emerald-200' : 'border-rose-700/70 bg-rose-500/10 text-rose-200'}`}>
+          {msg.text}
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {profiles.map((p, i) => (
+          <section key={`${p.id}-${i}`} className="panel p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input className="txt-input w-44 font-mono text-xs" value={p.id} onChange={(e) => upd(i, { id: e.target.value })} placeholder="id" />
+                <input className="txt-input w-56 font-semibold" value={p.name} onChange={(e) => upd(i, { name: e.target.value })} placeholder="Naam" />
+              </div>
+              <button className="btn btn-danger !px-2 text-xs" onClick={() => setProfiles(profiles.filter((_, j) => j !== i))}>
+                Verwijder
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+              <label className="block"><span className="field-label">Bed X (mm)</span>
+                <input type="number" className="num-input w-full" value={p.bed_x_mm} onChange={(e) => upd(i, { bed_x_mm: Number(e.target.value) || 200 })} /></label>
+              <label className="block"><span className="field-label">Bed Y (mm)</span>
+                <input type="number" className="num-input w-full" value={p.bed_y_mm} onChange={(e) => upd(i, { bed_y_mm: Number(e.target.value) || 200 })} /></label>
+              <label className="block"><span className="field-label">Bed Z (mm)</span>
+                <input type="number" className="num-input w-full" value={p.bed_z_mm} onChange={(e) => upd(i, { bed_z_mm: Number(e.target.value) || 200 })} /></label>
+              <label className="block"><span className="field-label">Nozzle (mm)</span>
+                <input type="number" step={0.05} className="num-input w-full" value={p.nozzle_mm} onChange={(e) => upd(i, { nozzle_mm: Number(e.target.value) || 0.4 })} /></label>
+              <label className="block"><span className="field-label">Uurtarief (€/u)</span>
+                <input type="number" step={0.1} className="num-input w-full" value={p.hourly_rate_eur} onChange={(e) => upd(i, { hourly_rate_eur: Number(e.target.value) || 0 })} /></label>
+              <label className="block"><span className="field-label">Snelheidsfactor</span>
+                <input type="number" step={0.05} className="num-input w-full" value={p.speed_factor} onChange={(e) => upd(i, { speed_factor: Number(e.target.value) || 1 })} /></label>
+              <label className="block"><span className="field-label">Max nozzle (°C)</span>
+                <input type="number" className="num-input w-full" value={p.max_nozzle_c} onChange={(e) => upd(i, { max_nozzle_c: Number(e.target.value) || 280 })} /></label>
+              <label className="block"><span className="field-label">Max bed (°C)</span>
+                <input type="number" className="num-input w-full" value={p.max_bed_c} onChange={(e) => upd(i, { max_bed_c: Number(e.target.value) || 100 })} /></label>
+              <label className="col-span-2 block"><span className="field-label">PrusaLink URL (optioneel, bv. http://192.168.1.50)</span>
+                <input className="txt-input w-full text-xs" value={p.prusalink_url} onChange={(e) => upd(i, { prusalink_url: e.target.value })} placeholder="http://192.168.1.x" /></label>
+              <label className="col-span-2 block"><span className="field-label">PrusaLink API-key env-var (optioneel)</span>
+                <input className="txt-input w-full font-mono text-xs" value={p.prusalink_api_key_env} onChange={(e) => upd(i, { prusalink_api_key_env: e.target.value })} placeholder="PRUSALINK_API_KEY" /></label>
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs text-slate-300">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" className="accent-sky-500" checked={p.enclosed} onChange={(e) => upd(i, { enclosed: e.target.checked })} />
+                Gesloten behuizing (geschikt voor ASA / ABS / PC)
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" className="accent-sky-500" checked={p.input_shaper} onChange={(e) => upd(i, { input_shaper: e.target.checked })} />
+                Input Shaper
+              </label>
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   )

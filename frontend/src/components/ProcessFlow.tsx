@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type CAMTaskRecord, type CamProgress } from '../api/client'
+import { api, type CAMTaskRecord, type CamProgress, type PrintRunRecord } from '../api/client'
 import { fmtDuration, ncCheckLine } from '../lib/heidenhain'
 import type { JobSummary, PipelineEvent } from '../types/partSpec'
 
@@ -42,16 +42,24 @@ export default function ProcessFlow({ job, events, onNavigate }: {
   onNavigate?: (tab: Tab) => void
 }) {
   const [tasks, setTasks] = useState<CAMTaskRecord[]>([])
+  const [printRuns, setPrintRuns] = useState<PrintRunRecord[]>([])
   const [progress, setProgress] = useState<CamProgress | null>(null)
   const [now, setNow] = useState(() => Date.now() / 1000)
+  const isPrint = job.manufacturing_mode === 'fdm_print'
 
   useEffect(() => {
     let stop = false
+    if (isPrint) {
+      const load = () => api.listPrintRuns(job.job_id).then((r) => { if (!stop) setPrintRuns(r) }).catch(() => {})
+      load()
+      const id = window.setInterval(load, 4000)
+      return () => { stop = true; window.clearInterval(id) }
+    }
     const load = () => api.listCamTasks(job.job_id).then((t) => { if (!stop) setTasks(t) }).catch(() => {})
     load()
     const id = window.setInterval(load, 3000)
     return () => { stop = true; window.clearInterval(id) }
-  }, [job.job_id])
+  }, [job.job_id, isPrint])
 
   const task = lastTask(tasks)
   useEffect(() => {
@@ -72,6 +80,54 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     const st = job.status
     const failed = st === 'failed'
     const lastStage = events.length ? events[events.length - 1].stage : ''
+
+    if (isPrint) {
+      const isMesh = (job.input_mode ?? '') === 'mesh' || /\.(stl|3mf)$/i.test(job.filename)
+      const latestRun = printRuns[0] ?? null
+      const ready = st === 'ready'
+      const printNodes: FlowNode[] = [
+        {
+          key: 'in',
+          label: isMesh ? 'Mesh inlezen' : 'Model inlezen',
+          icon: '📦',
+          state: failed ? 'failed' : ready ? 'done' : 'active',
+          sub: isMesh ? 'STL / 3MF (geen AI)' : 'PDF / STEP → 3D',
+          tab: 'drawing',
+        },
+        {
+          key: 'dfm',
+          label: 'Printbaarheid',
+          icon: '🔍',
+          state: ready ? 'done' : 'pending',
+          sub: ready ? 'overhang & oriëntatie' : 'na 3D-model',
+          tab: 'drawing',
+        },
+        {
+          key: 'slice',
+          label: 'Slicen & 3MF',
+          icon: '🧵',
+          state: latestRun ? 'done' : ready ? 'waiting' : 'pending',
+          sub: latestRun
+            ? `${latestRun.tier === 'prusaslicer_cli' ? 'G-code' : '3MF/STL'} · ${Math.round(latestRun.estimated_time_min)} min · ${latestRun.estimated_grams.toFixed(0)} g`
+            : 'kies printer & filament',
+          tab: 'cam',
+        },
+        {
+          key: 'quote',
+          label: 'Naar Prusa',
+          icon: '🖨️',
+          state: latestRun ? 'done' : 'pending',
+          sub: latestRun
+            ? latestRun.output_files?.gcode
+              ? 'G-code / PrusaLink klaar'
+              : '3MF openen in PrusaSlicer'
+            : '3MF / PrusaLink',
+          tab: 'cam',
+        },
+      ]
+      return printNodes
+    }
+
     const order = [READ_STAGES, SPEC_STAGES, CAD_STAGES, CHECK_STAGES]
     const curIdx = st === 'ready' ? 4 : order.findIndex((g) => g.includes(failed ? lastStage : st))
     const failIdx = failed ? Math.max(0, order.findIndex((g) => g.includes(lastStage))) : -1
@@ -134,7 +190,7 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     out.push({ key: 'tnc', label: 'Naar de TNC', icon: '🏭', state: ready ? 'done' : ncState === 'skipped' ? 'waiting' : 'pending',
       sub: ready ? `${task?.nc_filename ?? ''} · simuleer eerst` : ncState === 'skipped' ? 'post vanuit Fusion' : 'Heidenhain .h', tab: 'cam' })
     return out
-  }, [job, events, task, progress])
+  }, [job, events, task, progress, isPrint, printRuns])
 
   return (
     <section className="panel overflow-hidden" aria-label="Procesflow">

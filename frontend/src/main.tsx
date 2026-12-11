@@ -36,8 +36,8 @@ function Root() {
   const tpl = path.match(/^\/templates(?:\/([a-z0-9_-]+))?\/?$/)
   if (tpl) return <TemplatesPage templateId={tpl[1] ?? null} />
   if (/^\/accuracy\/?$/.test(path)) return <AccuracyDashboardPage />
-  const settings = path.match(/^\/settings(?:\/(vises|machines|rates|integrations))?\/?$/)
-  if (settings) return <SettingsPage tab={(settings[1] as 'vises' | 'machines' | 'rates' | 'integrations') ?? 'machines'} />
+  const settings = path.match(/^\/settings(?:\/(vises|machines|printers|rates|integrations))?\/?$/)
+  if (settings) return <SettingsPage tab={(settings[1] as 'vises' | 'machines' | 'printers' | 'rates' | 'integrations') ?? 'machines'} />
   return <App />
 }
 

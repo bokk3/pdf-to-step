@@ -5,6 +5,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery'
 interface Props {
   /** desktop shows the blank-part entry in the '+ Nieuw onderdeel' menu instead */
   showBlank?: boolean
+  defaultMode?: 'cnc' | 'fdm_print'
   onUploaded: (jobId: string) => void
 }
 
@@ -14,6 +15,7 @@ const KIND_LABEL: Record<UploadKind, string> = {
   pdf: 'PDF-tekening',
   dxf: 'DXF (lagen, geen AI)',
   step: 'STEP-model (geen AI)',
+  mesh: '3D-mesh STL/3MF (3D-print)',
   sketch: 'A4-schetsfoto',
   image: 'afbeelding',
 }
@@ -47,7 +49,7 @@ function loadImageMode(): ImageUploadMode {
 }
 
 /** PDF drawings, screenshots/images (auto or as PDF), layered DXF, STEP models and A4 sketch photos. */
-export default function UploadDropzone({ onUploaded, showBlank = true }: Props) {
+export default function UploadDropzone({ onUploaded, showBlank = true, defaultMode = 'cnc' }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -71,7 +73,7 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
       setError(null)
       const kind = uploadKind(file)
       if (!kind) {
-        setError('Ondersteund: PDF, DXF, STEP / STP of een afbeelding/screenshot (PNG, JPEG, WebP, BMP)')
+        setError('Ondersteund: PDF, DXF, STEP/STP, STL/3MF of een afbeelding/screenshot (PNG, JPEG, WebP, BMP)')
         return
       }
       const effectiveMode = forcedImageMode ?? imageMode
@@ -85,7 +87,10 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
           : KIND_LABEL[kind]
       setBusy(`${label} ${file.name} (${formatBytes(file.size)})`)
       try {
-        const res = kind === 'image' ? await api.uploadImage(file, effectiveMode) : await api.upload(file, kind)
+        const res =
+          kind === 'image'
+            ? await api.uploadImage(file, effectiveMode, defaultMode)
+            : await api.upload(file, kind, defaultMode)
         onUploaded(res.job_id)
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -95,7 +100,7 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
         if (camera.current) camera.current.value = ''
       }
     },
-    [imageMode, onUploaded],
+    [defaultMode, imageMode, onUploaded],
   )
 
   const upload = useCallback(
@@ -177,7 +182,7 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
           type="file"
           className="hidden"
           onChange={(e) => upload(e.target.files)}
-          accept="application/pdf,.pdf,.dxf,.step,.stp,image/jpeg,image/png,image/webp,image/bmp"
+          accept="application/pdf,.pdf,.dxf,.step,.stp,.stl,.3mf,model/stl,model/3mf,image/jpeg,image/png,image/webp,image/bmp"
         />
         <svg viewBox="0 0 24 24" className="h-7 w-7 text-sky-400" fill="none" stroke="currentColor" strokeWidth={1.6}>
           <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" />
@@ -187,12 +192,12 @@ export default function UploadDropzone({ onUploaded, showBlank = true }: Props) 
         ) : touch ? (
           <>
             <span className="text-base font-semibold text-slate-100">Tekening, model of screenshot kiezen</span>
-            <span className="text-xs text-slate-400">PDF · DXF · STEP · PNG/JPG screenshot · max 50 MB</span>
+            <span className="text-xs text-slate-400">PDF · DXF · STEP · STL/3MF · screenshot · max 50 MB</span>
           </>
         ) : (
           <>
             <span className="text-sm font-medium text-slate-200">
-              Sleep PDF, DXF, STEP of screenshot hierheen
+              Sleep PDF, STEP, STL/3MF, DXF of screenshot hierheen
             </span>
             <span className="text-xs text-slate-400">
               of klik om te bladeren · <kbd className="rounded bg-slate-800 px-1 py-0.5 text-xs text-slate-300">Ctrl+V</kbd> plakt direct een screenshot

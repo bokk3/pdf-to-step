@@ -266,11 +266,28 @@ CREATE TABLE IF NOT EXISTS cam_sop_runs (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cam_sop_runs_job ON cam_sop_runs(job_id, created_at);
+CREATE TABLE IF NOT EXISTS print_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    printer_id TEXT NOT NULL,
+    filament_id TEXT NOT NULL,
+    tier TEXT NOT NULL,                    -- estimator | prusaslicer_cli
+    status TEXT NOT NULL,                  -- COMPLETED | FAILED
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    estimated_time_min REAL NOT NULL DEFAULT 0,
+    estimated_grams REAL NOT NULL DEFAULT 0,
+    estimated_cost_eur REAL NOT NULL DEFAULT 0,
+    output_files_json TEXT NOT NULL DEFAULT '{}',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_print_runs_job ON print_runs(job_id, created_at);
 """
-JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 additions, added to existing databases on start
+JOB_COLUMNS = {  # v1.5 + v3.0 + v4.0 + 3D-print additions, added to existing databases on start
     "ai_initial_spec_json": "TEXT", "verified_at": "REAL", "batch_id": "TEXT", "batch_index": "INTEGER",
     "part_number": "TEXT", "revision": "TEXT", "prompt_version": "TEXT", "few_shot_ids": "TEXT",
-    "customer": "TEXT", "order_ref": "TEXT", "input_mode": "TEXT",
+    "customer": "TEXT", "order_ref": "TEXT", "input_mode": "TEXT", "manufacturing_mode": "TEXT",
 }
 
 
@@ -304,14 +321,15 @@ class JobStore:
             await db.commit()
             return cur.rowcount
 
-    async def create_job(self, filename: str) -> dict[str, Any]:
+    async def create_job(self, filename: str, *, manufacturing_mode: str = "cnc") -> dict[str, Any]:
         job_id = uuid.uuid4().hex[:12]
         now = time.time()
+        mode = "fdm_print" if manufacturing_mode == "fdm_print" else "cnc"
         async with self._connect() as db:
             await db.execute(
-                "INSERT INTO jobs (id, created_at, updated_at, filename, status, stage, progress) "
-                "VALUES (?, ?, ?, ?, 'queued', 'queued', 0)",
-                (job_id, now, now, filename),
+                "INSERT INTO jobs (id, created_at, updated_at, filename, status, stage, progress, manufacturing_mode) "
+                "VALUES (?, ?, ?, ?, 'queued', 'queued', 0, ?)",
+                (job_id, now, now, filename, mode),
             )
             await db.commit()
         return await self.get_job(job_id)  # type: ignore[return-value]
@@ -343,6 +361,7 @@ class JobStore:
 
     async def delete_job(self, job_id: str) -> None:
         async with self._connect() as db:
+            await db.execute("DELETE FROM print_runs WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM cam_sop_runs WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM fem_reports WHERE job_id=?", (job_id,))
             await db.execute("DELETE FROM family_builds WHERE job_id=?", (job_id,))
@@ -1268,6 +1287,62 @@ class JobStore:
             )).fetchall()
         return [_row_to_cam_sop_run(r) for r in rows]
 
+    async def create_print_run(
+        self,
+        *,
+        job_id: str,
+        printer_id: str,
+        filament_id: str,
+        tier: str,
+        status: str,
+        settings: dict[str, Any],
+        estimated_time_min: float,
+        estimated_grams: float,
+        estimated_cost_eur: float,
+        output_files: dict[str, str],
+        warnings: list[str],
+        created_by: str,
+    ) -> dict[str, Any]:
+        run_id = f"pr_{uuid.uuid4().hex[:12]}"
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO print_runs (id, job_id, printer_id, filament_id, tier, status, settings_json, "
+                "estimated_time_min, estimated_grams, estimated_cost_eur, output_files_json, warnings_json, "
+                "created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    job_id,
+                    printer_id,
+                    filament_id,
+                    tier,
+                    status,
+                    json.dumps(settings, ensure_ascii=False),
+                    float(estimated_time_min),
+                    float(estimated_grams),
+                    float(estimated_cost_eur),
+                    json.dumps(output_files, ensure_ascii=False),
+                    json.dumps(warnings, ensure_ascii=False),
+                    created_by,
+                    now,
+                ),
+            )
+            await db.commit()
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM print_runs WHERE id=?", (run_id,))
+            row = await cur.fetchone()
+        return _row_to_print_run(row)
+
+    async def list_print_runs(self, job_id: str) -> list[dict[str, Any]]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM print_runs WHERE job_id=? ORDER BY created_at DESC, rowid DESC",
+                (job_id,),
+            )
+            rows = await cur.fetchall()
+        return [_row_to_print_run(r) for r in rows]
+
 
 def _row_to_accessibility(row) -> dict[str, Any]:
     d = dict(row)
@@ -1357,7 +1432,16 @@ def _row_to_delivery(row) -> dict[str, Any]:
     return d
 
 
+def _row_to_print_run(row) -> dict[str, Any]:
+    d = dict(row)
+    d["settings"] = json.loads(d.pop("settings_json") or "{}")
+    d["output_files"] = json.loads(d.pop("output_files_json") or "{}")
+    d["warnings"] = json.loads(d.pop("warnings_json") or "[]")
+    return d
+
+
 def _row_to_job(row) -> dict[str, Any]:
     d = dict(row)
     d["result"] = json.loads(d.pop("result_json")) if d.get("result_json") else None
+    d["manufacturing_mode"] = d.get("manufacturing_mode") or "cnc"
     return d

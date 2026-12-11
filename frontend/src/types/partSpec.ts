@@ -335,6 +335,8 @@ export interface ComplexityReport {
   recommended_action: string
 }
 
+export type ManufacturingMode = 'cnc' | 'fdm_print'
+
 export interface JobSummary {
   job_id: string
   status: JobStatus
@@ -347,6 +349,7 @@ export interface JobSummary {
   error?: string | null
   running: boolean
   input_mode?: string
+  manufacturing_mode?: ManufacturingMode
   dfm: { passed: boolean; errors: number; warnings: number; needs_review: boolean; ambiguities: number } | null
   verified_at?: number | null
   batch_id?: string | null

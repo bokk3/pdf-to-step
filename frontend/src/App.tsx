@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, useJobEvents, type Health } from './api/client'
+import { api, useJobEvents, type FilamentProfile, type Health, type PrintSettings, type PrinterProfile } from './api/client'
 import DfmWarningsPanel from './components/DfmWarningsPanel'
 import FeatureEditor from './components/FeatureEditor'
 import IsoDrawing, { DrawingSourceToggle, withTick, type DrawingSource } from './components/IsoDrawing'
@@ -11,6 +11,9 @@ import DualInputUpload, { ComplexityGatekeeperBanner } from './components/DualIn
 import FemStressOverlay from './components/FemStressOverlay'
 import MissingDimensionsModal from './components/MissingDimensionsModal'
 import MultiSetupHandoffCard from './components/MultiSetupHandoffCard'
+import PrintDfmPanel from './components/PrintDfmPanel'
+import PrintQuotePanel from './components/PrintQuotePanel'
+import PrintWorkspacePanel from './components/PrintWorkspacePanel'
 import QcReportPanel from './components/QcReportPanel'
 import QuoteV2Panel from './components/QuoteV2Panel'
 import StepFaceBinder from './components/StepFaceBinder'
@@ -33,7 +36,7 @@ import NcSkeletonPanel from './components/NcSkeletonPanel'
 import SoftjawModal from './components/SoftjawModal'
 import { MOBILE_QUERY, useMediaQuery } from './hooks/useMediaQuery'
 import { navigate } from './router'
-import type { JobDetail, JobSummary, PipelineEvent } from './types/partSpec'
+import type { JobDetail, JobSummary, ManufacturingMode, PipelineEvent } from './types/partSpec'
 import { TERMINAL } from './types/partSpec'
 import BrandLogo from './components/BrandLogo'
 
@@ -73,6 +76,34 @@ export default function App() {
   const [accFaceColors, setAccFaceColors] = useState<Record<number, string>>({})
   const [femStressUrl, setFemStressUrl] = useState<string | null>(null)
   const [femOverlayOn, setFemOverlayOn] = useState(false)
+  const [overhangGlbUrl, setOverhangGlbUrl] = useState<string | null>(null)
+  const [overhangOverlayOn, setOverhangOverlayOn] = useState(false)
+  const [printers, setPrinters] = useState<PrinterProfile[]>([])
+  const [filaments, setFilaments] = useState<FilamentProfile[]>([])
+  const [printSettings, setPrintSettings] = useState<PrintSettings>({
+    printer_id: 'prusa_core_one',
+    filament_id: 'prusament_petg',
+    nozzle_mm: 0.4,
+    layer_height_mm: 0.2,
+    perimeters: 3,
+    infill_pct: 20,
+    supports: 'buildplate',
+    brim_mm: 0,
+    resolution: 'standard',
+    rotation_xyz_deg: [0, 0, 0],
+  })
+  const [printExportBusy, setPrintExportBusy] = useState(false)
+  const [defaultMode, setDefaultModeState] = useState<ManufacturingMode>(() => {
+    try {
+      return localStorage.getItem('pts.defaultProcessMode') === 'fdm_print' ? 'fdm_print' : 'cnc'
+    } catch {
+      return 'cnc'
+    }
+  })
+  const setDefaultMode = (m: ManufacturingMode) => {
+    setDefaultModeState(m)
+    try { localStorage.setItem('pts.defaultProcessMode', m) } catch { /* private mode */ }
+  }
   const [qcTick, setQcTick] = useState(0)
   const [quoteTick, setQuoteTick] = useState(0)
   const [backplotTask, setBackplotTask] = useState<string | null>(null)
@@ -103,6 +134,8 @@ export default function App() {
 
   useEffect(() => {
     api.health(true).then(setHealth).catch(() => setHealth(null))
+    api.getPrinters().then((lib) => setPrinters(lib.profiles)).catch(() => undefined)
+    api.getFilaments().then((lib) => setFilaments(lib.filaments)).catch(() => undefined)
     void loadJobs()
   }, [loadJobs])
 
@@ -119,6 +152,9 @@ export default function App() {
     setAccFaceColors({})
     setFemOverlayOn(false)
     setFemStressUrl(null)
+    setOverhangOverlayOn(false)
+    setOverhangGlbUrl(null)
+    setPrintSettings((cur) => ({ ...cur, rotation_xyz_deg: [0, 0, 0] }))
   }, [jobId])
 
   useEffect(() => { // shared links / back button: #job=<id> selects that job without a reload
@@ -216,14 +252,50 @@ export default function App() {
   }
 
   const mode = job?.input_mode ?? 'pdf'
-  const classic = !!job && mode !== 'dual_input' && mode !== 'turn_mill' && mode !== 'parametric_family'
+  const mfgMode: ManufacturingMode = job?.manufacturing_mode === 'fdm_print' ? 'fdm_print' : 'cnc'
+  const isPrintMode = mfgMode === 'fdm_print'
+  const isMeshJob = mode === 'mesh'
+  const classic = !!job && mode !== 'dual_input' && mode !== 'turn_mill' && mode !== 'parametric_family' && !isMeshJob
   const built = !!job && job.current_version > 0 && job.status === 'ready'
-  const tabs: { key: JobTab; label: string; enabled: boolean; hint?: string }[] = [
-    { key: 'drawing', label: classic ? '1 · Tekening & 3D' : mode === 'dual_input' ? '1 · STEP & vlakken' : mode === 'turn_mill' ? '1 · Draaiprofiel & 3D' : '1 · Model & FEM', enabled: true },
-    ...(classic ? [{ key: 'spec' as JobTab, label: '2 · PartSpec & controle', enabled: !!spec, hint: 'De PartSpec verschijnt na de extractie' }] : []),
-    { key: 'cam', label: `${classic ? 3 : 2} · CAM & NC`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
-    { key: 'qc', label: `${classic ? 4 : 3} · QC & offerte`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
-  ]
+  const hasBrep = !!art['model.step'] && !isMeshJob
+
+  const switchJobMode = async (next: ManufacturingMode) => {
+    if (!job || next === mfgMode) return
+    try {
+      const updated = await api.setManufacturingMode(job.job_id, next)
+      setJob(updated)
+      void loadJobs()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const quickExport3mfStl = async (downloadKind: '3mf' | 'stl') => {
+    if (!job) return
+    setPrintExportBusy(true)
+    try {
+      const res = await api.exportPrintFiles(job.job_id, printSettings)
+      const url = downloadKind === '3mf' ? res.threemf_url : res.stl_url
+      window.location.href = url
+      void loadJob()
+    } finally {
+      setPrintExportBusy(false)
+    }
+  }
+
+  const tabs: { key: JobTab; label: string; enabled: boolean; hint?: string }[] = isPrintMode
+    ? [
+        { key: 'drawing', label: '1 · Model & Printbaarheid', enabled: true },
+        ...(classic ? [{ key: 'spec' as JobTab, label: '2 · PartSpec & controle', enabled: !!spec, hint: 'De PartSpec verschijnt na de extractie' }] : []),
+        { key: 'cam', label: `${classic ? 3 : 2} · Slicing & Printer`, enabled: built, hint: 'Beschikbaar zodra het 3D-model klaar is' },
+        { key: 'qc', label: `${classic ? 4 : 3} · Offerte & controle`, enabled: built, hint: 'Beschikbaar zodra het 3D-model klaar is' },
+      ]
+    : [
+        { key: 'drawing', label: classic ? '1 · Tekening & 3D' : mode === 'dual_input' ? '1 · STEP & vlakken' : mode === 'turn_mill' ? '1 · Draaiprofiel & 3D' : '1 · Model & FEM', enabled: true },
+        ...(classic ? [{ key: 'spec' as JobTab, label: '2 · PartSpec & controle', enabled: !!spec, hint: 'De PartSpec verschijnt na de extractie' }] : []),
+        { key: 'cam', label: `${classic ? 3 : 2} · CAM & NC`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
+        { key: 'qc', label: `${classic ? 4 : 3} · QC & offerte`, enabled: built, hint: 'Beschikbaar zodra de STEP klaar is' },
+      ]
   const activeTab: JobTab = tabs.find((t) => t.key === tab && t.enabled) ? tab : 'drawing'
   const failed = !!job && job.status === 'failed'
 
@@ -248,11 +320,24 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--hairline)] bg-[var(--surface)] p-4">
-          <UploadDropzone onUploaded={onUploaded} showBlank={false} />
+          <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-1.5">
+            <span className="text-[11px] font-medium text-slate-400">Standaard modus:</span>
+            <div className="inline-flex rounded bg-slate-900 p-0.5" role="group" aria-label="Standaard productiemodus">
+              <button type="button" onClick={() => setDefaultMode('cnc')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${defaultMode === 'cnc' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                CNC
+              </button>
+              <button type="button" onClick={() => setDefaultMode('fdm_print')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${defaultMode === 'fdm_print' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                3D Print
+              </button>
+            </div>
+          </div>
+          <UploadDropzone onUploaded={onUploaded} showBlank={false} defaultMode={defaultMode} />
           <Menu label="+ Nieuw onderdeel" align="left" title="Zonder tekening beginnen, of een STEP / draaiwerk inlezen">
             <MenuLabel>Zonder AI</MenuLabel>
             <button className="btn" onClick={() => {
-              void api.blankJob().then((r) => {
+              void api.blankJob({ manufacturing_mode: defaultMode } as Parameters<typeof api.blankJob>[0]).then((r) => {
                 try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
                 setTab('spec')
                 onUploaded(r.job_id)
@@ -288,7 +373,28 @@ export default function App() {
                 </span>
                 {mode === 'dual_input' && <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-xs text-indigo-200">STEP+PDF</span>}
                 {mode === 'turn_mill' && <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-xs text-cyan-200">Draaiwerk</span>}
+                {isMeshJob && <span className="rounded border border-emerald-700/70 bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-200">Mesh STL/3MF</span>}
                 {spec?.part_name && <span className="truncate font-mono text-xs text-slate-400">{spec.part_name}</span>}
+                {/* 1-click switchable Manufacturing Lens: CNC <-> 3D Print (zero feature loss) */}
+                <div className="inline-flex rounded-md border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Productiemodus">
+                  <button
+                    type="button"
+                    disabled={isMeshJob}
+                    title={isMeshJob ? 'Mesh-uploads (STL/3MF) zijn voor 3D-printen; upload een STEP of PDF voor CNC' : 'Bekijk & bewerk in CNC-verspaningsmodus'}
+                    onClick={() => void switchJobMode('cnc')}
+                    className={`rounded px-2 py-0.5 text-xs font-medium transition ${!isPrintMode ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200 disabled:opacity-40'}`}
+                  >
+                    CNC
+                  </button>
+                  <button
+                    type="button"
+                    title="Bekijk & bereid voor op 3D-printen (Prusa / FDM, zonder CNC-data te verliezen)"
+                    onClick={() => void switchJobMode('fdm_print')}
+                    className={`rounded px-2 py-0.5 text-xs font-medium transition ${isPrintMode ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                  >
+                    3D Print
+                  </button>
+                </div>
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {classic && job.versions.length > 0 && (
                     <select className="sel-input" aria-label="Versie" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
@@ -298,8 +404,18 @@ export default function App() {
                       ))}
                     </select>
                   )}
+                  {isPrintMode && built && (
+                    <>
+                      <button type="button" className="btn btn-primary" disabled={printExportBusy} onClick={() => void quickExport3mfStl('3mf')}>
+                        {printExportBusy ? 'Exporteren…' : '3MF (Prusa)'}
+                      </button>
+                      <button type="button" className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('stl')}>
+                        STL
+                      </button>
+                    </>
+                  )}
                   {art['model.step'] && (
-                    <a className="btn btn-primary" href={art['model.step']}>
+                    <a className={`btn ${isPrintMode ? '' : 'btn-primary'}`} href={art['model.step']}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
                         strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" />
@@ -307,9 +423,15 @@ export default function App() {
                       STEP v{job.version}
                     </a>
                   )}
-                  {classic && <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />}
-                  {classic && <VerifyButton job={job} running={running} onDone={() => void loadJob()} />}
+                  {classic && !isPrintMode && <IsoDrawing job={job} running={running} tick={renderTick} onGenerated={onDrawing} />}
+                  {classic && !isPrintMode && <VerifyButton job={job} running={running} onDone={() => void loadJob()} />}
                   <Menu label="Acties">
+                    {built && !isPrintMode && (
+                      <>
+                        <button className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('3mf')}>Exporteer .3MF (Prusa 3D-print)</button>
+                        <button className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('stl')}>Exporteer .STL (3D-print)</button>
+                      </>
+                    )}
                     {art['setup_sheet.pdf'] && <a className="btn" href={bust(art['setup_sheet.pdf'])} target="_blank" rel="noreferrer">Instelblad (PDF)</a>}
                     {classic && <a className="btn" href={`/shopfloor/${job.job_id}`} target="_blank" rel="noreferrer">Werkplaatsweergave (tablet)</a>}
                     {classic && <V2Actions job={job} running={running} softjawsOpen={softjawsOpen} setSoftjawsOpen={setSoftjawsOpen} full hostSoftjawModal={false} />}
@@ -355,7 +477,35 @@ export default function App() {
 
               <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3" role="tabpanel">
                 {activeTab === 'drawing' && (
-                  mode === 'dual_input' ? (
+                  isPrintMode && built ? (
+                    <div className="grid gap-3 xl:h-full xl:min-h-[420px] xl:grid-cols-[1fr_440px]">
+                      <div className="h-[62vh] min-h-[360px] xl:h-full">
+                        <Step3DViewer
+                          glbUrl={overhangOverlayOn && overhangGlbUrl ? bust(overhangGlbUrl) : bust(art['preview.glb'])}
+                          keepMaterials={overhangOverlayOn && !!overhangGlbUrl}
+                          hideOrtho
+                        />
+                      </div>
+                      <PrintDfmPanel
+                        job={job}
+                        settings={printSettings}
+                        printers={printers}
+                        filaments={filaments}
+                        overhangOverlayOn={overhangOverlayOn}
+                        onToggleOverhangOverlay={(active, url) => {
+                          setOverhangOverlayOn(active)
+                          if (url) setOverhangGlbUrl(url)
+                          setRenderTick((t) => t + 1)
+                        }}
+                        onSettingsChange={(patch) => setPrintSettings((cur) => ({ ...cur, ...patch }))}
+                        onRepaired={(detail) => {
+                          setJob(detail)
+                          setRenderTick((t) => t + 1)
+                          void loadJobs()
+                        }}
+                      />
+                    </div>
+                  ) : mode === 'dual_input' ? (
                     <div className="space-y-3">
                       <StepFaceBinder job={job} dfmHighlights={dfmHighlights} extraFaceColors={accFaceColors}
                         onBindingsUpdated={() => void loadJob()}
@@ -409,37 +559,58 @@ export default function App() {
                 )}
 
                 {activeTab === 'cam' && built && (
-                  <div className="space-y-3">
-                    <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} partMaterial={spec?.material ?? null} />
-                    {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
-                    <details className="panel group">
-                      <summary className="panel-title cursor-pointer list-none select-none">
-                        <span>Meer CAM-opties <span className="font-normal text-slate-400">· SOP-instellingen per stap, FreeCAD, NC-skelet zonder CAD</span></span>
-                        <span className="text-slate-400 transition group-open:rotate-180">▾</span>
-                      </summary>
-                      <div className="grid gap-4 p-4 2xl:grid-cols-2">
-                        <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
-                        {mode !== 'turn_mill' && <NcSkeletonPanel jobId={job.job_id} version={job.version} />}
-                      </div>
-                    </details>
-                    <details className="panel group" open={mode === 'dual_input'}>
-                      <summary className="panel-title cursor-pointer list-none select-none">
-                        <span>5-assig &amp; meerdere opspanningen <span className="font-normal text-slate-400">· bereikbaarheid, 3+2-CAM voor vrije-vormdelen</span></span>
-                        <span className="text-slate-400 transition group-open:rotate-180">▾</span>
-                      </summary>
-                      <div className="grid gap-4 p-4 xl:grid-cols-2">
-                        <Accessibility5AxPanel jobId={job.job_id} onFaceColorsChange={mode === 'dual_input' ? setAccFaceColors : undefined} />
-                        <MultiSetupHandoffCard jobId={job.job_id} onHandoffChanged={() => setQuoteTick((t) => t + 1)} />
-                      </div>
-                    </details>
-                  </div>
+                  isPrintMode ? (
+                    <PrintWorkspacePanel
+                      jobId={job.job_id}
+                      settings={printSettings}
+                      printers={printers}
+                      filaments={filaments}
+                      onSettingsChange={(patch) => setPrintSettings((cur) => ({ ...cur, ...patch }))}
+                      onSliced={() => {
+                        setQuoteTick((t) => t + 1)
+                        void loadJob()
+                      }}
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      <FusionLivePanel jobId={job.job_id} onPlay={setBackplotTask} partMaterial={spec?.material ?? null} />
+                      {classic && <SetupPlanPanel jobId={job.job_id} version={job.version} tick={renderTick} onSoftjaws={() => setSoftjawsOpen(true)} />}
+                      <details className="panel group">
+                        <summary className="panel-title cursor-pointer list-none select-none">
+                          <span>Meer CAM-opties <span className="font-normal text-slate-400">· SOP-instellingen per stap, FreeCAD, NC-skelet zonder CAD</span></span>
+                          <span className="text-slate-400 transition group-open:rotate-180">▾</span>
+                        </summary>
+                        <div className="grid gap-4 p-4 2xl:grid-cols-2">
+                          <CamOrchestratorPanel jobId={job.job_id} version={job.version} />
+                          {mode !== 'turn_mill' && <NcSkeletonPanel jobId={job.job_id} version={job.version} />}
+                        </div>
+                      </details>
+                      <details className="panel group" open={mode === 'dual_input'}>
+                        <summary className="panel-title cursor-pointer list-none select-none">
+                          <span>5-assig &amp; meerdere opspanningen <span className="font-normal text-slate-400">· bereikbaarheid, 3+2-CAM voor vrije-vormdelen</span></span>
+                          <span className="text-slate-400 transition group-open:rotate-180">▾</span>
+                        </summary>
+                        <div className="grid gap-4 p-4 xl:grid-cols-2">
+                          <Accessibility5AxPanel jobId={job.job_id} onFaceColorsChange={mode === 'dual_input' ? setAccFaceColors : undefined} />
+                          <MultiSetupHandoffCard jobId={job.job_id} onHandoffChanged={() => setQuoteTick((t) => t + 1)} />
+                        </div>
+                      </details>
+                    </div>
+                  )
                 )}
 
                 {activeTab === 'qc' && built && (
-                  <div className="grid gap-3 2xl:grid-cols-2">
-                    <QuoteV2Panel jobId={job.job_id} refreshKey={quoteTick} />
-                    <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
-                  </div>
+                  isPrintMode ? (
+                    <div className="grid gap-3 2xl:grid-cols-2">
+                      <PrintQuotePanel jobId={job.job_id} settings={printSettings} hasBrep={hasBrep} refreshKey={quoteTick} />
+                      <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
+                    </div>
+                  ) : (
+                    <div className="grid gap-3 2xl:grid-cols-2">
+                      <QuoteV2Panel jobId={job.job_id} refreshKey={quoteTick} />
+                      <QcReportPanel key={`${job.job_id}-${qcTick}`} jobId={job.job_id} version={job.version} />
+                    </div>
+                  )
                 )}
               </div>
               {softjawsOpen && <SoftjawModal jobId={job.job_id} version={job.version} onClose={() => setSoftjawsOpen(false)} />}

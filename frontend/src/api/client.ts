@@ -75,7 +75,7 @@ export function validationLines(e: unknown): string[] {
   return [e instanceof Error ? e.message : String(e)]
 }
 
-export type UploadKind = 'pdf' | 'dxf' | 'step' | 'sketch' | 'image'
+export type UploadKind = 'pdf' | 'dxf' | 'step' | 'sketch' | 'image' | 'mesh'
 export type ImageUploadMode = 'auto' | 'pdf' | 'sketch'
 
 const UPLOAD_ENDPOINT: Record<UploadKind, string> = {
@@ -84,6 +84,7 @@ const UPLOAD_ENDPOINT: Record<UploadKind, string> = {
   step: '/api/jobs/from-step',
   sketch: '/api/jobs/from-sketch',
   image: '/api/jobs/from-image',
+  mesh: '/api/jobs/from-mesh',
 }
 
 export function uploadKind(file: File): UploadKind | null {
@@ -91,6 +92,7 @@ export function uploadKind(file: File): UploadKind | null {
   if (n.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf'
   if (n.endsWith('.dxf')) return 'dxf'
   if (n.endsWith('.step') || n.endsWith('.stp')) return 'step'
+  if (n.endsWith('.stl') || n.endsWith('.3mf')) return 'mesh'
   if (/^image\/(jpeg|png|webp|bmp)$/.test(file.type) || /\.(jpe?g|png|webp|bmp)$/.test(n)) return 'image'
   return null
 }
@@ -102,20 +104,22 @@ export const api = {
   getJob: (id: string, version?: number | null) =>
     request<JobDetail>(`/api/jobs/${id}${version ? `?version=${version}` : ''}`),
   deleteJob: (id: string) => request<void>(`/api/jobs/${id}`, { method: 'DELETE' }),
-  /** PDF -> vision pipeline; DXF / STEP -> deterministic intake; image -> smart auto/pdf/sketch intake. */
-  upload: (file: File, kind: UploadKind = 'pdf') => {
+  /** PDF -> vision pipeline; DXF / STEP -> deterministic intake; STL/3MF -> mesh intake; image -> smart intake. */
+  upload: (file: File, kind: UploadKind = 'pdf', manufacturingMode: 'cnc' | 'fdm_print' = 'cnc') => {
     const fd = new FormData()
     fd.append('file', file)
-    return request<{ job_id: string; status: string; filename: string; resolved_mode?: string }>(UPLOAD_ENDPOINT[kind], {
+    const base = UPLOAD_ENDPOINT[kind]
+    const url = kind === 'mesh' ? base : `${base}?manufacturing_mode=${encodeURIComponent(manufacturingMode)}`
+    return request<{ job_id: string; status: string; filename: string; resolved_mode?: string }>(url, {
       method: 'POST',
       body: fd,
     })
   },
-  uploadImage: (file: File, mode: ImageUploadMode = 'auto') => {
+  uploadImage: (file: File, mode: ImageUploadMode = 'auto', manufacturingMode: 'cnc' | 'fdm_print' = 'cnc') => {
     const fd = new FormData()
     fd.append('file', file)
     return request<{ job_id: string; status: string; filename: string; resolved_mode: 'pdf' | 'sketch' }>(
-      `/api/jobs/from-image?mode=${encodeURIComponent(mode)}`,
+      `/api/jobs/from-image?mode=${encodeURIComponent(mode)}&manufacturing_mode=${encodeURIComponent(manufacturingMode)}`,
       { method: 'POST', body: fd },
     )
   },
@@ -175,7 +179,7 @@ export const api = {
   templateFromJob: (jobId: string, body: { template_id: string; name: string; category?: string; description?: string;
     parameters: { path: string; key: string; label?: string }[] }) =>
     request<{ template_id: string }>(`/api/templates/from-job/${jobId}`, { method: 'POST', body: JSON.stringify(body) }),
-  blankJob: (stock?: { length_x: number; width_y: number; thickness_z: number }) =>
+  blankJob: (stock?: { length_x?: number; width_y?: number; thickness_z?: number; manufacturing_mode?: 'cnc' | 'fdm_print' }) =>
     request<{ job_id: string }>('/api/jobs/blank', { method: 'POST', body: JSON.stringify(stock ?? {}) }),
   dashboard: (days: number, promptVersion?: string) =>
     request<AccuracyDashboard>(`/api/feedback/dashboard?days=${days}${promptVersion ? `&prompt_version=${encodeURIComponent(promptVersion)}` : ''}`),
@@ -427,6 +431,55 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listCamSopRuns: (jobId: string) => request<SOPRunHistoryItem[]>(`/api/jobs/${jobId}/cam/sop/runs`),
+  // ---- 3D Printing (FDM / Prusa) ----
+  getPrintHealth: () => request<PrintHealth>('/api/print/health'),
+  getPrinters: () => request<PrinterLibrary>('/api/printers'),
+  putPrinters: (lib: PrinterLibrary) =>
+    request<PrinterLibrary>('/api/printers', { method: 'PUT', body: JSON.stringify(lib) }),
+  getFilaments: () => request<FilamentLibrary>('/api/filaments'),
+  setManufacturingMode: (jobId: string, manufacturing_mode: 'cnc' | 'fdm_print') =>
+    request<JobDetail>(`/api/jobs/${jobId}/manufacturing-mode`, {
+      method: 'PATCH',
+      body: JSON.stringify({ manufacturing_mode }),
+    }),
+  getPrintAnalysis: (jobId: string, printerId = 'prusa_core_one', filamentId = 'prusament_petg') =>
+    request<PrintAnalysisReport>(
+      `/api/jobs/${jobId}/print/analysis?printer_id=${encodeURIComponent(printerId)}&filament_id=${encodeURIComponent(filamentId)}`,
+    ),
+  analyzePrint: (jobId: string, settings: Partial<PrintSettings>) =>
+    request<PrintAnalysisReport>(`/api/jobs/${jobId}/print/analyze`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+  repairMesh: (jobId: string, body: { fill_holes?: boolean; fix_normals?: boolean; scale_factor?: number }) =>
+    request<{ job: JobDetail; notes: string[]; analysis: PrintAnalysisReport }>(`/api/jobs/${jobId}/print/repair`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  exportPrintFiles: (jobId: string, settings: Partial<PrintSettings>) =>
+    request<PrintExportResponse>(`/api/jobs/${jobId}/print/export`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+  slicePrint: (jobId: string, settings: Partial<PrintSettings>, preferCli = true) =>
+    request<PrintSliceResult>(`/api/jobs/${jobId}/print/slice?prefer_cli=${preferCli ? 'true' : 'false'}`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+  listPrintRuns: (jobId: string) => request<PrintRunRecord[]>(`/api/jobs/${jobId}/print/runs`),
+  quotePrint: (jobId: string, settings: Partial<PrintSettings>) =>
+    request<PrintQuoteResult>(`/api/jobs/${jobId}/print/quote`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+  sendToPrusaLink: (
+    jobId: string,
+    body: { printer_id: string; artifact_key?: string; start_print?: boolean; api_key_override?: string },
+  ) =>
+    request<PrusaLinkSendResponse>(`/api/jobs/${jobId}/print/send-prusalink`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 }
 
 /**
@@ -1582,4 +1635,223 @@ export interface SOPRunHistoryItem {
   created_by: string
   created_at: string
   completed_at?: string | null
+}
+
+// ---- 3D Printing (FDM / Prusa) ---------------------------------------------------------------------
+export type MeshResolution = 'draft' | 'standard' | 'fine'
+export type SupportMode = 'none' | 'buildplate' | 'everywhere'
+
+export interface PrinterProfile {
+  id: string
+  name: string
+  manufacturer: string
+  kinematics: 'corexy' | 'bedslinger' | 'delta' | 'other'
+  bed_x_mm: number
+  bed_y_mm: number
+  bed_z_mm: number
+  nozzle_mm: number
+  supported_nozzles_mm: number[]
+  enclosed: boolean
+  input_shaper: boolean
+  max_nozzle_c: number
+  max_bed_c: number
+  hourly_rate_eur: number
+  speed_factor: number
+  setup_minutes: number
+  prusaslicer_profile: string
+  gcode_flavor: 'bgcode' | 'gcode'
+  prusalink_url: string
+  prusalink_api_key_env: string
+}
+
+export interface PrinterLibrary {
+  schema_version: string
+  profiles: PrinterProfile[]
+}
+
+export interface FilamentProfile {
+  id: string
+  name: string
+  polymer: string
+  density_g_cm3: number
+  cost_eur_kg: number
+  nozzle_temp_c: number
+  bed_temp_c: number
+  requires_enclosure: boolean
+  shrinkage_pct: number
+  max_overhang_deg: number
+  note: string
+}
+
+export interface FilamentLibrary {
+  schema_version: string
+  filaments: FilamentProfile[]
+}
+
+export interface PrintSettings {
+  printer_id: string
+  filament_id: string
+  nozzle_mm: number
+  layer_height_mm: number
+  perimeters: number
+  infill_pct: number
+  supports: SupportMode
+  brim_mm: number
+  resolution: MeshResolution
+  rotation_xyz_deg: [number, number, number]
+}
+
+export interface PrintDfmIssue {
+  severity: 'error' | 'warning' | 'info'
+  code: string
+  title: string
+  detail: string
+  metric_value: number | null
+  recommendation: string
+}
+
+export interface OrientationCandidate {
+  id: string
+  label: string
+  rotation_xyz_deg: [number, number, number]
+  bbox_mm: [number, number, number]
+  bed_contact_cm2: number
+  overhang_area_cm2: number
+  overhang_pct: number
+  height_mm: number
+  fits_bed: boolean
+  score: number
+}
+
+export interface MeshStats {
+  triangles: number
+  vertices: number
+  watertight: boolean
+  is_volume: boolean
+  volume_cm3: number
+  surface_area_cm2: number
+  bbox_mm: [number, number, number]
+  open_boundary_edges: number
+}
+
+export interface PrintAnalysisReport {
+  job_id: string
+  printer_id: string
+  filament_id: string
+  rotation_xyz_deg: [number, number, number]
+  mesh: MeshStats
+  fits_bed: boolean
+  bed_contact_cm2: number
+  overhang_area_cm2: number
+  overhang_pct: number
+  overhang_threshold_deg: number
+  min_wall_mm_est: number | null
+  recommended_supports: SupportMode
+  recommended_brim_mm: number
+  passed: boolean
+  errors: number
+  warnings: number
+  issues: PrintDfmIssue[]
+  orientations: OrientationCandidate[]
+  overhang_glb_url: string | null
+}
+
+export interface PrintExportResponse {
+  job_id: string
+  resolution: MeshResolution
+  rotation_xyz_deg: [number, number, number]
+  triangles: number
+  stl_url: string
+  threemf_url: string
+  stl_bytes: number
+  threemf_bytes: number
+}
+
+export interface PrintSliceResult {
+  run_id: string
+  job_id: string
+  printer_id: string
+  filament_id: string
+  tier: 'estimator' | 'prusaslicer_cli'
+  status: 'COMPLETED' | 'FAILED'
+  estimated_time_min: number
+  part_grams: number
+  support_grams: number
+  total_grams: number
+  filament_meters: number
+  estimated_cost_eur: number
+  layer_count: number
+  output_files: Record<string, string>
+  warnings: string[]
+  settings: Record<string, unknown>
+  created_at: string
+}
+
+export interface PrintRunRecord {
+  id: string
+  job_id: string
+  printer_id: string
+  filament_id: string
+  tier: 'estimator' | 'prusaslicer_cli'
+  status: string
+  settings: Record<string, unknown>
+  estimated_time_min: number
+  estimated_grams: number
+  estimated_cost_eur: number
+  output_files: Record<string, string>
+  warnings: string[]
+  created_by: string
+  created_at: string
+}
+
+export interface PrintQuantityBreak {
+  quantity: number
+  parts_per_plate: number
+  plates_needed: number
+  unit_cost_eur: number
+  total_cost_eur: number
+  total_time_min: number
+}
+
+export interface CncComparisonSummary {
+  available: boolean
+  cnc_machine_label: string | null
+  cnc_material: string | null
+  cnc_unit_cost_qty1_eur: number | null
+  cnc_unit_cost_qty10_eur: number | null
+  savings_qty1_eur: number | null
+  note: string
+}
+
+export interface PrintQuoteResult {
+  job_id: string
+  printer_id: string
+  printer_name: string
+  filament_id: string
+  filament_name: string
+  tier: 'estimator' | 'prusaslicer_cli'
+  estimated_time_min: number
+  total_grams: number
+  material_cost_eur: number
+  machine_cost_eur: number
+  setup_post_cost_eur: number
+  overhead_cost_eur: number
+  unit_cost_qty1_eur: number
+  parts_per_plate: number
+  quantity_breaks: PrintQuantityBreak[]
+  cnc_comparison: CncComparisonSummary | null
+}
+
+export interface PrintHealth {
+  estimator: { backend: string; available: boolean; version: string; detail: string }
+  prusaslicer_cli: { backend: string; available: boolean; version: string | null; detail: string; executable: string | null }
+}
+
+export interface PrusaLinkSendResponse {
+  ok: boolean
+  printer_id: string
+  printer_name: string
+  remote_filename: string
+  started_print: boolean
+  detail: string
 }

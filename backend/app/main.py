@@ -26,6 +26,7 @@ from app.api import (
     jobs,
     kiosk,
     nc,
+    printing,
     qc,
     quotes,
     revisions,
@@ -115,6 +116,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
     app.include_router(cam_5ax.router)  # v4.8 5-Axis Accessibility, Multi-Setup Handoff & Quoting v2
     app.include_router(families.router)  # v5.0 Parametric Product Families & Local FEM Pre-Check
     app.include_router(cam_sop.router)  # v5.5 Standardized 7-Step CAM SOP Engine
+    app.include_router(printing.router)  # 3D Printing (FDM / Prusa) workflow & PrusaLink
 
     if FRONTEND_DIST.exists():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

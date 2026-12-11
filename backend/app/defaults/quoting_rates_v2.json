@@ -147,7 +147,15 @@
         "ptfe",
         "hdpe",
         "pom-c",
-        "kunststof"
+        "kunststof",
+        "pla",
+        "petg",
+        "asa",
+        "abs",
+        "tpu",
+        "pc blend",
+        "pa11",
+        "prusament"
       ],
       "density_kg_dm3": 1.41,
       "raw_cost_eur_kg": 14.0,

@@ -53,6 +53,13 @@ export const GRADES: MaterialGrade[] = [
   { label: 'PEEK', name: 'PEEK', note: 'hoogwaardig', family: 'plastic', sop: 'alu' },
   { label: 'PTFE (Teflon)', name: 'PTFE', family: 'plastic', sop: 'alu' },
   { label: 'HDPE (PE 500)', name: 'HDPE', family: 'plastic', sop: 'alu' },
+  { label: 'Prusament PLA', name: 'PLA (3D-print)', wnr: 'FDM filament', note: 'stijf, prototypes', family: 'plastic', sop: 'alu' },
+  { label: 'Prusament PETG', name: 'PETG (3D-print)', wnr: 'FDM filament', note: 'werkplaatsstandaard', family: 'plastic', sop: 'alu' },
+  { label: 'Prusament ASA', name: 'ASA (3D-print)', wnr: 'FDM filament', note: 'UV/hittebestendig', family: 'plastic', sop: 'alu' },
+  { label: 'ABS (3D-print)', name: 'ABS (3D-print)', wnr: 'FDM filament', note: 'slagvast, behuizing', family: 'plastic', sop: 'alu' },
+  { label: 'Prusament PC Blend', name: 'PC Blend (3D-print)', wnr: 'FDM filament', note: 'hoge sterkte', family: 'plastic', sop: 'alu' },
+  { label: 'TPU 95A (Flex)', name: 'TPU 95A (3D-print)', wnr: 'FDM elastomeer', note: 'flexibel', family: 'plastic', sop: 'alu' },
+  { label: 'Prusament PA11 Carbon Fiber', name: 'PA11-CF (3D-print)', wnr: 'FDM nylon-CF', note: 'zeer stijf', family: 'plastic', sop: 'alu' },
 ]
 
 export function familyMeta(key: string | undefined): FamilyMeta {

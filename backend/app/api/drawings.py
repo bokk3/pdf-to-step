@@ -36,9 +36,9 @@ async def _read(file: UploadFile) -> bytes:
     return data
 
 
-async def _new_job(request: Request, name: str, files: dict[str, bytes]) -> dict:
+async def _new_job(request: Request, name: str, files: dict[str, bytes], *, manufacturing_mode: str = "cnc") -> dict:
     store, pipeline = _store(request), _pipeline(request)
-    job = await store.create_job(name)
+    job = await store.create_job(name, manufacturing_mode=manufacturing_mode)
     jd = pipeline.job_dir(job["id"])
     jd.mkdir(parents=True, exist_ok=True)
     for fname, data in files.items():
@@ -47,7 +47,11 @@ async def _new_job(request: Request, name: str, files: dict[str, bytes]) -> dict
 
 
 @router.post("/jobs/from-dxf", status_code=202)
-async def from_dxf(request: Request, file: UploadFile = File(...)) -> dict:
+async def from_dxf(
+    request: Request,
+    file: UploadFile = File(...),
+    manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+) -> dict:
     """Layered DXF -> PartSpec -> STEP + drawing, zero AI calls."""
     from app.services.dxf_parser import DxfError, parse_dxf, render_dxf_pdf
 
@@ -57,7 +61,7 @@ async def from_dxf(request: Request, file: UploadFile = File(...)) -> dict:
         res = await asyncio.to_thread(parse_dxf, data, Path(name).stem)
     except DxfError as exc:
         raise HTTPException(422, str(exc)) from exc
-    job = await _new_job(request, name, {"original.dxf": data})
+    job = await _new_job(request, name, {"original.dxf": data}, manufacturing_mode=manufacturing_mode)
     jd = _pipeline(request).job_dir(job["id"])
     try:
         await asyncio.to_thread(render_dxf_pdf, data, jd / "original.pdf")
@@ -71,16 +75,108 @@ async def from_dxf(request: Request, file: UploadFile = File(...)) -> dict:
 
 
 @router.post("/jobs/from-step", status_code=202)
-async def from_step(request: Request, file: UploadFile = File(...)) -> dict:
+async def from_step(
+    request: Request,
+    file: UploadFile = File(...),
+    manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+) -> dict:
     """Existing 3D STEP: no vision, DFM + drawing on the uploaded B-Rep."""
     name = Path(file.filename or "part.step").name
     data = await _read(file)
     if b"ISO-10303-21" not in data[:200]:
         raise HTTPException(415, "geen STEP-bestand (ISO-10303-21)")
-    job = await _new_job(request, name, {"original.step": data})
+    job = await _new_job(request, name, {"original.step": data}, manufacturing_mode=manufacturing_mode)
     await _store(request).add_event(job["id"], "queued", f"{name} ontvangen ({len(data) / 1024:.0f} KB)", progress=0.01)
     _pipeline(request).start_step_job(job["id"], name)
     return {"job_id": job["id"], "status": "queued", "filename": name}
+
+
+@router.post("/jobs/from-mesh", status_code=201)
+async def from_mesh(
+    request: Request,
+    file: UploadFile = File(...),
+    printer_id: str = Query("prusa_core_one"),
+    filament_id: str = Query("prusament_petg"),
+) -> dict:
+    """Direct 3D mesh intake (.stl / .3mf) for the FDM 3D-printing workflow (zero AI, instant analysis)."""
+    from app.schemas.printing import PrintSettings
+    from app.services.printing import get_filament, get_printer
+    from app.services.printing.mesh_io import (
+        export_binary_stl,
+        export_mesh_glb,
+        export_threemf,
+        load_mesh_bytes,
+        orient_and_ground_mesh,
+    )
+    from app.services.printing.print_dfm import analyze_printability
+
+    name = Path(file.filename or "model.stl").name
+    ext = Path(name).suffix.lower()
+    if ext not in (".stl", ".3mf"):
+        raise HTTPException(415, "meshbestand verwacht (.stl of .3mf)")
+    data = await _read(file)
+    try:
+        mesh = await asyncio.to_thread(load_mesh_bytes, data, name)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"Kan meshbestand niet inlezen: {exc}") from exc
+
+    grounded = await asyncio.to_thread(orient_and_ground_mesh, mesh, (0.0, 0.0, 0.0))
+    job = await _new_job(request, name, {f"original{ext}": data}, manufacturing_mode="fdm_print")
+    job_id = job["id"]
+    store, pipeline = _store(request), _pipeline(request)
+    jd = pipeline.job_dir(job_id)
+    vdir = jd / "versions" / "v1"
+    vdir.mkdir(parents=True, exist_ok=True)
+    print_dir = jd / "print"
+    print_dir.mkdir(parents=True, exist_ok=True)
+
+    stem = Path(name).stem
+    await asyncio.to_thread(export_binary_stl, grounded, vdir / "model.stl")
+    await asyncio.to_thread(export_threemf, grounded, vdir / "model.3mf", part_name=stem)
+    await asyncio.to_thread(export_mesh_glb, grounded, vdir / "preview.glb")
+
+    s = request.app.state.settings
+    printer = get_printer(s, printer_id)
+    filament = get_filament(s, filament_id)
+    cfg = PrintSettings(printer_id=printer.id, filament_id=filament.id)
+    ov_path = print_dir / "print_overhang.glb"
+    ov_url = f"/api/jobs/{job_id}/artifacts/print/print_overhang.glb"
+    report = await asyncio.to_thread(
+        analyze_printability,
+        job_id,
+        grounded,
+        printer,
+        filament,
+        cfg,
+        overhang_glb_path=ov_path,
+        overhang_glb_url=ov_url,
+    )
+    (print_dir / "print_analysis.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+
+    dx, dy, dz = report.mesh.bbox_mm
+    msg = (
+        f"3D-mesh gereed ({dx:.1f} × {dy:.1f} × {dz:.1f} mm · {report.mesh.triangles:,} driehoeken · "
+        f"{report.errors} fout, {report.warnings} waarsch.)"
+    )
+    await store.update_job(
+        job_id,
+        input_mode="mesh",
+        manufacturing_mode="fdm_print",
+        current_version=1,
+        status="ready",
+        stage="ready",
+        progress=1.0,
+        message=msg,
+    )
+    await store.add_event(job_id, "ready", msg, progress=1.0)
+    return {
+        "job_id": job_id,
+        "status": "ready",
+        "filename": name,
+        "input_mode": "mesh",
+        "manufacturing_mode": "fdm_print",
+        "analysis": report.model_dump(mode="json"),
+    }
 
 
 def _image_bytes_to_pdf(data: bytes) -> tuple[bytes, int, int]:
@@ -127,16 +223,20 @@ def _image_bytes_to_pdf(data: bytes) -> tuple[bytes, int, int]:
     return pdf_bytes, w, h
 
 
-async def _start_sketch_upload(request: Request, name: str, ext: str, data: bytes) -> dict:
+async def _start_sketch_upload(request: Request, name: str, ext: str, data: bytes, *, manufacturing_mode: str = "cnc") -> dict:
     upload = f"sketch_upload{ext}"
-    job = await _new_job(request, name, {upload: data})
+    job = await _new_job(request, name, {upload: data}, manufacturing_mode=manufacturing_mode)
     await _store(request).add_event(job["id"], "queued", f"{name} ontvangen ({len(data) / 1024:.0f} KB)", progress=0.01)
     _pipeline(request).start_sketch_job(job["id"], name, upload)
     return {"job_id": job["id"], "status": "queued", "filename": name, "resolved_mode": "sketch"}
 
 
 @router.post("/jobs/from-sketch", status_code=202)
-async def from_sketch(request: Request, file: UploadFile = File(...)) -> dict:
+async def from_sketch(
+    request: Request,
+    file: UploadFile = File(...),
+    manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+) -> dict:
     """Photo / scan of the A4 sketch template: ArUco rectification + sketch extraction, confidence <= 0.75."""
     name = Path(file.filename or "schets.jpg").name
     data = await _read(file)
@@ -150,10 +250,13 @@ async def from_sketch(request: Request, file: UploadFile = File(...)) -> dict:
     except SketchError as exc:
         raise HTTPException(422, str(exc)) from exc  # unreadable / tiny image: nothing to fall back to
     if len(found) >= MIN_MARKERS:
-        return await _start_sketch_upload(request, name, ext, data)
+        return await _start_sketch_upload(request, name, ext, data, manufacturing_mode=manufacturing_mode)
     missing = sorted({0, 1, 2, 3} - set(found))
-    out = await _start_image_as_pdf(request, name, ext, data,
-                                    note=f"ArUco-merker(s) {missing} niet gevonden: verwerkt als gewone tekening (foto → PDF)")
+    out = await _start_image_as_pdf(
+        request, name, ext, data,
+        note=f"ArUco-merker(s) {missing} niet gevonden: verwerkt als gewone tekening (foto → PDF)",
+        manufacturing_mode=manufacturing_mode,
+    )
     return {**out, "fallback": "image_as_pdf", "markers_found": sorted(found)}
 
 
@@ -165,6 +268,7 @@ async def from_image(
         "auto",
         description="auto = detect A4 ArUco sketch markers, else treat as PDF drawing; pdf = always treat as PDF; sketch = require A4 ArUco markers",
     ),
+    manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
 ) -> dict:
     """Smart image intake: screenshots/scans -> lossless 1-page PDF (full Vision pipeline), A4 ArUco photos -> sketch pipeline."""
     name = Path(file.filename or "screenshot.png").name
@@ -184,19 +288,23 @@ async def from_image(
                 raise HTTPException(422, str(exc)) from exc
             found = {}
         if len(found) >= MIN_MARKERS:
-            return await _start_sketch_upload(request, name, ext, data)
+            return await _start_sketch_upload(request, name, ext, data, manufacturing_mode=manufacturing_mode)
         if mode == "sketch":  # soft fallback: still a usable job, the operator sees why
             note = (f"ArUco-merker(s) {sorted({0, 1, 2, 3} - set(found))} niet gevonden: verwerkt als gewone tekening "
                     "(foto → PDF). Fotografeer het hele schetssjabloon voor de schetsroute.")
-    out = await _start_image_as_pdf(request, name, ext, data, note=note)
+    out = await _start_image_as_pdf(request, name, ext, data, note=note, manufacturing_mode=manufacturing_mode)
     return {**out, **({"fallback": "image_as_pdf"} if note else {})}
 
 
-async def _start_image_as_pdf(request: Request, name: str, ext: str, data: bytes, note: str = "") -> dict:
+async def _start_image_as_pdf(
+    request: Request, name: str, ext: str, data: bytes, note: str = "", *, manufacturing_mode: str = "cnc"
+) -> dict:
     """Treat an image (screenshot / scanned drawing / photo) as a 1-page PDF drawing (full vision pipeline)."""
     pdf_bytes, w, h = await asyncio.to_thread(_image_bytes_to_pdf, data)
     store, pipeline = _store(request), _pipeline(request)
-    job = await _new_job(request, name, {"original.pdf": pdf_bytes, f"original_image{ext}": data})
+    job = await _new_job(
+        request, name, {"original.pdf": pdf_bytes, f"original_image{ext}": data}, manufacturing_mode=manufacturing_mode
+    )
     await store.add_event(
         job["id"],
         "queued",

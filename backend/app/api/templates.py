@@ -73,17 +73,19 @@ async def from_job(request: Request, job_id: str, body: TemplateFromJobRequest) 
 async def blank_job(request: Request, body: dict | None = None) -> dict:
     """Empty PartSpec 2.0 (stock only) to draft from scratch in the 2D sketchpad; compiled without AI."""
     body = body or {}
+    mfg_mode = "fdm_print" if body.get("manufacturing_mode") == "fdm_print" else "cnc"
+    default_mat = "Prusament PETG" if mfg_mode == "fdm_print" else "AlMgSi1 (6082-T6)"
     stock = {"length_x": float(body.get("length_x", 150)), "width_y": float(body.get("width_y", 80)),
              "thickness_z": float(body.get("thickness_z", 20)), "confidence": 1.0}
     try:
         spec = PartSpec.model_validate({"schema_version": "2.0", "input_source": "manual",
                                         "part_name": body.get("part_name") or "Nieuw onderdeel",
-                                        "material": body.get("material") or "AlMgSi1 (6082-T6)",
+                                        "material": body.get("material") or default_mat,
                                         "general_tolerance": "ISO 2768-mK", "stock": stock})
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     name = f"{spec.part_name}.sketch2d"
-    job = await _new_job(request, name, {})
+    job = await _new_job(request, name, {}, manufacturing_mode=mfg_mode)
     await _store(request).add_event(job["id"], "queued", "Leeg onderdeel (2D-schetsblok)", progress=0.01)
     _pipeline(request).start_from_spec(job["id"], spec, "manual", reason="blank part (sketchpad)")
-    return {"job_id": job["id"], "status": "queued", "filename": name}
+    return {"job_id": job["id"], "status": "queued", "filename": name, "manufacturing_mode": mfg_mode}

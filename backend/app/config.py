@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     ccx_cmd: str = Field("", description="Optional path to CalculiX ccx executable (auto-detected if empty)")
     fem_gmsh_timeout_s: int = Field(30, ge=5, le=300, description="Subprocess timeout for Gmsh 3D meshing")
     fem_ccx_timeout_s: int = Field(120, ge=10, le=600, description="Subprocess timeout for CalculiX ccx solver")
+    # 3D Printing (FDM / Prusa) optional headless slicer CLI
+    prusaslicer_cmd: str = Field("", description="Optional path to prusa-slicer-console / prusa-slicer executable (auto-detected if empty)")
+    prusaslicer_timeout_s: int = Field(120, ge=15, le=600, description="Subprocess timeout for headless PrusaSlicer CLI")
+    print_default_resolution: Literal["draft", "standard", "fine"] = Field("standard", description="Default B-Rep -> STL/3MF tessellation preset")
     # Public Cloudflare Bridge (Worker + cloudflared tunnel)
     bridge_shared_secret: str = Field(
         "", description="HMAC-SHA256 shared secret verified fail-closed on requests arriving via Cloudflare"

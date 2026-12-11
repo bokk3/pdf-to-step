@@ -31,6 +31,11 @@ export default function JobList({ jobs, selectedId, onSelect, large }: Props) {
             <div className="flex items-center gap-2">
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDot(j)}`} />
               <span className={`truncate text-slate-100 ${large ? 'text-base font-medium' : 'text-sm'}`}>{j.filename}</span>
+              {j.manufacturing_mode === 'fdm_print' && (
+                <span className="ml-auto shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  3D
+                </span>
+              )}
               {large && <span className="ml-auto shrink-0 text-slate-500">›</span>}
             </div>
             <div className={`mt-0.5 flex flex-wrap gap-x-2 pl-[18px] text-slate-400 ${large ? 'text-xs' : 'text-xs'}`}>

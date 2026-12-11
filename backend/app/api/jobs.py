@@ -6,7 +6,7 @@ import asyncio
 import json
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -19,8 +19,9 @@ from app.services.pipeline import TERMINAL, Pipeline
 router = APIRouter(prefix="/api", tags=["jobs"])
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MEDIA = {".pdf": "application/pdf", ".glb": "model/gltf-binary", ".png": "image/png", ".json": "application/json",
-         ".step": "application/step", ".txt": "text/plain", ".svg": "image/svg+xml", ".dxf": "image/vnd.dxf"}
-VERSIONED = {"model.step", "preview.glb", "ortho_check.png", "ortho_top.png", "ortho_front.png", "ortho_right.png",
+         ".step": "application/step", ".txt": "text/plain", ".svg": "image/svg+xml", ".dxf": "image/vnd.dxf",
+         ".stl": "model/stl", ".3mf": "model/3mf", ".gcode": "text/plain", ".bgcode": "application/octet-stream"}
+VERSIONED = {"model.step", "model.stl", "model.3mf", "preview.glb", "ortho_check.png", "ortho_top.png", "ortho_front.png", "ortho_right.png",
              "ortho_iso.png", "dfm_report.json", "drawing.pdf", "drawing.svg", "drawing.dxf", "drawing.json",
              "setup_sheet.pdf", "cam_colors.json"}
 
@@ -66,6 +67,7 @@ def _summary(pipeline: Pipeline, job: dict[str, Any]) -> dict[str, Any]:
     out["customer"] = job.get("customer")
     out["order_ref"] = job.get("order_ref")
     out["input_mode"] = job.get("input_mode") or "single"
+    out["manufacturing_mode"] = job.get("manufacturing_mode") or "cnc"
     res = job.get("result") or {}
     out["dfm"] = ({k: res.get(k) for k in ("passed", "errors", "warnings", "needs_review", "ambiguities")}
                   if res else None)
@@ -106,6 +108,10 @@ def _detail(pipeline: Pipeline, job: dict[str, Any], version: int | None = None)
         out["artifacts"]["preview_faces.glb"] = f"/api/jobs/{job_id}/artifacts/dual_input/preview_faces.glb"
     tm_v3 = pipeline.job_dir(job_id) / "turn_mill" / "part_spec_v3.json"
     out["part_spec_v3"] = _read_json_opt(tm_v3)
+    pdir = pipeline.job_dir(job_id) / "print"
+    for pname in ("model_print.stl", "model_print.3mf", "print_overhang.glb", "model_print.gcode", "model_print.bgcode"):
+        if (pdir / pname).is_file():
+            out["artifacts"][f"print/{pname}"] = f"/api/jobs/{job_id}/artifacts/print/{pname}"
     return out
 
 
@@ -118,13 +124,17 @@ async def get_schema() -> dict:
 
 
 @router.post("/jobs", status_code=202)
-async def upload(request: Request, file: UploadFile = File(...)) -> dict:
+async def upload(
+    request: Request,
+    file: UploadFile = File(...),
+    manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+) -> dict:
     name = Path(file.filename or "drawing.pdf").name
     head = await file.read(5)
     if head != b"%PDF-":
         raise HTTPException(415, "file is not a PDF")
     store, pipeline = _store(request), _pipeline(request)
-    job = await store.create_job(name)
+    job = await store.create_job(name, manufacturing_mode=manufacturing_mode)
     jd = pipeline.job_dir(job["id"])
     jd.mkdir(parents=True, exist_ok=True)
     size = len(head)
@@ -315,6 +325,10 @@ async def get_artifact(request: Request, job_id: str, filename: str, version: in
     stem, v = Path(job["filename"]).stem, version or job["current_version"]
     if filename == "model.step":
         kwargs["filename"] = f"{stem}_v{v}.step"
+    elif filename in ("model.stl", "model.3mf"):
+        kwargs["filename"] = f"{stem}_v{v}{p.suffix}"
+    elif filename in ("print/model_print.stl", "print/model_print.3mf", "print/model_print.gcode", "print/model_print.bgcode"):
+        kwargs["filename"] = f"{stem}_print{p.suffix}"
     elif filename == "setup_sheet.pdf":
         kwargs["filename"] = f"{stem}_v{v}_instelblad.pdf"
         if not download:
