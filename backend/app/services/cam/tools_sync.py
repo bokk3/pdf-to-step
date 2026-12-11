@@ -96,8 +96,11 @@ def _tool_to_fctb(tool: ToolSpec) -> dict[str, Any]:
         "Flutes": int(tool.flutes or 2),
         "Material": "Carbide",
     }
-    if tool.corner_radius_mm > 0:
-        params["CornerRadius"] = f"{tool.corner_radius_mm:g} mm"
+    cr = float(tool.corner_radius_mm or 0.0)
+    if tool.tool_type == "ball_endmill" and cr <= 0.0:
+        cr = float(tool.diameter_mm) / 2.0
+    if cr > 0:
+        params["CornerRadius"] = f"{cr:g} mm"
     if shape == "drill.fcstd":
         params["TipAngle"] = "118.0 deg"
     elif shape == "chamfer.fcstd":
@@ -189,13 +192,16 @@ def export_fusion_tool_library(
             flutes=tool.flutes,
             profile=profile,
         )
+        re_val = float(tool.corner_radius_mm or 0.0)
+        if tool.tool_type == "ball_endmill" and re_val <= 0.0:
+            re_val = float(tool.diameter_mm) / 2.0
         geom: dict[str, Any] = {
             "DC": round(float(tool.diameter_mm), 4),
             "LCF": round(float(tool.flute_length_mm), 3),
             "OAL": round(oal, 3),
             "SFDM": round(float(tool.shaft_diameter_mm or tool.diameter_mm), 4),
             "NOF": int(tool.flutes or 2),
-            "RE": round(float(tool.corner_radius_mm or 0.0), 4),
+            "RE": round(re_val, 4),
             "CSP": False,
         }
         if tool.body_length_mm:  # length below holder: the real stick-out for Fusion's holder / shaft checks

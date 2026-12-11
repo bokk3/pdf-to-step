@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from app.schemas.cam_sop import SOPExecutionPlan, SOPOperation
@@ -90,19 +91,23 @@ def translate_sop_to_freecad(
                         "BoundaryShape": "Boundbox",
                         "StepOver": int(round(float(op.params.get("stepover_ratio", 0.7)) * 100)),
                         "PassExtension": float(op.params.get("overtravel_mm", 5.0)),
+                        "AxialStockToLeave": op.axial_stock_mm,
                     },
                 }
             )
         elif op.sub_phase in ("perimeter_rough", "perimeter_finish", "contour_rough", "contour_finish"):
             is_finish = op.sub_phase.endswith("_finish")
+            final_z = round(op.z_bottom_mm + op.axial_stock_mm, 3) if op.axial_stock_mm > 0 else op.z_bottom_mm
             fc_ops.append(
                 {
                     **base,
+                    "final_depth_mm": final_z,
                     "fc_op_type": "Path.Op.Profile",
                     "properties": {
                         "Side": "Outside",
                         "Direction": "CW",
                         "ExtraOffset": op.radial_stock_mm,
+                        "AxialStockToLeave": op.axial_stock_mm,
                         "UseComp": is_finish and op.params.get("cutter_comp") == "wear",
                         "SpringPass": bool(op.params.get("spring_pass", False)),
                         "LeadInOutArcMm": float(op.params.get("lead_in_arc_mm", 3.0)),
@@ -111,9 +116,11 @@ def translate_sop_to_freecad(
             )
         elif op.sub_phase == "pocket_rough":
             strategy = op.params.get("strategy", "adaptive")
+            final_z = round(op.z_bottom_mm + op.axial_stock_mm, 3) if op.axial_stock_mm > 0 else op.z_bottom_mm
             fc_ops.append(
                 {
                     **base,
+                    "final_depth_mm": final_z,
                     "fc_op_type": "Path.Op.Adaptive" if strategy == "adaptive" else "Path.Op.PocketShape",
                     "properties": {
                         "StockToLeave": op.radial_stock_mm,
@@ -124,26 +131,40 @@ def translate_sop_to_freecad(
                 }
             )
         elif op.sub_phase == "pocket_finish":
+            final_z = round(op.z_bottom_mm + op.axial_stock_mm, 3) if op.axial_stock_mm > 0 else op.z_bottom_mm
             fc_ops.append(
                 {
                     **base,
+                    "final_depth_mm": final_z,
                     "fc_op_type": "Path.Op.PocketShape",
                     "properties": {
-                        "ExtraOffset": 0.0,
-                        "UseComp": True,
+                        "ExtraOffset": op.radial_stock_mm,
+                        "AxialStockToLeave": op.axial_stock_mm,
+                        "UseComp": op.radial_stock_mm == 0.0,
                         "FinishWallPass": True,
                     },
                 }
             )
         elif op.sub_phase in ("hole_spot", "hole_drill", "hole_peck_drill", "hole_ream", "hole_countersink"):
+            holes = op.params.get("holes") or []
+            all_through = bool(holes) and all(bool(h.get("through_all")) for h in holes)
+            point_angle = float(op.params.get("point_angle_deg", 118.0))
+            drill_tip_offset_mm = 0.0
+            if op.sub_phase in ("hole_drill", "hole_peck_drill") and not all_through:
+                half_rad = math.radians(max(60.0, min(170.0, point_angle)) / 2.0)
+                drill_tip_offset_mm = round((op.tool_diameter_mm / 2.0) / math.tan(half_rad), 3)
+            final_z = round(op.z_bottom_mm - drill_tip_offset_mm, 3)
             fc_ops.append(
                 {
                     **base,
+                    "final_depth_mm": final_z,
                     "fc_op_type": "Path.Op.Drilling",
                     "properties": {
                         "PeckEnabled": op.sub_phase == "hole_peck_drill",
                         "PeckDepth": float(op.params.get("peck_depth_mm", op.stepdown_mm)),
                         "RetractHeight": 2.0,
+                        "DrillTipOffsetMm": drill_tip_offset_mm,
+                        "AddTipLength": False,  # tip offset is baked directly into final_depth_mm
                     },
                 }
             )

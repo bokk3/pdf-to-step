@@ -633,7 +633,8 @@ def _set_view(params: Any, axes: _Axes, axis) -> None:
     params.itemByName("view_orientation_axisZ").value.value = [axes.get(axis)]
 
 
-def execute_3plus2(design: Any, root: Any, cam: Any, task: dict[str, Any], warnings: list[str]) -> list[tuple[int, Any]]:
+def execute_3plus2(design: Any, root: Any, cam: Any, task: dict[str, Any], warnings: list[str],
+                   fixture_loader: Any = None) -> list[tuple[int, Any]]:
     """Linked setups for a free-form part, each with 3+2 operations per indexed orientation (payload built by
     backend app/services/cam_5ax/fusion_3plus2.py). Returns [(setup_index, setup)]."""
     import adsk.cam  # type: ignore
@@ -655,6 +656,15 @@ def execute_3plus2(design: Any, root: Any, cam: Any, task: dict[str, Any], warni
         idx = int(spec.get("setup_index", len(created) + 1))
         si = cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation)
         si.models = bodies
+        st_fix_url = spec.get("fixture_download_url")
+        if st_fix_url and callable(fixture_loader):
+            try:
+                st_fix_bodies = fixture_loader(st_fix_url, idx)
+                if st_fix_bodies is not None and st_fix_bodies.count > 0:
+                    si.fixtureEnabled = True
+                    si.fixtures = st_fix_bodies
+            except Exception as exc:
+                warnings.append(f"Fixture Op {idx} overgeslagen: {exc}"[:250])
         st = cam.setups.add(si)
         st.name = str(spec.get("name") or f"OP{idx}")
         sp = st.parameters
@@ -1465,19 +1475,32 @@ def execute_cam_task_on_main_thread(
         design = adsk.fusion.Design.cast(doc.products.itemByProductType("DesignProductType"))
         root = design.rootComponent
 
-        # Optional Op 2 fixture import (softjaws.step)
+        def _import_fixture_component(url: str, st_idx: int) -> Any:
+            full_url = f"{base_url}{url}" if url.startswith("/") else url
+            local_fix = download_file(full_url, work_dir / f"fixture_op{st_idx}.step", timeout=timeout)
+            fix_occ = root.occurrences.addNewComponent(adsk.core.Matrix3D.create())
+            fix_occ.component.name = f"Fixture_OP{st_idx}"
+            fix_opts = import_mgr.createSTEPImportOptions(str(local_fix))
+            import_mgr.importToTarget(fix_opts, fix_occ.component)
+            coll = adsk.core.ObjectCollection.create()
+            for b in fix_occ.bRepBodies:
+                coll.add(b)
+            # Also collect nested bodies if STEP import created sub-occurrences
+            for sub_idx in range(fix_occ.childOccurrences.count):
+                sub_occ = fix_occ.childOccurrences.item(sub_idx)
+                for b in sub_occ.bRepBodies:
+                    coll.add(b)
+            return coll
+
+        # Optional Op 1 vise / Op 2 softjaw fixture import into a dedicated Fixture_OP{n} component
+        # (_all_bodies skips components whose name starts with "fixture", keeping model & fixture cleanly separated)
         fixture_bodies = adsk.core.ObjectCollection.create()
-        softjaws_url = task.get("softjaws_download_url")
-        if softjaws_url:
-            if softjaws_url.startswith("/"):
-                softjaws_url = f"{base_url}{softjaws_url}"
-            local_jaws = download_file(softjaws_url, work_dir / "softjaws.step", timeout=timeout)
-            jaws_opts = import_mgr.createSTEPImportOptions(str(local_jaws))
-            import_mgr.importToTarget(jaws_opts, root)
-            if root.occurrences.count > 0:
-                last_occ = root.occurrences.item(root.occurrences.count - 1)
-                for b in last_occ.bRepBodies:
-                    fixture_bodies.add(b)
+        single_fix_url = task.get("softjaws_download_url") or task.get("fixture_download_url")
+        if single_fix_url and task.get("mode") != "3plus2" and not isinstance(task.get("setups"), list):
+            try:
+                fixture_bodies = _import_fixture_component(single_fix_url, setup_index)
+            except Exception as exc:
+                warnings.append(f"Opspanning-fixture niet geladen: {exc}"[:250])
 
         # 3. Switch to Manufacture / CAM product
         _REPORTER.send("Bewerkingen opbouwen", "Manufacture-werkruimte, opspanning(en), gereedschap en bewerkingen")
@@ -1503,7 +1526,8 @@ def execute_cam_task_on_main_thread(
 
         if task.get("mode") == "3plus2" and task.get("setups_3plus2"):
             # v6.1: free-form parts - linked setups with per-orientation 3+2 toolpaths (see execute_3plus2)
-            created_setups = execute_3plus2(design, root, cam, task, warnings)
+            created_setups = execute_3plus2(design, root, cam, task, warnings,
+                                            fixture_loader=_import_fixture_component)
             setup = created_setups[0][1]
         elif isinstance(multi_setups, list) and len(multi_setups) > 0:
             for st_spec in multi_setups:
@@ -1517,23 +1541,21 @@ def execute_cam_task_on_main_thread(
                 )
                 st_input = cam.setups.createInput(st_op_type)
                 st_input.name = str(st_spec.get("name") or f"OP{st_idx}_{task.get('part_name', 'PART')}")
+                try:
+                    st_input.models = _all_bodies(root)
+                except Exception:
+                    pass
 
-                # Load setup-specific fixture STEP (softjaws.step / chuck_fixture.step) into separate component
+                # Load setup-specific fixture STEP (fixture_vise.step / softjaws.step) into separate component
                 st_fix_url = st_spec.get("fixture_download_url")
                 if st_fix_url:
-                    if st_fix_url.startswith("/"):
-                        st_fix_url = f"{base_url}{st_fix_url}"
-                    local_fix = download_file(st_fix_url, work_dir / f"fixture_op{st_idx}.step", timeout=timeout)
-                    fix_occ = root.occurrences.addNewComponent(adsk.core.Matrix3D.create())
-                    fix_occ.component.name = f"Fixture_OP{st_idx}"
-                    fix_opts = import_mgr.createSTEPImportOptions(str(local_fix))
-                    import_mgr.importToTarget(fix_opts, fix_occ.component)
-                    st_fix_bodies = adsk.core.ObjectCollection.create()
-                    for b in fix_occ.bRepBodies:
-                        st_fix_bodies.add(b)
-                    if st_fix_bodies.count > 0:
-                        st_input.fixtureEnabled = True
-                        st_input.fixtures = st_fix_bodies
+                    try:
+                        st_fix_bodies = _import_fixture_component(st_fix_url, st_idx)
+                        if st_fix_bodies.count > 0:
+                            st_input.fixtureEnabled = True
+                            st_input.fixtures = st_fix_bodies
+                    except Exception as exc:
+                        warnings.append(f"Fixture Op {st_idx} overgeslagen: {exc}"[:250])
                 elif st_idx >= 2 and fixture_bodies.count > 0:
                     st_input.fixtureEnabled = True
                     st_input.fixtures = fixture_bodies

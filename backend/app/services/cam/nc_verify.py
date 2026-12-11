@@ -25,8 +25,12 @@ SAFE_Z = 100.0
 GOUGE_TOL = 0.03      # mm below the finished surface before it counts as a gouge
 LEFTOVER_TOL = 0.06   # mm above the finished surface before it counts as leftover
 RAPID_TOL = 0.05      # mm of material an FMAX move may touch before it counts as a crash
-UNSUPPORTED = ("PLANE SPATIAL", "PLANE RESET STAY", "CYCL DEF 7", "CYCL DEF 10", "CYCL DEF 19",
+UNSUPPORTED = ("CYCL DEF 7", "CYCL DEF 10", "CYCL DEF 19",
                "TRANS DATUM", "M128", "FUNCTION TCPM", "CYCL DEF 247")
+_PLANE_SPATIAL_RE = re.compile(
+    r"\bPLANE\s+SPATIAL\b.*?\bSPA\s*([+-]?\d+(?:\.\d*)?)\s+SPB\s*([+-]?\d+(?:\.\d*)?)\s+SPC\s*([+-]?\d+(?:\.\d*)?)",
+    re.I,
+)
 
 
 @dataclass
@@ -51,6 +55,8 @@ class Tool:
             half = math.radians(self.taper_deg or 45.0)
             return d / math.tan(half)
         cr = min(self.corner_radius, self.radius)
+        if "ball" in k and cr <= 1e-6:
+            cr = self.radius
         if cr > 1e-6:
             r0 = self.radius - cr
             out = np.zeros_like(d)
@@ -66,7 +72,8 @@ class Move:
     op: str
     tool: int
     rapid: bool
-    path: list[tuple[float, float, float]]  # tool tip centre points
+    path: list[tuple[float, float, float]]  # tool tip centre points (in active plane frame)
+    plane: tuple[float, float, float] = (0.0, 0.0, 0.0)  # active PLANE SPATIAL (SPA, SPB, SPC) deg
 
 
 @dataclass
@@ -78,6 +85,8 @@ class Program:
     taps: list[dict[str, Any]] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)
     ops: list[str] = field(default_factory=list)
+    has_tilted_planes: bool = False
+    planes_used: list[tuple[float, float, float]] = field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------------------------- parsing
@@ -130,6 +139,7 @@ def parse_heidenhain(text: str) -> Program:
     comp = "R0"
     pole: tuple[float, float] = (0.0, 0.0)
     plane = "XY"
+    active_spatial: tuple[float, float, float] = (0.0, 0.0, 0.0)
     cycle: dict[str, Any] | None = None
     run: list[tuple[int, list[tuple[float, float, float]], bool]] = []  # contour run under RL/RR
     run_side = ""
@@ -150,7 +160,9 @@ def parse_heidenhain(text: str) -> Program:
 
     def emit(line_no: int, pts: list[tuple[float, float, float]], rapid: bool) -> None:
         if comp == "R0":
-            prog.moves.append(Move(line_no, op, tool, rapid, [tuple(pos)] + pts))  # type: ignore[list-item]
+            prog.moves.append(
+                Move(line_no, op, tool, rapid, [tuple(pos)] + pts, plane=active_spatial)  # type: ignore[list-item]
+            )
         else:
             run.append((line_no, pts, rapid))
 
@@ -163,7 +175,7 @@ def parse_heidenhain(text: str) -> Program:
         pts = [p for _, seg, _ in run for p in seg]
         centre = offset_path(pts, r, +1 if run_side == "RL" else -1)
         full = ([run_entry] if run_entry else []) + centre + ([exit_pt] if exit_pt else [])
-        prog.moves.append(Move(run[0][0], op, tool, all(rp for _, _, rp in run), full))
+        prog.moves.append(Move(run[0][0], op, tool, all(rp for _, _, rp in run), full, plane=active_spatial))
         run = []
         run_entry = None
 
@@ -180,6 +192,25 @@ def parse_heidenhain(text: str) -> Program:
         if s.startswith("*"):
             op = s.lstrip("* -").strip()
             prog.ops.append(op)
+            continue
+        if s.upper().startswith("PLANE RESET"):
+            if comp != "R0":
+                flush_run(None, line_no)
+                comp = "R0"
+            active_spatial = (0.0, 0.0, 0.0)
+            pos[2] = SAFE_Z
+            continue
+        m_pl = _PLANE_SPATIAL_RE.search(s)
+        if m_pl:
+            if comp != "R0":
+                flush_run(None, line_no)
+                comp = "R0"
+            active_spatial = (float(m_pl.group(1)), float(m_pl.group(2)), float(m_pl.group(3)))
+            if any(abs(a) > 1e-4 for a in active_spatial):
+                prog.has_tilted_planes = True
+                if active_spatial not in prog.planes_used:
+                    prog.planes_used.append(active_spatial)
+            pos[2] = SAFE_Z
             continue
         if any(u in s for u in UNSUPPORTED):
             prog.unsupported.append(f"regel {line_no}: {s[:60]}")
@@ -235,17 +266,17 @@ def parse_heidenhain(text: str) -> Program:
                 if want != "R0":
                     run_entry, run_side = tuple(pos), want  # type: ignore[assignment]
                 if call and cycle:
-                    _do_cycle(prog, cycle, pos, tool, op, line_no)
+                    _do_cycle(prog, cycle, pos, tool, op, line_no, active_spatial)
                 continue
             if new != pos:
                 emit(line_no, [tuple(new)], rapid)  # type: ignore[list-item]
                 pos[:] = new
             if call and cycle:
-                _do_cycle(prog, cycle, pos, tool, op, line_no)
+                _do_cycle(prog, cycle, pos, tool, op, line_no, active_spatial)
             continue
         if s.startswith("CYCL CALL"):
             if cycle:
-                _do_cycle(prog, cycle, pos, tool, op, line_no)
+                _do_cycle(prog, cycle, pos, tool, op, line_no, active_spatial)
             continue
         if s.startswith("CC"):
             w = _words(s)
@@ -306,7 +337,15 @@ def _cr_centre(p0: list[float], p1: list[float], r: float, ccw: bool) -> tuple[f
     return (mx + sign * h * nx, my + sign * h * ny)
 
 
-def _do_cycle(prog: Program, cyc: dict[str, Any], pos: list[float], tool: int, op: str, line_no: int) -> None:
+def _do_cycle(
+    prog: Program,
+    cyc: dict[str, Any],
+    pos: list[float],
+    tool: int,
+    op: str,
+    line_no: int,
+    active_spatial: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> None:
     surf = float(cyc.get("Q203", 0.0))
     depth = float(cyc.get("Q201", 0.0))
     clear = float(cyc.get("Q200", 2.0))
@@ -314,14 +353,17 @@ def _do_cycle(prog: Program, cyc: dict[str, Any], pos: list[float], tool: int, o
     top = surf + clear
     bottom = surf + (depth if depth < 0 else -depth)
     if no in (207, 209, 206, 17, 18):  # tapping: no material model change, but it must not bottom out
-        prog.taps.append({"line": line_no, "op": op, "tool": tool, "x": pos[0], "y": pos[1], "z": bottom})
+        prog.taps.append({"line": line_no, "op": op, "tool": tool, "x": pos[0], "y": pos[1], "z": bottom,
+                          "plane": active_spatial})
         pos[2] = surf + max(clear, float(cyc.get("Q204", clear)))
         return
     if no == 240 and cyc.get("Q343", 0) == 1 and "Q344" in cyc:  # centring to a diameter
         t = prog.tools.get(tool)
         half = math.radians(((t.taper_deg if t else 90.0) or 90.0) / 2)
         bottom = surf - abs(float(cyc["Q344"])) / 2 / math.tan(half)
-    prog.moves.append(Move(line_no, op, tool, False, [(pos[0], pos[1], top), (pos[0], pos[1], bottom)]))
+    prog.moves.append(
+        Move(line_no, op, tool, False, [(pos[0], pos[1], top), (pos[0], pos[1], bottom)], plane=active_spatial)
+    )
     pos[2] = surf + max(clear, float(cyc.get("Q204", clear)))  # the cycle ends at the 2nd set-up clearance
 
 
@@ -537,9 +579,418 @@ def _components(mask: np.ndarray, dev: np.ndarray, grid: Grid, owner: np.ndarray
     return out
 
 
-def verify_nc(nc_text: str, step_path: Path, *, res: float | None = None,
-              image_path: Path | None = None) -> dict[str, Any]:
+def _voxelize_step(
+    step_path: Path,
+    x0: float,
+    y0: float,
+    z0: float,
+    res: float,
+    nx: int,
+    ny: int,
+    nz: int,
+) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray]]:
+    """Exact 3D voxelization of a STEP model (single or multi-solid) via vectorized Z-parity sweep."""
+    from build123d import import_step
+
+    shape = import_step(str(step_path))
+    solids = list(shape.solids()) or [shape]
+    vox = np.zeros((nz, ny, nx), dtype=bool)
+    # Deterministic irrational sub-micron XY jitter prevents rays from grazing axis-aligned mesh edges/vertices
+    xs = x0 + (np.arange(nx) + 0.5) * res + 1.37e-5
+    ys = y0 + (np.arange(ny) + 0.5) * res + 2.91e-5
+    vmin = np.array([np.inf, np.inf, np.inf], dtype=float)
+    vmax = np.array([-np.inf, -np.inf, -np.inf], dtype=float)
+    tol = max(0.02, res * 0.25)
+
+    for solid in solids:
+        verts, tris = solid.tessellate(tol, 0.3)
+        if not verts or not tris:
+            continue
+        V = np.array([(v.X, v.Y, v.Z) for v in verts], dtype=float)
+        T = np.array(tris, dtype=int)
+        vmin = np.minimum(vmin, V.min(axis=0))
+        vmax = np.maximum(vmax, V.max(axis=0))
+
+        parity = np.zeros((nz, ny, nx), dtype=np.uint8)
+        for tri in T:
+            p = V[tri]
+            nz_tri = np.cross(p[1] - p[0], p[2] - p[0])[2]
+            if abs(nz_tri) < 1e-12:
+                continue  # vertical triangle cannot be crossed by a Z ray
+            i0 = max(0, int((p[:, 0].min() - x0) / res - 0.5))
+            i1 = min(nx, int(math.ceil((p[:, 0].max() - x0) / res + 0.5)) + 1)
+            j0 = max(0, int((p[:, 1].min() - y0) / res - 0.5))
+            j1 = min(ny, int(math.ceil((p[:, 1].max() - y0) / res + 0.5)) + 1)
+            if i0 >= i1 or j0 >= j1:
+                continue
+            X, Y = np.meshgrid(xs[i0:i1], ys[j0:j1])
+            (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = p
+            det = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+            if abs(det) < 1e-14:
+                continue
+            l1 = ((y2 - y3) * (X - x3) + (x3 - x2) * (Y - y3)) / det
+            l2 = ((y3 - y1) * (X - x3) + (x1 - x3) * (Y - y3)) / det
+            l3 = 1.0 - l1 - l2
+            m = (l1 >= 0.0) & (l2 >= 0.0) & (l3 >= 0.0)
+            if not m.any():
+                continue
+            zz = l1[m] * z1 + l2[m] * z2 + l3[m] * z3
+            k_hi = np.floor((zz - z0) / res - 0.5).astype(np.int32)
+            valid = k_hi >= 0
+            if not valid.any():
+                continue
+            jj_m, ii_m = np.nonzero(m)
+            jj_hits = j0 + jj_m[valid]
+            ii_hits = i0 + ii_m[valid]
+            k_clamped = np.minimum(k_hi[valid], nz - 1)
+            np.bitwise_xor.at(parity, (k_clamped, jj_hits, ii_hits), 1)
+
+        inside = (np.bitwise_xor.accumulate(parity[::-1], axis=0)[::-1] & 1).astype(bool)
+        vox |= inside
+
+    if not np.isfinite(vmin).all():
+        vmin = np.zeros(3, dtype=float)
+        vmax = np.zeros(3, dtype=float)
+    return vox, (vmin, vmax)
+
+
+def _components_3d(
+    mask: np.ndarray,
+    dev: np.ndarray,
+    x0: float,
+    y0: float,
+    z0: float,
+    res: float,
+    owner: np.ndarray | None,
+    tags: list[str],
+    min_voxels: int,
+) -> list[dict[str, Any]]:
+    from scipy import ndimage
+
+    lab, n = ndimage.label(mask)
+    out = []
+    for k in range(1, n + 1):
+        sel = lab == k
+        cnt = int(sel.sum())
+        if cnt < min_voxels:
+            continue
+        kk, jj, ii = np.nonzero(sel)
+        worst = int(np.argmax(np.abs(dev[sel])))
+        wk, wj, wi = int(kk[worst]), int(jj[worst]), int(ii[worst])
+        item: dict[str, Any] = {
+            "x": round(x0 + (wi + 0.5) * res, 2),
+            "y": round(y0 + (wj + 0.5) * res, 2),
+            "z": round(z0 + (wk + 0.5) * res, 2),
+            "max_mm": round(float(abs(dev[wk, wj, wi])), 3),
+            "volume_mm3": round(cnt * (res ** 3), 2),
+            "area_mm2": round((cnt ** (2.0 / 3.0)) * (res ** 2), 2),
+            "bbox": [
+                round(x0 + int(ii.min()) * res, 1),
+                round(y0 + int(jj.min()) * res, 1),
+                round(z0 + int(kk.min()) * res, 1),
+                round(x0 + (int(ii.max()) + 1) * res, 1),
+                round(y0 + (int(jj.max()) + 1) * res, 1),
+                round(z0 + (int(kk.max()) + 1) * res, 1),
+            ],
+        }
+        if owner is not None and owner[wk, wj, wi] >= 0:
+            item["op"] = tags[int(owner[wk, wj, wi])]
+        out.append(item)
+    out.sort(key=lambda c: (-c["max_mm"] * (c["volume_mm3"] ** (1.0 / 3.0))))
+    return out
+
+
+def verify_nc_3plus2_voxel(
+    nc_text: str,
+    step_path: Path,
+    *,
+    prog: Program | None = None,
+    fixture_step: Path | None = None,
+    res: float | None = None,
+    image_path: Path | None = None,
+) -> dict[str, Any]:
+    """3D Voxel NC verification for 3+2 indexed Heidenhain programs (PLANE SPATIAL / PLANE RESET).
+
+    Replays every tilted toolpath segment in its rotated working plane frame against the exact 3D
+    CAD solid (and optional 3D vise/softjaw fixture STEP) to catch gouges, fixture collisions,
+    rapid crashes through uncut stock, and leftover material.
+    """
+    from build123d import import_step
+    from scipy import ndimage
+
+    from app.schemas.frames import rotation_spatial_xyz
+
+    prog = prog or parse_heidenhain(nc_text)
+    if not prog.stock_min or not prog.stock_max:
+        # Derive fallback stock bbox from CAD model when BLK FORM is absent
+        bb = import_step(str(step_path)).bounding_box()
+        smin = (float(bb.min.X) - 1.0, float(bb.min.Y) - 1.0, float(bb.min.Z) - 1.0)
+        smax = (float(bb.max.X) + 1.0, float(bb.max.Y) + 1.0, float(bb.max.Z) + 1.0)
+    else:
+        smin, smax = prog.stock_min, prog.stock_max
+
+    sx0, sy0, sz0 = smin
+    sx1, sy1, sz1 = smax
+
+    # Keep the voxel domain tight around stock (+ small fixture margin when fixture_step is supplied)
+    pad = 15.0 if fixture_step and fixture_step.is_file() else 2.0
+    x0, y0, z0 = sx0 - pad, sy0 - pad, sz0 - pad
+    x1, y1, z1 = sx1 + pad, sy1 + pad, sz1 + (4.0 if pad > 2.0 else pad)
+
+    span = max(x1 - x0, y1 - y0, z1 - z0, 1.0)
+    res = float(res) if res is not None else float(min(1.2, max(0.35, span / 120.0)))
+    nx = max(4, int(math.ceil((x1 - x0) / res)))
+    ny = max(4, int(math.ceil((y1 - y0) / res)))
+    nz = max(4, int(math.ceil((z1 - z0) / res)))
+
+    part_vox, (pmin, pmax) = _voxelize_step(step_path, x0, y0, z0, res, nx, ny, nz)
+    fixture_vox: np.ndarray | None = None
+    fixture_depth: np.ndarray | None = None
+    if fixture_step is not None and fixture_step.is_file():
+        fixture_vox, _ = _voxelize_step(fixture_step, x0, y0, z0, res, nx, ny, nz)
+        fixture_depth = ndimage.distance_transform_edt(fixture_vox) * res
+
+    # Initial 3D stock occupancy (BLK FORM box union CAD solid)
+    xs = x0 + (np.arange(nx) + 0.5) * res
+    ys = y0 + (np.arange(ny) + 0.5) * res
+    zs = z0 + (np.arange(nz) + 0.5) * res
+    mx_s = (xs >= sx0 - 1e-6) & (xs <= sx1 + 1e-6)
+    my_s = (ys >= sy0 - 1e-6) & (ys <= sy1 + 1e-6)
+    mz_s = (zs >= sz0 - 1e-6) & (zs <= sz1 + 1e-6)
+    stock_vox = (mz_s[:, None, None] & my_s[None, :, None] & mx_s[None, None, :]) | part_vox
+
+    # Exact inward depth from the finished CAD surface for gouge measurement
+    part_depth = ndimage.distance_transform_edt(part_vox) * res
+    owner = np.full((nz, ny, nx), -1, dtype=np.int32)
+    tags: list[str] = []
+    rapids: list[dict[str, Any]] = []
+    fixture_collisions: list[dict[str, Any]] = []
+    missing_tools: set[int] = set()
+    rot_cache: dict[tuple[float, float, float], np.ndarray] = {}
+
+    for mv in prog.moves:
+        t = prog.tools.get(mv.tool)
+        if t is None:
+            missing_tools.add(mv.tool)
+            continue
+        pl = mv.plane
+        R = rot_cache.get(pl)
+        if R is None:
+            R = rotation_spatial_xyz(pl[0], pl[1], pl[2])
+            rot_cache[pl] = R
+        axis = R[:, 2]
+        r = t.radius
+        h_cut = max(t.diameter * 4.0, 35.0)
+        pl_str = f"SPA{pl[0]:g} SPB{pl[1]:g} SPC{pl[2]:g}" if any(abs(a) > 1e-4 for a in pl) else "TOP"
+        tags.append(f"{mv.op or '?'} (T{mv.tool}, regel {mv.line}, {pl_str})")
+        tag = len(tags) - 1
+
+        rapid_hit_vox = 0
+        fix_hit_mm = 0.0
+        fix_hit_pt: tuple[float, float, float] | None = None
+
+        for a_loc, b_loc in zip(mv.path, mv.path[1:]):
+            a_arr = np.array(a_loc, dtype=float)
+            b_arr = np.array(b_loc, dtype=float)
+            p0 = R @ a_arr
+            p1 = R @ b_arr
+            # Tight world bounding box of the swept tool cylinder
+            corners = np.vstack([p0, p1, p0 + h_cut * axis, p1 + h_cut * axis])
+            cmin = corners.min(axis=0) - (r + res)
+            cmax = corners.max(axis=0) + (r + res)
+            i0 = max(0, int(math.floor((cmin[0] - x0) / res)))
+            i1 = min(nx, int(math.ceil((cmax[0] - x0) / res)) + 1)
+            j0 = max(0, int(math.floor((cmin[1] - y0) / res)))
+            j1 = min(ny, int(math.ceil((cmax[1] - y0) / res)) + 1)
+            k0 = max(0, int(math.floor((cmin[2] - z0) / res)))
+            k1 = min(nz, int(math.ceil((cmax[2] - z0) / res)) + 1)
+            if i0 >= i1 or j0 >= j1 or k0 >= k1:
+                continue
+
+            sub_stock = stock_vox[k0:k1, j0:j1, i0:i1]
+            sub_fix = fixture_vox[k0:k1, j0:j1, i0:i1] if fixture_vox is not None else None
+            if not sub_stock.any() and (sub_fix is None or not sub_fix.any()):
+                continue
+
+            dx_w = xs[i0:i1][None, None, :] - p0[0]
+            dy_w = ys[j0:j1][None, :, None] - p0[1]
+            dz_w = zs[k0:k1][:, None, None] - p0[2]
+            Qx = dx_w * R[0, 0] + dy_w * R[1, 0] + dz_w * R[2, 0]
+            Qy = dx_w * R[0, 1] + dy_w * R[1, 1] + dz_w * R[2, 1]
+            Qz = dx_w * R[0, 2] + dy_w * R[1, 2] + dz_w * R[2, 2]
+
+            dl = b_arr - a_arr
+            ldx, ldy, ldz = float(dl[0]), float(dl[1]), float(dl[2])
+            l2 = ldx * ldx + ldy * ldy
+            if l2 > 1e-12:
+                u = np.clip((Qx * ldx + Qy * ldy) / l2, 0.0, 1.0)
+                rad = np.hypot(Qx - u * ldx, Qy - u * ldy)
+                sz = u * ldz
+                z_top_lim = sz + h_cut
+            else:
+                rad = np.hypot(Qx, Qy)
+                sz = np.full_like(rad, min(0.0, ldz))
+                z_top_lim = np.full_like(rad, max(0.0, ldz) + h_cut)
+
+            z_tip = sz + t.profile(np.minimum(rad, r))
+            swept = (rad <= r + 1e-6) & (Qz >= z_tip - 1e-6) & (Qz <= z_top_lim)
+            if not swept.any():
+                continue
+
+            if sub_fix is not None:
+                hit_f = sub_fix & swept
+                if hit_f.any() and fixture_depth is not None:
+                    sub_fdepth = fixture_depth[k0:k1, j0:j1, i0:i1]
+                    dmax = float(sub_fdepth[hit_f].max())
+                    if dmax > fix_hit_mm:
+                        fix_hit_mm = dmax
+                        fk, fj, fi = np.nonzero(hit_f)
+                        idx_m = int(np.argmax(sub_fdepth[hit_f]))
+                        fix_hit_pt = (
+                            round(float(xs[i0 + int(fi[idx_m])]), 2),
+                            round(float(ys[j0 + int(fj[idx_m])]), 2),
+                            round(float(zs[k0 + int(fk[idx_m])]), 2),
+                        )
+
+            cut = sub_stock & swept
+            if cut.any():
+                if mv.rapid:
+                    rapid_hit_vox += int(cut.sum())
+                sub_stock[cut] = False
+                owner[k0:k1, j0:j1, i0:i1][cut] = tag
+
+        if mv.rapid and rapid_hit_vox >= 2:
+            rapids.append({
+                "line": mv.line,
+                "op": mv.op,
+                "tool": mv.tool,
+                "plane": pl_str,
+                "depth_mm": round(max(res, (rapid_hit_vox ** (1.0 / 3.0)) * res), 3),
+            })
+        if fix_hit_pt is not None and fix_hit_mm > max(GOUGE_TOL, res * 0.5):
+            fixture_collisions.append({
+                "line": mv.line,
+                "op": mv.op,
+                "tool": mv.tool,
+                "plane": pl_str,
+                "x": fix_hit_pt[0],
+                "y": fix_hit_pt[1],
+                "z": fix_hit_pt[2],
+                "max_mm": round(fix_hit_mm, 3),
+            })
+
+    # Gouge = finished CAD solid voxels that were removed deeper than tolerance
+    gouge_tol = max(GOUGE_TOL, res * 0.8)
+    gouge_mask = part_vox & (~stock_vox) & (part_depth > gouge_tol)
+    gouge_mask = ndimage.binary_opening(gouge_mask, structure=np.ones((2, 2, 2), bool))
+
+    # Leftover = uncut stock outside part within the part's 3D bounding box
+    dist_outside = ndimage.distance_transform_edt(~part_vox) * res
+    leftover_tol = max(LEFTOVER_TOL, res * 1.1)
+    in_part_bb = (
+        ((zs >= pmin[2] - res) & (zs <= pmax[2] + res))[:, None, None]
+        & ((ys >= pmin[1] - res) & (ys <= pmax[1] + res))[None, :, None]
+        & ((xs >= pmin[0] - res) & (xs <= pmax[0] + res))[None, None, :]
+    )
+    leftover_mask = stock_vox & (~part_vox) & (dist_outside > leftover_tol) & in_part_bb
+    leftover_mask = ndimage.binary_opening(leftover_mask, structure=np.ones((2, 2, 2), bool))
+
+    min_vox = max(4, int(round(0.25 / max(res ** 3, 1e-6))))
+    g = _components_3d(gouge_mask, part_depth, x0, y0, z0, res, owner, tags, min_vox)
+    left_in = _components_3d(leftover_mask, dist_outside, x0, y0, z0, res, None, tags, min_vox)
+
+    problems = len(g) + len(rapids) + len(fixture_collisions)
+    report: dict[str, Any] = {
+        "engine": "voxel_3plus2",
+        "status": "FOUT" if problems else ("restmateriaal" if left_in else "OK"),
+        "resolution_mm": round(res, 3),
+        "voxel_grid": [nx, ny, nz],
+        "planes_verified": [list(p) for p in prog.planes_used],
+        "operations": prog.ops,
+        "gouges": g[:20],
+        "fixture_collisions": fixture_collisions[:20],
+        "rapids_in_material": rapids[:20],
+        "taps_deeper_than_hole": [],
+        "leftover_in_part": left_in[:30],
+        "leftover_outside": [],
+        "chamfer_deviation": [],
+        "unsupported": prog.unsupported[:10],
+        "missing_tool_definitions": sorted(missing_tools),
+        "max_gouge_mm": max((c["max_mm"] for c in g), default=0.0),
+        "max_leftover_mm": max((c["max_mm"] for c in left_in), default=0.0),
+    }
+    if prog.unsupported:
+        report["status"] = "niet volledig gecontroleerd"
+    if image_path is not None:
+        try:
+            _render_voxel(image_path, part_vox, stock_vox, gouge_mask, leftover_mask, fixture_vox, report)
+        except Exception as exc:  # noqa: BLE001
+            report["image_error"] = str(exc)
+    return report
+
+
+def _render_voxel(
+    path: Path,
+    part_vox: np.ndarray,
+    stock_vox: np.ndarray,
+    gouge_mask: np.ndarray,
+    leftover_mask: np.ndarray,
+    fixture_vox: np.ndarray | None,
+    rep: dict[str, Any],
+) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.5), dpi=110)
+    cmap = ListedColormap(["#f2f2f2", "#9aa5b1", "#2f6fdf", "#e0262b", "#f59e0b"])
+
+    def _proj(axis_idx: int) -> np.ndarray:
+        cls = np.zeros(part_vox.any(axis=axis_idx).shape, dtype=int)
+        if fixture_vox is not None:
+            cls[fixture_vox.any(axis=axis_idx)] = 4
+        cls[part_vox.any(axis=axis_idx)] = 1
+        cls[leftover_mask.any(axis=axis_idx)] = 2
+        cls[gouge_mask.any(axis=axis_idx)] = 3
+        return cls
+
+    views = [
+        (0, "XY (Bovenaanzicht)", "X", "Y"),
+        (1, "XZ (Vooraanzicht)", "X", "Z"),
+        (2, "YZ (Zijaanzicht)", "Y", "Z"),
+    ]
+    for ax, (axis_idx, title, xl, yl) in zip(axes, views):
+        ax.imshow(_proj(axis_idx), origin="lower", interpolation="nearest", cmap=cmap, vmin=0, vmax=4)
+        ax.set_title(title)
+        ax.set_xlabel(xl)
+        ax.set_ylabel(yl)
+        ax.set_aspect("equal")
+    fig.suptitle(f"3+2 Voxel NC-controle [{rep['status']}]  (rood=insnijding, blauw=rest, geel=klem)")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def verify_nc(
+    nc_text: str,
+    step_path: Path,
+    *,
+    res: float | None = None,
+    image_path: Path | None = None,
+    fixture_step: Path | None = None,
+) -> dict[str, Any]:
     prog = parse_heidenhain(nc_text)
+    if prog.has_tilted_planes:
+        return verify_nc_3plus2_voxel(
+            nc_text,
+            step_path,
+            prog=prog,
+            fixture_step=fixture_step,
+            res=res,
+            image_path=image_path,
+        )
     if not prog.stock_min or not prog.stock_max:
         return {"status": "niet gecontroleerd", "reason": "geen BLK FORM (ruwdeel) in het programma"}
     (sx0, sy0, _), (sx1, sy1, sz1) = prog.stock_min, prog.stock_max
@@ -591,6 +1042,14 @@ def verify_nc(nc_text: str, step_path: Path, *, res: float | None = None,
     left_in = _components(leftover & footprint, z - target, grid, None, tags, min_cells)
     left_out = _components(leftover & ~footprint, z - target, grid, None, tags, min_cells)
 
+    # Optional 3D fixture heightmap check (e.g. Op 1 vise jaws / Op 2 softjaws)
+    fixture_collisions: list[dict[str, Any]] = []
+    if fixture_step is not None and fixture_step.is_file():
+        fix_top, _ = part_heightmap(fixture_step, grid)
+        fix_mask = np.isfinite(fix_top) & (z < fix_top - GOUGE_TOL) & (owner >= 0)
+        fix_mask = ndimage.binary_opening(fix_mask, structure=np.ones((2, 2), bool))
+        fixture_collisions = _components(fix_mask, fix_top - z, grid, owner, tags, min_cells)
+
     taps = []
     for tp in prog.taps:
         t = prog.tools.get(tp["tool"])
@@ -603,12 +1062,14 @@ def verify_nc(nc_text: str, step_path: Path, *, res: float | None = None,
         if hole_bottom > tp["z"] + 0.05:
             taps.append({**tp, "drilled_to": round(hole_bottom, 3), "short_mm": round(hole_bottom - tp["z"], 3)})
 
-    problems = len(g) + len(rapids) + len(taps)
+    problems = len(g) + len(rapids) + len(taps) + len(fixture_collisions)
     report = {
+        "engine": "zmap_2_5d",
         "status": "FOUT" if problems else ("restmateriaal" if left_in else "OK"),
         "resolution_mm": round(res, 3),
         "operations": prog.ops,
         "gouges": g[:20],
+        "fixture_collisions": fixture_collisions[:20],
         "rapids_in_material": rapids[:20],
         "taps_deeper_than_hole": taps[:20],
         "leftover_in_part": left_in[:30],
@@ -634,11 +1095,20 @@ def summary_line(rep: dict[str, Any]) -> str:
     st = rep.get("status")
     if st == "niet gecontroleerd":
         return f"NC-controle: niet uitgevoerd ({rep.get('reason')})."
+    engine_label = (
+        "3+2 voxel tegen het CAD-model"
+        if rep.get("engine") == "voxel_3plus2"
+        else "Z-map tegen het CAD-model"
+    )
     parts = []
     if rep.get("gouges"):
         w = rep["gouges"][0]
         parts.append(f"{len(rep['gouges'])} insnijding(en) in het werkstuk, max {rep['max_gouge_mm']:.2f} mm "
                      f"bij X{w['x']:g} Y{w['y']:g}" + (f" door {w['op']}" if w.get("op") else ""))
+    if rep.get("fixture_collisions"):
+        fc = rep["fixture_collisions"][0]
+        parts.append(f"{len(rep['fixture_collisions'])} opspanning-botsing(en) met klem/fixture, max {fc['max_mm']:.2f} mm "
+                     f"bij X{fc['x']:g} Y{fc['y']:g}")
     if rep.get("rapids_in_material"):
         r = rep["rapids_in_material"][0]
         parts.append(f"{len(rep['rapids_in_material'])} ijlgang(en) door materiaal (eerste regel {r['line']}, "
@@ -654,10 +1124,10 @@ def summary_line(rep: dict[str, Any]) -> str:
         parts.append(f"afschuining wijkt tot {mx:.2f} mm af van het 3D-model op {len(rep['chamfer_deviation'])} "
                      "plaats(en) (rand in het model niet afgeschuind of hoek afgerond) - ter info")
     if rep.get("unsupported"):
-        parts.append("bevat niet-ondersteunde blokken (PLANE / nulpuntverschuiving), deels niet gecontroleerd")
+        parts.append("bevat niet-ondersteunde blokken (nulpuntverschuiving / TCPM), deels niet gecontroleerd")
     if not parts:
-        return "NC-controle (Z-map tegen het CAD-model): geen insnijdingen, ijlgangen door materiaal of restmateriaal."
-    return "NC-controle (Z-map tegen het CAD-model): " + "; ".join(parts) + "."
+        return f"NC-controle ({engine_label}): geen insnijdingen, ijlgangen door materiaal of restmateriaal."
+    return f"NC-controle ({engine_label}): " + "; ".join(parts) + "."
 
 
 def _render(path: Path, grid: Grid, z: np.ndarray, part: np.ndarray, target: np.ndarray, gouge: np.ndarray,
@@ -715,9 +1185,18 @@ def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
     total = sum(len(m.path) for m in prog.moves) or 1
     step = max(1, int(math.ceil(total / max_points)))
     ops = list(dict.fromkeys(m.op for m in prog.moves))
+    from app.schemas.frames import rotation_spatial_xyz
+
+    rot_cache: dict[tuple[float, float, float], np.ndarray] = {}
     moves = []
     for mv in prog.moves:
         pts = mv.path if step == 1 or len(mv.path) <= 2 else (mv.path[::step] + [mv.path[-1]])
+        if any(abs(a) > 1e-4 for a in mv.plane):
+            R = rot_cache.get(mv.plane)
+            if R is None:
+                R = rotation_spatial_xyz(mv.plane[0], mv.plane[1], mv.plane[2])
+                rot_cache[mv.plane] = R
+            pts = [tuple((R @ np.array(p, dtype=float)).tolist()) for p in pts]
         moves.append({"l": mv.line, "o": ops.index(mv.op), "t": mv.tool, "r": mv.rapid,
                       "f": feed.get(mv.line, ""), "s": speed.get(mv.line, 0),
                       "p": [[round(c, 3) for c in p] for p in pts]})

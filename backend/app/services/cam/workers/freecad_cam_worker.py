@@ -617,6 +617,7 @@ def _execute_sop_7step_operations(
             op_dr.Base = [(model_proxy, sorted(set(cyl_faces)))]
             op_dr.StartDepth = z_start
             op_dr.FinalDepth = z_final
+            _set_if_exists(op_dr, ("AddTipLength",), bool(props.get("AddTipLength", False)))
             if bool(props.get("PeckEnabled", False)):
                 _set_if_exists(op_dr, ("PeckEnabled",), True)
                 _set_if_exists(op_dr, ("PeckDepth",), float(props.get("PeckDepth", step_down)))

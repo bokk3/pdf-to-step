@@ -71,6 +71,8 @@ def build_3plus2_payload(plan: MultiSetupPlan, tool_library: dict[str, Any],
     lib = list(tool_library.get("data") or [])
     big = _tool(lib, "flat end mill", max_d=16.0)
     small = _tool(lib, "flat end mill", max_d=4.0, min_d=3.0)
+    ball = _tool(lib, "ball end mill", max_d=8.0, min_d=3.0)
+    finish_tool = ball or small
     face = _tool(lib, "face mill")
     spot = _tool(lib, "spot drill", max_d=8.0)
     drills = [t for t in lib if str(t.get("type", "")).lower() == "drill"]
@@ -119,7 +121,7 @@ def build_3plus2_payload(plan: MultiSetupPlan, tool_library: dict[str, Any],
                    restMachining=True)
         for o in oris:
             if o.covered_area_mm2 >= FINISH_MIN_AREA_MM2:
-                op(f"F_{_tag(o)}", "steep_and_shallow", small, o, stockToLeave_mm=0.0,
+                op(f"F_{_tag(o)}", "steep_and_shallow", finish_tool, o, stockToLeave_mm=0.0,
                    maximumStepdown_mm=FINISH_STEPDOWN_MM)
         # holes follow their OWN axes (a 5° valve port is not the 'TOP' face direction): the add-in groups the
         # model's holes per axis + diameter and drills here the ones whose opening this clamping reaches

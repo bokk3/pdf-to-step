@@ -247,31 +247,6 @@ class Tier3FusionAdapter(CAMBackend):
             if step_jaws:
                 softjaws_url = f"/api/jobs/{job_id}/artifacts/softjaws/{step_jaws[0].name}?version={v}"
 
-        # v4.8 Multi-Setup Handoff payload (if linked to a multi_setup_handoffs row)
-        handoff = await self.store.get_handoff_by_cam_task(row["id"])
-        multi_setups_payload: list[dict[str, Any]] | None = None
-        requires_cam_human_review = False
-        handoff_id: str | None = None
-        if handoff:
-            handoff_id = handoff["id"]
-            await self.store.update_multi_setup_handoff(handoff_id, status="RUNNING")
-            h_plan = handoff.get("plan") or {}
-            requires_cam_human_review = bool(h_plan.get("requires_cam_human_review"))
-            multi_setups_payload = []
-            for st_item in h_plan.get("setups") or []:
-                st_copy = dict(st_item)
-                st_tmpl = st_copy.get("fusion_template_name")
-                if st_tmpl and (fusion_templates_dir(self.settings) / st_tmpl).is_file():
-                    st_copy["template_download_url"] = f"/api/cam/fusion/templates/{st_tmpl}"
-                else:
-                    st_copy["template_download_url"] = None
-                fix_name = st_copy.get("fixture_artifact")
-                if fix_name == "softjaws.step" and softjaws_url:
-                    st_copy["fixture_download_url"] = softjaws_url
-                else:
-                    st_copy["fixture_download_url"] = None
-                multi_setups_payload.append(st_copy)
-
         # v4.5 Turn-Mill setup metadata (if rotational job)
         tm_plan_path = jd / "turn_mill" / "setup_plan.json"
         tm_plan = json.loads(tm_plan_path.read_text(encoding="utf-8")) if tm_plan_path.is_file() else None
@@ -300,6 +275,43 @@ class Tier3FusionAdapter(CAMBackend):
                 },
             }
 
+        # Deterministic Op 1 3D vise fixture STEP for Fusion tool/holder-vs-vise collision detection
+        vise_fixture_url = self._ensure_op1_vise_fixture(
+            job_id=job_id,
+            version=v,
+            stock_allowance=setup_plan_payload.get("stock_allowance_mm")
+            if setup_plan_payload.get("process") == "milling"
+            else None,
+        )
+
+        # v4.8 Multi-Setup Handoff payload (if linked to a multi_setup_handoffs row)
+        handoff = await self.store.get_handoff_by_cam_task(row["id"])
+        multi_setups_payload: list[dict[str, Any]] | None = None
+        requires_cam_human_review = False
+        handoff_id: str | None = None
+        if handoff:
+            handoff_id = handoff["id"]
+            await self.store.update_multi_setup_handoff(handoff_id, status="RUNNING")
+            h_plan = handoff.get("plan") or {}
+            requires_cam_human_review = bool(h_plan.get("requires_cam_human_review"))
+            multi_setups_payload = []
+            for st_item in h_plan.get("setups") or []:
+                st_copy = dict(st_item)
+                st_tmpl = st_copy.get("fusion_template_name")
+                if st_tmpl and (fusion_templates_dir(self.settings) / st_tmpl).is_file():
+                    st_copy["template_download_url"] = f"/api/cam/fusion/templates/{st_tmpl}"
+                else:
+                    st_copy["template_download_url"] = None
+                fix_name = st_copy.get("fixture_artifact")
+                st_proc = str(st_copy.get("process", "milling_3ax")).lower()
+                if fix_name == "softjaws.step" and softjaws_url:
+                    st_copy["fixture_download_url"] = softjaws_url
+                elif int(st_copy.get("setup_index", 0)) == 1 and st_proc != "turning" and vise_fixture_url:
+                    st_copy["fixture_download_url"] = vise_fixture_url
+                else:
+                    st_copy["fixture_download_url"] = None
+                multi_setups_payload.append(st_copy)
+
         payload: dict[str, Any] = {
             "task_id": row["id"],
             "job_id": job_id,
@@ -313,6 +325,11 @@ class Tier3FusionAdapter(CAMBackend):
             "template_download_url": tmpl_url,
             "fusion_template_name": tmpl_name,
             "softjaws_download_url": softjaws_url if row["setup_index"] >= 2 or multi_setups_payload else None,
+            "fixture_download_url": (
+                vise_fixture_url
+                if row["setup_index"] == 1 and setup_plan_payload.get("process") == "milling"
+                else softjaws_url
+            ),
             "setup_plan": setup_plan_payload,
             "requires_cam_human_review": requires_cam_human_review,
             "machine_profile": profile.model_dump(mode="json") if profile else {
@@ -325,12 +342,29 @@ class Tier3FusionAdapter(CAMBackend):
             payload["handoff_id"] = handoff_id
             payload["setups"] = multi_setups_payload
 
-        # v5.5 7-Step CAM SOP payload (if enqueued via /api/jobs/{job_id}/cam/sop/run)
+        # v5.5 7-Step CAM SOP / v6.1 3+2 payload (if enqueued via /cam/sop/run or /cam/3plus2/run)
         extra_p = jd / "cam" / row["id"] / "fusion_extra_payload.json"
         if extra_p.is_file():
             try:
                 extra_data = json.loads(extra_p.read_text(encoding="utf-8"))
                 if isinstance(extra_data, dict):
+                    if isinstance(extra_data.get("setups_3plus2"), list):
+                        for st3 in extra_data["setups_3plus2"]:
+                            if not isinstance(st3, dict) or st3.get("fixture_download_url"):
+                                continue
+                            s_idx = int(st3.get("setup_index", 1))
+                            if s_idx == 1 and vise_fixture_url:
+                                # Re-ensure vise fixture matches the 3+2 clamp stock when specified
+                                st3_stock = st3.get("stock") if isinstance(st3.get("stock"), dict) else None
+                                st3_vise = self._ensure_op1_vise_fixture(
+                                    job_id=job_id,
+                                    version=v,
+                                    stock_allowance=st3_stock,
+                                    filename="fixture_vise_3plus2.step",
+                                ) if (st3_stock and st3_stock.get("mode") != "previoussetup") else vise_fixture_url
+                                st3["fixture_download_url"] = st3_vise or vise_fixture_url
+                            elif s_idx >= 2 and softjaws_url:
+                                st3["fixture_download_url"] = softjaws_url
                     payload.update(extra_data)
             except Exception:  # noqa: BLE001
                 pass
@@ -505,8 +539,9 @@ class Tier3FusionAdapter(CAMBackend):
         if saved_nc and dialect == "heidenhain_klartext" and getattr(self.settings, "nc_verify_enabled", True):
             model = self._model_step(job_id, job)
             if model is not None:
+                fixture = self._fixture_step(job_id, job, row["setup_index"])
                 t = asyncio.get_running_loop().create_task(
-                    self._verify_nc_later(task_id, cam_dir / saved_nc, model, dialect))
+                    self._verify_nc_later(task_id, cam_dir / saved_nc, model, dialect, fixture_step=fixture))
                 _VERIFY_TASKS.add(t)
                 t.add_done_callback(_VERIFY_TASKS.discard)
         await self.store.update_cam_task(
@@ -531,22 +566,84 @@ class Tier3FusionAdapter(CAMBackend):
             warnings=final_warnings,
         )
 
+    def _ensure_op1_vise_fixture(
+        self,
+        *,
+        job_id: str,
+        version: int,
+        stock_allowance: dict[str, Any] | None,
+        filename: str = "fixture_vise.step",
+    ) -> str | None:
+        """Best-effort deterministic Op 1 CNC vise STEP for Fusion collision checks."""
+        if stock_allowance is None:
+            return None
+        jd = self.pipeline.job_dir(job_id)
+        vdir = jd / "versions" / f"v{version}"
+        step_p = vdir / "model_cam.step"
+        if not step_p.is_file():
+            step_p = vdir / "model.step"
+        if not step_p.is_file():
+            return None
+        out_p = vdir / "fixtures" / filename
+        try:
+            if not out_p.is_file() or out_p.stat().st_mtime < step_p.stat().st_mtime:
+                from app.services.cam.fixture_model import build_vise_fixture_step
+                from app.services.softjaw_generator import load_vises
+
+                vises = load_vises(self.settings).vises
+                build_vise_fixture_step(
+                    step_p,
+                    out_p,
+                    vises=vises,
+                    stock_allowance=stock_allowance,
+                )
+            if out_p.is_file():
+                return f"/api/jobs/{job_id}/artifacts/versions/v{version}/fixtures/{filename}"
+        except Exception:  # noqa: BLE001 - fixture synthesis must never block Fusion CAM claiming
+            _LOG.warning("Op 1 klem-fixture generatie overgeslagen voor job %s", job_id, exc_info=True)
+        return None
+
     def _model_step(self, job_id: str, job: dict[str, Any] | None) -> Path | None:
         if not job or not job.get("current_version"):
             return None
         p = self.pipeline.job_dir(job_id) / "versions" / f"v{job['current_version']}" / "model.step"
         return p if p.is_file() else None
 
-    async def _verify_nc_later(self, task_id: str, nc_path: Path, model: Path, dialect: str) -> None:
-        """v6.1: replay the posted program on a Z-map against the CAD model (gouges, leftover, rapids through
-        material, taps deeper than the hole). Runs after the completion so the add-in upload never waits on it;
-        the result lands in nc_verify.json / .png, the task warnings and the NC header."""
+    def _fixture_step(self, job_id: str, job: dict[str, Any] | None, setup_index: int) -> Path | None:
+        if not job or not job.get("current_version"):
+            return None
+        vdir = self.pipeline.job_dir(job_id) / "versions" / f"v{job['current_version']}"
+        if setup_index >= 2:
+            sj_dir = vdir / "softjaws"
+            if sj_dir.is_dir():
+                jaws = sorted(sj_dir.glob("*.step"))
+                if jaws:
+                    return jaws[0]
+        vise_p = vdir / "fixtures" / "fixture_vise.step"
+        return vise_p if vise_p.is_file() else None
+
+    async def _verify_nc_later(
+        self,
+        task_id: str,
+        nc_path: Path,
+        model: Path,
+        dialect: str,
+        fixture_step: Path | None = None,
+    ) -> None:
+        """v6.1: replay the posted program against the CAD model (2.5D Z-map or 3+2 voxel grid) to catch
+        gouges, fixture collisions, leftover material, rapids through material, and tap depth errors."""
         from app.services.cam.nc_verify import summary_line, verify_nc
         from app.services.cam.safety_header import add_header_note
 
         try:
             text = nc_path.read_text(encoding="utf-8")
-            rep = await asyncio.to_thread(verify_nc, text, model, image_path=nc_path.parent / "nc_verify.png")
+            rep = await asyncio.to_thread(
+                verify_nc,
+                text,
+                model,
+                image_path=nc_path.parent / "nc_verify.png",
+                fixture_step=fixture_step,
+            )
             (nc_path.parent / "nc_verify.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False),
                                                          encoding="utf-8")
             line = summary_line(rep)

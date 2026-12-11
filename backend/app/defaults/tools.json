@@ -592,6 +592,64 @@
    "tolerance_class": null,
    "in_magazine": true,
    "notes": ""
+  },
+  {
+   "id": "T41",
+   "name": "VHM Balfrees Alu Ø6 R3",
+   "tool_type": "ball_endmill",
+   "diameter_mm": 6,
+   "flute_length_mm": 12,
+   "overall_length_mm": 57,
+   "shaft_diameter_mm": 6,
+   "body_length_mm": 22,
+   "corner_radius_mm": 3.0,
+   "flutes": 2,
+   "materials": [
+    "aluminum",
+    "plastic",
+    "brass_copper"
+   ],
+   "thread_spec": null,
+   "tolerance_class": null,
+   "in_magazine": true,
+   "notes": "3D steep & shallow nabewerking aluminium / non-ferro"
+  },
+  {
+   "id": "T42",
+   "name": "VHM Balfrees Ø4 R2",
+   "tool_type": "ball_endmill",
+   "diameter_mm": 4,
+   "flute_length_mm": 8,
+   "overall_length_mm": 50,
+   "shaft_diameter_mm": 4,
+   "body_length_mm": 18,
+   "corner_radius_mm": 2.0,
+   "flutes": 2,
+   "materials": [],
+   "thread_spec": null,
+   "tolerance_class": null,
+   "in_magazine": true,
+   "notes": "Fijne 3D nabewerking en kleine afrondingen"
+  },
+  {
+   "id": "T43",
+   "name": "VHM Balfrees Staal Ø6 R3",
+   "tool_type": "ball_endmill",
+   "diameter_mm": 6,
+   "flute_length_mm": 12,
+   "overall_length_mm": 57,
+   "shaft_diameter_mm": 6,
+   "body_length_mm": 22,
+   "corner_radius_mm": 3.0,
+   "flutes": 4,
+   "materials": [
+    "steel",
+    "stainless"
+   ],
+   "thread_spec": null,
+   "tolerance_class": null,
+   "in_magazine": true,
+   "notes": "3D nabewerking staal / RVS"
   }
  ]
 }

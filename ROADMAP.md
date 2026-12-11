@@ -109,8 +109,7 @@ before activating a new prompt version; tune the built-in templates to the works
   modelmotor: motorblok (34/34 bewerkingen) en cilinderkop (33/33).
 - **Robuustheid:** vastgelopen of gecrashte Fusion-taken worden FAILED i.p.v. eeuwig RUNNING; generatie geeft op bij
   stilstand (open dialoog); vrije-vorm-STEP's blokkeren de CAD-worker niet meer.
-- Open: controle op de machine-simulator, balfrees in de bibliotheek voor vrije-vormnafrezen, opspanmiddelen
-  (bankschroef/softjaws) als model in Fusion voor botsingscontrole, NC-controle voor 3+2 (voxel i.p.v. Z-map).
+- **Opgepakt in v6.3 (Spoor 1):** balfrezen in `tools.json` + Fusion 3+2 (`steep_and_shallow`), 3D opspan-fixture (`fixture_vise.step`) in Fusion voor botsingscontrole, en 3+2 voxel NC-controle (`PLANE SPATIAL` + opspan-botsingscheck). Open blijft fysieke machine-simulator verificatie.
 
 ## v6.2 — Chamfer: naam, huisstijl, website en publieke documentatie (december 2026)
 
@@ -143,4 +142,10 @@ before activating a new prompt version; tune the built-in templates to the works
 - ✅ **Deterministische `build123d` productfamilie (`involute_gear_spline`, Zero-AI-CAD)** geregistreerd in `/families`: bouwt **exacte OCCT B-spline evolventeflanken** (geen cirkelboog-benadering) voor rechte tandwielen (`DIN 867` / `DIN 3960`) en `DIN 5480` uitwendige splines (`α=30°`), met optionele naaf, `H7`-asboring en `DIN 6885` spiebaan.
 - ✅ **Invariants First & Lewis tandvoet-FEM:** controleert onder-snijding (`z < 17`), restwanddikte onder tandvoet incl. spiebaan en Lewis-tandvoetbuigspanning (`< 1 ms`) vóór OCCT-opbouw.
 - ✅ **Verplichte tandwiel-QC (v3.0):** berekent exact via Newton-Raphson evolvente-inversie de **meetrolmaat `M_dk`** (over 2 rollen `Ød_M`) en **tandwijdte `W_k`** (Wildhaber over `k` tanden) en zet beide als kritische meetpunten in `qc_plan.json`.
-- ⏳ **Volgende sporen:** Spoor 1 (FreeCAD 1.1 CAM pariteit, balfrees, 3+2 Voxel NC-controle & 7 schooloefeningen regressie) · Spoor 3 (`v6.5` closed-loop QC- & cyclustijd-terugkoppeling).
+## v6.3 — Spoor 1: Fusion CAM-versterking, 3+2 Voxel NC-controle & FreeCAD-pariteit (december 2026)
+
+- ✅ **Balfrezen in de gereedschapsketen:** `T41` (Alu Ø6 R3), `T42` (Ø4 R2) en `T43` (Staal Ø6 R3) toegevoegd aan `tools.json`; `tools_sync.py` exporteert automatisch `RE = D/2` voor Fusion `"ball end mill"` en `ballend.fcstd` voor FreeCAD; `fusion_3plus2.py` kiest standaard de balfrees voor 3D `steep_and_shallow` nabewerking met zachte terugval op vingerfrees.
+- ✅ **3D Opspanning-fixture in Fusion (`fixture_model.py`):** genereert deterministisch een 3D bankschroef-STEP (`fixture_vise.step` uit `vises.json` + ruwdeelmaten) voor Op 1-freestaken (3-assig, multi-setup én 3+2) en importeert deze geïsoleerd in `Fixture_OP{n}` (`fixtureEnabled = True`) zodat Fusion echte frees-/houder-vs-klem botsingscontrole uitvoert zonder het werkstuk aan te raken (Op 2 behoudt `softjaws.step`).
+- ✅ **3+2 Geïndexeerde Voxel NC-controle (`nc_verify.py`):** ondersteunt `PLANE SPATIAL SPA.. SPB.. SPC..` en `PLANE RESET STAY` via exacte 3D voxel-simulatie (gevectoriseerde Z-pariteit + `SPATIAL_XYZ`-rotatie) met detectie van insnijdingen, ijlgangen door materiaal, restmateriaal én klem-/opspanning-botsingen (`fixture_collisions`); 3-assige programma's behouden het snelle 2.5D Z-map pad.
+- ✅ **Geïsoleerde FreeCAD 1.1 7-staps SOP-pariteit:** blinde boorgaten rekenen automatisch de 118°-boorpuntdiepte door (ruimers stoppen exact op cilinderdiepte) en Laag-0 slijp-/hardingsovermaten (`radial_stock_mm`/`axial_stock_mm`) worden doorgegeven in Stap 1/4B/5B — zonder enige impact op de Fusion 360 Bridge.
+- ⏳ **Volgende spoor:** Spoor 3 (`v6.5` closed-loop QC- & cyclustijd-terugkoppeling) + fysieke machine-simulator validatie.
