@@ -494,6 +494,85 @@ class Slot(_FeatureBase, _Cut):
         return math.hypot(self.end_x - self.start_x, self.end_y - self.start_y)
 
 
+GrooveSectionType = Literal["rectangular", "t_slot", "dovetail", "semicircle", "v_groove"]
+GroovePathType = Literal["line", "circle", "polyline"]
+
+
+class ProfileGroove(_FeatureBase):
+    """v6.0b Layer-2 generic groove primitive (Principle 4): 2D cross-section swept/revolved along a path.
+
+    Covers DIN 6885 keyways, DIN 650 T-slots, 45°/60° dovetails, O-ring face grooves, DIN 471/472 retaining
+    ring grooves, lubrication grooves, and DIN 509/76 undercuts without feature explosion.
+    """
+
+    type: Literal["profile_groove"] = "profile_groove"
+    section_type: GrooveSectionType = "rectangular"
+    path_type: GroovePathType = "line"
+    standard_preset: str | None = Field(default=None, max_length=64, description="e.g. 'DIN650_M10', 'DIN6885_D25'")
+    width: Pos = Field(description="top/neck opening width (mm)")
+    depth: Pos = Field(description="total groove depth from face (mm)")
+    # Undercut section parameters (t_slot / dovetail)
+    base_width: float | None = Field(default=None, gt=0, description="t_slot: wider bottom cavity width (mm)")
+    neck_depth: float | None = Field(default=None, gt=0, description="t_slot: top narrow neck height (mm)")
+    dovetail_angle_deg: float = Field(default=60.0, ge=25.0, le=85.0, description="dovetail included flank angle (°)")
+    # Path geometry (face local coordinates)
+    start_x: float | None = None
+    start_y: float | None = None
+    end_x: float | None = None
+    end_y: float | None = None
+    center_x: float | None = None
+    center_y: float | None = None
+    radius: float | None = Field(default=None, gt=0, description="circle path centreline radius (mm)")
+    points_2d: list[XY] = Field(default_factory=list, description="polyline path vertices (mm)")
+    intentional_intersection: bool = False
+
+    @model_validator(mode="after")
+    def _validate_groove(self) -> "ProfileGroove":
+        if self.section_type == "t_slot":
+            if self.base_width is None:
+                self.base_width = round(self.width * 1.75, 2)
+            if self.neck_depth is None:
+                self.neck_depth = round(self.depth * 0.45, 2)
+            if self.base_width <= self.width:
+                raise ValueError(f"{self.id}: t_slot base_width ({self.base_width}) must exceed width ({self.width})")
+            if self.neck_depth >= self.depth:
+                raise ValueError(f"{self.id}: t_slot neck_depth ({self.neck_depth}) must be < depth ({self.depth})")
+        if self.path_type == "line":
+            if None in (self.start_x, self.start_y, self.end_x, self.end_y):
+                raise ValueError(f"{self.id}: line groove requires start_x, start_y, end_x, end_y")
+            if math.hypot(self.end_x - self.start_x, self.end_y - self.start_y) < 1e-4:  # type: ignore[operator]
+                raise ValueError(f"{self.id}: line groove start and end points cannot coincide")
+        elif self.path_type == "circle":
+            if None in (self.center_x, self.center_y, self.radius):
+                raise ValueError(f"{self.id}: circle groove requires center_x, center_y, radius")
+            if self.effective_max_width() / 2.0 >= float(self.radius) - 0.1:
+                raise ValueError(f"{self.id}: circle groove radius ({self.radius}) must exceed half max groove width")
+        elif self.path_type == "polyline":
+            if len(self.points_2d) < 2:
+                raise ValueError(f"{self.id}: polyline groove requires >= 2 points_2d")
+        return self
+
+    def effective_max_width(self) -> float:
+        """Maximum internal width (relevant for undercut cutter diameter & DFM clearance)."""
+        if self.section_type == "t_slot":
+            return float(self.base_width or self.width * 1.75)
+        if self.section_type == "dovetail":
+            flare = self.depth / math.tan(math.radians(self.dovetail_angle_deg))
+            return round(self.width + 2.0 * flare, 3)
+        return float(self.width)
+
+    @property
+    def is_undercut(self) -> bool:
+        return self.section_type in ("t_slot", "dovetail")
+
+    def path_endpoints(self) -> list[XY]:
+        if self.path_type == "line" and self.start_x is not None and self.end_x is not None:
+            return [(self.start_x, self.start_y or 0.0), (self.end_x, self.end_y or 0.0)]
+        if self.path_type == "polyline" and self.points_2d:
+            return [tuple(self.points_2d[0]), tuple(self.points_2d[-1])]
+        return []
+
+
 class BossRect(_Positioned):
     type: Literal["boss_rect"] = "boss_rect"
     length_x: Pos
@@ -556,11 +635,11 @@ class Complex3D(_FeatureBase):
 
 
 Feature = Annotated[
-    Union[Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, BossRect, BossCircle, StepCut, AngledFaceCut,
-          Complex3D],
+    Union[Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, ProfileGroove, BossRect, BossCircle, StepCut,
+          AngledFaceCut, Complex3D],
     Field(discriminator="type"),
 ]
-CUT_TYPES = (Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, StepCut)
+CUT_TYPES = (Hole, PocketRect, PocketCircle, PocketPolygon, Contour, Slot, ProfileGroove, StepCut)
 
 
 # --------------------------------------------------------------------------- #
@@ -751,7 +830,7 @@ def to_v2_coordinates(spec: PartSpec) -> PartSpec:
             u, v, _ = b.local(a.point(x, y))
             return [round(u, 9), round(v, 9)]
 
-        if "center_x" in feat:
+        if "center_x" in feat and feat["center_x"] is not None:
             feat["center_x"], feat["center_y"] = m(feat["center_x"], feat["center_y"])
             feat["extra_positions"] = [m(*xy) for xy in feat.get("extra_positions") or []]
             pat = feat.get("pattern")
@@ -763,11 +842,12 @@ def to_v2_coordinates(spec: PartSpec) -> PartSpec:
                 pat["sweep_deg"] = sx * sy * pat["sweep_deg"]
         if "rotation_deg" in feat:
             feat["rotation_deg"] = sx * sy * feat["rotation_deg"]
-        if "points_2d" in feat:
+        if "points_2d" in feat and feat["points_2d"]:
             feat["points_2d"] = [m(*xy) for xy in feat["points_2d"]]
-        if "start_x" in feat:
+        if "start_x" in feat and feat["start_x"] is not None:
             feat["start_x"], feat["start_y"] = m(feat["start_x"], feat["start_y"])
-            feat["end_x"], feat["end_y"] = m(feat["end_x"], feat["end_y"])
+            if feat.get("end_x") is not None:
+                feat["end_x"], feat["end_y"] = m(feat["end_x"], feat["end_y"])
         if "x_min" in feat:
             (ua, va), (ub, vb) = m(feat["x_min"], feat["y_min"]), m(feat["x_max"], feat["y_max"])
             feat["x_min"], feat["x_max"] = min(ua, ub), max(ua, ub)

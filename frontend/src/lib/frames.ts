@@ -148,6 +148,9 @@ export function faceExtent(spec: PartSpec, face: string): { u: [number, number];
 
 /** Pattern-expanded instance positions of a positioned feature (mirror of PartSpec._Positioned.positions). */
 export function featurePositions(f: Feature): [number, number][] {
+  if (f.type === 'profile_groove') {
+    return f.path_type === 'circle' && f.center_x != null && f.center_y != null ? [[f.center_x, f.center_y]] : []
+  }
   if (!('center_x' in f)) return []
   const base: [number, number] = [f.center_x, f.center_y]
   const p = f.pattern

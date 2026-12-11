@@ -6,8 +6,8 @@ import { useSpecHistory } from '../hooks/useSpecHistory'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { api, validationLines } from '../api/client'
 import type {
-  DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec,
-  ProcessAttribute, ProcessKind, Slot, TiltedPlane, XY,
+  DFMReport, EdgeTreatment, Feature, FeatureType, GroovePathType, GrooveSectionType, JobDetail, PartSpec,
+  ProcessAttribute, ProcessKind, ProfileGroove, Slot, TiltedPlane, XY,
 } from '../types/partSpec'
 import { DATUMS, EDGE_TARGETS, FACES, REVIEW_CONFIDENCE_THRESHOLD, needsReview } from '../types/partSpec'
 
@@ -96,6 +96,22 @@ const FIELDS: Record<FeatureType, FieldDef[]> = {
     { key: 'end_x', key2: 'end_y', label: 'eind x, y', kind: 'pair' },
     { key: 'width', label: 'breedte', kind: 'num' }, DEPTH, THRU, CROSS,
   ],
+  profile_groove: [
+    FACE,
+    { key: 'section_type', label: 'doorsnede', kind: 'enum', options: ['rectangular', 't_slot', 'dovetail', 'semicircle', 'v_groove'] },
+    { key: 'path_type', label: 'pad', kind: 'enum', options: ['line', 'circle', 'polyline'] },
+    { key: 'width', label: 'breedte (top)', kind: 'num' },
+    { key: 'depth', label: 'diepte', kind: 'num' },
+    { key: 'base_width', label: 'T-bodem breedte', kind: 'num', show: (f) => f.section_type === 't_slot' },
+    { key: 'neck_depth', label: 'T-hals diepte', kind: 'num', show: (f) => f.section_type === 't_slot' },
+    { key: 'dovetail_angle_deg', label: 'hoek ° (45/60)', kind: 'num', show: (f) => f.section_type === 'dovetail' },
+    { key: 'start_x', key2: 'start_y', label: 'start x, y', kind: 'pair', show: (f) => f.path_type === 'line' },
+    { key: 'end_x', key2: 'end_y', label: 'eind x, y', kind: 'pair', show: (f) => f.path_type === 'line' },
+    { key: 'center_x', key2: 'center_y', label: 'centrum x, y', kind: 'pair', show: (f) => f.path_type === 'circle' },
+    { key: 'radius', label: 'pad-radius R', kind: 'num', show: (f) => f.path_type === 'circle' },
+    { key: 'points_2d', label: 'pad-punten (x,y; ...)', kind: 'points', wide: true, show: (f) => f.path_type === 'polyline' },
+    { key: 'standard_preset', label: 'norm-preset', kind: 'text' },
+  ],
   boss_rect: [
     FACE, CENTER, { key: 'length_x', label: 'lengte x', kind: 'num' }, { key: 'width_y', label: 'breedte y', kind: 'num' },
     { key: 'height', label: 'hoogte', kind: 'num' }, { key: 'corner_radius', label: 'hoek R', kind: 'num' },
@@ -131,6 +147,11 @@ const TEMPLATES: { [K in FeatureType]: Omit<Extract<Feature, { type: K }>, 'id'>
       { type: 'line', x: 10, y: 30 }, { type: 'line', x: 10, y: 10 }],
   },
   slot: { type: 'slot', face: 'top', start_x: 10, start_y: 10, end_x: 30, end_y: 10, width: 6, depth: 3, through_all: false, confidence: 1 },
+  profile_groove: {
+    type: 'profile_groove', face: 'top', section_type: 't_slot', path_type: 'line', standard_preset: 'DIN650_M10',
+    width: 10.5, depth: 18, base_width: 18, neck_depth: 8, dovetail_angle_deg: 60,
+    start_x: 0, start_y: 25, end_x: 80, end_y: 25, confidence: 1,
+  },
   boss_rect: {
     type: 'boss_rect', face: 'top', center_x: 30, center_y: 20, length_x: 20, width_y: 10, height: 5, corner_radius: 0,
     rotation_deg: 0, confidence: 1,
@@ -142,13 +163,53 @@ const TEMPLATES: { [K in FeatureType]: Omit<Extract<Feature, { type: K }>, 'id'>
 }
 
 const PREFIX: Record<FeatureType, string> = {
-  hole: 'H', pocket_rect: 'P', pocket_circle: 'P', pocket_polygon: 'P', contour: 'C', slot: 'S', boss_rect: 'B', boss_circle: 'B',
-  step_cut: 'SC', angled_face_cut: 'AF', complex_3d: 'X',
+  hole: 'H', pocket_rect: 'P', pocket_circle: 'P', pocket_polygon: 'P', contour: 'C', slot: 'S', profile_groove: 'G',
+  boss_rect: 'B', boss_circle: 'B', step_cut: 'SC', angled_face_cut: 'AF', complex_3d: 'X',
 }
 
 const TYPE_LABEL: Record<FeatureType, string> = {
-  hole: 'gat', pocket_rect: 'kamer ▭', pocket_circle: 'kamer ○', pocket_polygon: 'kamer ⬠', contour: 'contour ⌇', slot: 'sleuf',
-  boss_rect: 'nok ▭', boss_circle: 'nok ○', step_cut: 'stap', angled_face_cut: 'schuin vlak', complex_3d: '3D (AI)',
+  hole: 'gat', pocket_rect: 'kamer ▭', pocket_circle: 'kamer ○', pocket_polygon: 'kamer ⬠', contour: 'contour ⌇',
+  slot: 'sleuf', profile_groove: 'profielgroef (DIN)', boss_rect: 'nok ▭', boss_circle: 'nok ○', step_cut: 'stap',
+  angled_face_cut: 'schuin vlak', complex_3d: '3D (AI)',
+}
+
+const GROOVE_DIN_PRESETS: Record<string, { label: string; patch: Partial<ProfileGroove> }> = {
+  DIN650_M8: {
+    label: 'DIN 650 T-gleuf M8 (8.5/15 × 15)',
+    patch: { standard_preset: 'DIN650_M8', section_type: 't_slot' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 8.5, base_width: 15, neck_depth: 7, depth: 15 },
+  },
+  DIN650_M10: {
+    label: 'DIN 650 T-gleuf M10 (10.5/18 × 18)',
+    patch: { standard_preset: 'DIN650_M10', section_type: 't_slot' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 10.5, base_width: 18, neck_depth: 8, depth: 18 },
+  },
+  DIN650_M12: {
+    label: 'DIN 650 T-gleuf M12 (12.5/22 × 22)',
+    patch: { standard_preset: 'DIN650_M12', section_type: 't_slot' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 12.5, base_width: 22, neck_depth: 10, depth: 22 },
+  },
+  DIN6885_D25: {
+    label: 'DIN 6885 Spiebaan as Ø22–30 (8 × 4)',
+    patch: { standard_preset: 'DIN6885_D25', section_type: 'rectangular' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 8, depth: 4, base_width: null, neck_depth: null },
+  },
+  DIN6885_D35: {
+    label: 'DIN 6885 Spiebaan as Ø30–38 (10 × 5)',
+    patch: { standard_preset: 'DIN6885_D35', section_type: 'rectangular' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 10, depth: 5, base_width: null, neck_depth: null },
+  },
+  DOVETAIL_60: {
+    label: 'Zwaluwstaart 60° (W12 × 8)',
+    patch: { standard_preset: 'DOVETAIL_60', section_type: 'dovetail' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 12, depth: 8, dovetail_angle_deg: 60 },
+  },
+  ORING_D40: {
+    label: 'O-ring vlakgroef Ø40 (2.6 × 2.0)',
+    patch: { standard_preset: 'ORING_D40', section_type: 'rectangular' as GrooveSectionType, path_type: 'circle' as GroovePathType, center_x: 40, center_y: 40, radius: 20, width: 2.6, depth: 2.0 },
+  },
+  OIL_SEMI_R2: {
+    label: 'Smeergroef halfrond (W4 × 2)',
+    patch: { standard_preset: 'OIL_SEMI_R2', section_type: 'semicircle' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 4, depth: 2 },
+  },
+  DIN509_UNDERCUT: {
+    label: 'Vrijsteek DIN 509 (W2.5 × 0.4)',
+    patch: { standard_preset: 'DIN509', section_type: 'v_groove' as GrooveSectionType, path_type: 'line' as GroovePathType, width: 2.5, depth: 0.4 },
+  },
 }
 
 const GRID = 'grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-6'
@@ -579,6 +640,25 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                   </button>
                 </span>
               </div>
+              {f.type === 'profile_groove' && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-xs">
+                  <span className="text-slate-400">DIN-preset:</span>
+                  <select
+                    className="sel-input !py-0.5 text-xs"
+                    aria-label="Kies DIN groef-preset"
+                    value=""
+                    onChange={(ev) => {
+                      const pr = GROOVE_DIN_PRESETS[ev.target.value]
+                      if (pr) patchFeature(idx, pr.patch, 'groove_preset')
+                    }}
+                  >
+                    <option value="">Kies normgroef (DIN 650 / 6885 / O-ring / Zwaluwstaart)…</option>
+                    {Object.entries(GROOVE_DIN_PRESETS).map(([k, v]) => (
+                      <option key={k} value={k}>{v.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {f.type === 'slot' ? (
                 <SlotEditorFields
                   slot={f}

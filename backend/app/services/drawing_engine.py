@@ -34,6 +34,7 @@ from app.schemas.part_spec import (
     PocketPolygon,
     Contour,
     PocketRect,
+    ProfileGroove,
     Slot,
     StepCut,
     parse_metric_thread,
@@ -226,6 +227,15 @@ def callout_lines(f, font: DrawingFont, dec: str) -> list[str]:
         if eb is not None:
             lines.append(f"TOP {d(eb.size)}x45°" if eb.type == "chamfer" else f"TOP R{d(eb.size)}")
         return lines
+    if isinstance(f, ProfileGroove):
+        preset = f" {f.standard_preset}" if f.standard_preset else ""
+        if f.section_type == "t_slot":
+            return [f"T-SLOT{preset} {d(f.width)}/{d(f.base_width or f.width)} {deep}{d(f.depth)}"]
+        if f.section_type == "dovetail":
+            return [f"DOVETAIL{preset} {d(f.dovetail_angle_deg)}° W{d(f.width)} {deep}{d(f.depth)}"]
+        if f.path_type == "circle":
+            return [f"GROOVE{preset} Ø{d(2 * float(f.radius or 0))} W{d(f.width)} {deep}{d(f.depth)}"]
+        return [f"GROOVE{preset} {f.section_type.upper()} W{d(f.width)} {deep}{d(f.depth)}"]
     if isinstance(f, Contour):
         if f.mode == "island":
             return [f"ISLAND H{d(f.depth)}"]
@@ -289,6 +299,16 @@ def plan_dimensions(spec: PartSpec, font: DrawingFont, dec: str) -> tuple[list[D
         elif isinstance(f, Slot):
             pts = [(f.start_x, f.start_y), (f.end_x, f.end_y)]
             radius = f.width / 2
+        elif isinstance(f, ProfileGroove):
+            if f.path_type == "circle" and f.center_x is not None and f.center_y is not None:
+                pts = [(f.center_x, f.center_y)]
+                radius = float(f.radius or 0.0) + f.width / 2
+            elif f.path_type == "line" and f.start_x is not None and f.end_x is not None:
+                pts = [(f.start_x, f.start_y or 0.0), (f.end_x, f.end_y or 0.0)]
+                radius = f.width / 2
+            elif f.points_2d:
+                pts = [tuple(p) for p in f.points_2d]
+                radius = f.width / 2
         elif isinstance(f, StepCut):
             (u0, u1), (v0, v1) = frames[f.face].u_range, frames[f.face].v_range
             pts = [(x, y) for x in (f.x_min, f.x_max) for y in (f.y_min, f.y_max)
@@ -314,9 +334,9 @@ def plan_dimensions(spec: PartSpec, font: DrawingFont, dec: str) -> tuple[list[D
             top = f.face == "top"
             umax = max(p[0] for p in pts) if pts else x1
             depths: list[tuple[float, float]] = []  # (depth, x extent of the feature)
-            if isinstance(f, (PocketRect, PocketCircle, PocketPolygon, Contour, Slot, StepCut)) and not getattr(f, "through_all", False):
+            if isinstance(f, (PocketRect, PocketCircle, PocketPolygon, Contour, Slot, ProfileGroove, StepCut)) and not getattr(f, "through_all", False):
                 ext = (f.length_x / 2 if isinstance(f, PocketRect) else f.diameter / 2 if isinstance(f, PocketCircle)
-                       else f.width / 2 if isinstance(f, Slot) else 0.0)
+                       else f.width / 2 if isinstance(f, (Slot, ProfileGroove)) else 0.0)
                 if isinstance(f, Contour):
                     umax = f.bbox()[2]
                 depths.append((f.depth, umax + ext))

@@ -35,6 +35,7 @@ from app.schemas.part_spec import (
     PocketCircle,
     PocketPolygon,
     PocketRect,
+    ProfileGroove,
     Severity,
     Slot,
     StepCut,
@@ -417,6 +418,52 @@ def dfm_rules(spec: PartSpec, s: Settings) -> list[DFMIssue]:
             hx, hy = _rot_half(f.length + f.width, f.width, angle)
             fps.append(_Footprint(f.id, f.face, "rect", (f.start_x + f.end_x) / 2, (f.start_y + f.end_y) / 2,
                                   hx, hy, None if through else depth))
+
+        elif isinstance(f, ProfileGroove):
+            max_w = f.effective_max_width()
+            if thick - f.depth < wall_min:
+                issues.append(DFMIssue(
+                    code="THIN_FLOOR", severity=Severity.warning, feature_id=f.id,
+                    message=f"Restdikte onder groef {f.id} ({thick - f.depth:.2f} mm) < {wall_min} mm."))
+            if f.is_undercut:
+                issues.append(DFMIssue(
+                    code="UNDERCUT_GROOVE", severity=Severity.info, feature_id=f.id,
+                    message=f"Ondersneden groef ({f.section_type}, max breedte {max_w:g} mm): vereist 2-staps voorfrezen + speciaalfrees (T-frees / zwaluwstaartfrees)."))
+                # Principle 4 DFM entry/exit check: undercut groove MUST open to a stock edge OR a relief hole >= D_cutter
+                (u0, u1), (v0, v1), _ = _face_extent(spec, f.face)
+                eps = max_w / 2.0 + 0.5
+                ends = f.path_endpoints()
+                has_edge_exit = any(
+                    (px <= u0 + eps or px >= u1 - eps or py <= v0 + eps or py >= v1 - eps)
+                    for px, py in ends
+                )
+                has_entry_hole = False
+                for other in spec.features:
+                    if other.face != f.face:
+                        continue
+                    if isinstance(other, (Hole, PocketCircle)):
+                        od = other.diameter
+                        odepth = thick if other.through_all else float(other.depth or 0.0)
+                        if od >= max_w - 0.05 and odepth >= f.depth - 0.05:
+                            for hx, hy in other.positions():
+                                if any(math.hypot(hx - px, hy - py) <= od / 2.0 + 1.0 for px, py in ends):
+                                    has_entry_hole = True
+                                    break
+                if not has_edge_exit and not has_entry_hole:
+                    sx, sy = ends[0] if ends else (f.center_x or 0.0, f.center_y or 0.0)
+                    issues.append(DFMIssue(
+                        code="UNDERCUT_NO_ENTRY",
+                        severity=Severity.error,
+                        feature_id=f.id,
+                        message=(
+                            f"Ondersneden groef {f.id} ({f.section_type}) heeft geen vrije in-/uitloop aan een rand "
+                            f"en geen startgat ≥ Ø{max_w:g} mm."
+                        ),
+                        suggestion=(
+                            f"Laat de groef doorlopen tot een buitenrand of voeg een startgat ≥ Ø{max_w:g} mm "
+                            f"(diepte ≥ {f.depth:g} mm) toe op ({sx:g}, {sy:g})."
+                        ),
+                    ))
 
         elif isinstance(f, StepCut):
             corner_rule(f.id, f.corner_radius, f.depth,

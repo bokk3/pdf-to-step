@@ -177,6 +177,30 @@ export interface Slot extends FeatureBase, Cut {
   width: number
 }
 
+export type GrooveSectionType = 'rectangular' | 't_slot' | 'dovetail' | 'semicircle' | 'v_groove'
+export type GroovePathType = 'line' | 'circle' | 'polyline'
+
+export interface ProfileGroove extends FeatureBase {
+  type: 'profile_groove'
+  section_type: GrooveSectionType
+  path_type: GroovePathType
+  standard_preset?: string | null
+  width: number
+  depth: number
+  base_width?: number | null
+  neck_depth?: number | null
+  dovetail_angle_deg?: number
+  start_x?: number | null
+  start_y?: number | null
+  end_x?: number | null
+  end_y?: number | null
+  center_x?: number | null
+  center_y?: number | null
+  radius?: number | null
+  points_2d?: XY[]
+  intentional_intersection?: boolean
+}
+
 export interface BossRect extends Positioned {
   type: 'boss_rect'
   length_x: number
@@ -224,6 +248,7 @@ export type Feature =
   | PocketPolygon
   | Contour
   | Slot
+  | ProfileGroove
   | BossRect
   | BossCircle
   | StepCut

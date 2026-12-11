@@ -259,7 +259,7 @@ def classify_faces(shape, spec: PartSpec, palette: CamPalette) -> FaceColoring:
                                 if kind == "plane" and d is not None and abs(abs(float(np.dot(d, n))) - 1) < 1e-6:
                                     mark(i, cat)
                             elif sub_part == "wall":
-                                if kind != "plane" or (d is not None and abs(float(np.dot(d, n))) < 1e-3):
+                                if kind != "plane" or (d is not None and abs(float(np.dot(d, n))) < 0.99):
                                     mark(i, cat)
                             else:
                                 mark(i, cat)
@@ -271,10 +271,32 @@ def classify_faces(shape, spec: PartSpec, palette: CamPalette) -> FaceColoring:
 
 
 def _feature_box(f, fr, frames):
-    """Axis-aligned box of a pocket / slot / step cut (global coordinates) for fine-finish colouring."""
-    from app.schemas.part_spec import Contour, PocketPolygon, PocketRect, Slot, StepCut
+    """Axis-aligned box of a pocket / slot / profile_groove / step cut (global coordinates) for colouring."""
+    from app.schemas.part_spec import Contour, PocketPolygon, PocketRect, ProfileGroove, Slot, StepCut
 
     n = np.array([fr.normal.X, fr.normal.Y, fr.normal.Z])
+    if isinstance(f, ProfileGroove):
+        hw = f.effective_max_width() / 2.0
+        pts_g: list[tuple[float, float]] = []
+        if f.path_type == "circle":
+            cx, cy, rad = float(f.center_x or 0.0), float(f.center_y or 0.0), float(f.radius or 10.0)
+            r_ext = rad + hw
+            pts_g = [(cx - r_ext, cy - r_ext), (cx + r_ext, cy + r_ext)]
+        elif f.path_type == "line":
+            for px, py in ((float(f.start_x or 0.0), float(f.start_y or 0.0)), (float(f.end_x or 0.0), float(f.end_y or 0.0))):
+                pts_g.extend([(px + sx * hw, py + sy * hw) for sx in (-1, 1) for sy in (-1, 1)])
+        else:
+            for px, py in f.points_2d:
+                pts_g.extend([(px + sx * hw, py + sy * hw) for sx in (-1, 1) for sy in (-1, 1)])
+        if not pts_g:
+            return None, None
+        corners_g = []
+        for u, v in pts_g:
+            p = fr.origin + fr.u_dir * u + fr.v_dir * v
+            P = np.array([p.X, p.Y, p.Z])
+            corners_g += [P, P - n * float(f.depth)]
+        arr_g = np.array(corners_g)
+        return arr_g.min(axis=0), arr_g.max(axis=0)
     if isinstance(f, Contour):
         if f.mode == "island":
             (u0, u1), (v0, v1) = fr.u_range, fr.v_range

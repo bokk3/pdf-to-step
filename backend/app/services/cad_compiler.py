@@ -43,6 +43,8 @@ from build123d import (
     Wire,
     export_step,
     extrude,
+    revolve,
+    sweep,
 )
 
 from app.schemas.part_spec import (
@@ -58,6 +60,7 @@ from app.schemas.part_spec import (
     PocketCircle,
     PocketPolygon,
     PocketRect,
+    ProfileGroove,
     Slot,
     StepCut,
     AngledFaceCut,
@@ -430,6 +433,111 @@ def slot_tools(s: Slot, frame: FaceFrame, current: Shape) -> list[Shape]:
     return [_prism(prof, _depth(s, frame, current), frame, cx, cy, angle)]
 
 
+def _groove_section_face_in_plane(g: ProfileGroove, plane: Plane) -> BFace:
+    """Build the 2D cross-section face of a ProfileGroove with +0.5 mm proud top extension (Principle 4)."""
+    proud = 0.5  # mandatory +0.5 mm proud top extension to eliminate coplanar boolean errors
+    w2 = g.width / 2.0
+    d = float(g.depth)
+
+    def pt(s: float, z: float) -> Vector:
+        return plane.from_local_coords((s, z, 0.0))
+
+    if g.section_type == "semicircle":
+        e1 = Edge.make_line(pt(-w2, 0.0), pt(-w2, proud))
+        e2 = Edge.make_line(pt(-w2, proud), pt(w2, proud))
+        e3 = Edge.make_line(pt(w2, proud), pt(w2, 0.0))
+        e4 = Edge.make_three_point_arc(pt(w2, 0.0), pt(0.0, -d), pt(-w2, 0.0))
+        return BFace(Wire([e1, e2, e3, e4]))
+
+    if g.section_type == "t_slot":
+        bw2 = float(g.base_width or g.width * 1.75) / 2.0
+        nd = float(g.neck_depth or d * 0.45)
+        pts = [
+            (-w2, proud), (w2, proud), (w2, -nd), (bw2, -nd),
+            (bw2, -d), (-bw2, -d), (-bw2, -nd), (-w2, -nd),
+        ]
+    elif g.section_type == "dovetail":
+        flare = d / math.tan(math.radians(g.dovetail_angle_deg))
+        bw2 = w2 + flare
+        pts = [(-w2, proud), (w2, proud), (w2, 0.0), (bw2, -d), (-bw2, -d), (-w2, 0.0)]
+    elif g.section_type == "v_groove":
+        pts = [(-w2, proud), (w2, proud), (w2, 0.0), (0.0, -d), (-w2, 0.0)]
+    else:  # rectangular (keyway / O-ring / retaining ring / undercut)
+        pts = [(-w2, proud), (w2, proud), (w2, -d), (-w2, -d)]
+
+    edges = [Edge.make_line(pt(*pts[i]), pt(*pts[(i + 1) % len(pts)])) for i in range(len(pts))]
+    return BFace(Wire(edges))
+
+
+def profile_groove_tools(g: ProfileGroove, frame: FaceFrame, current: Shape) -> list[Shape]:
+    """v6.0b Layer-2 ProfileGroove compiler: revolve for closed circles, extrude/sweep (is_frenet=False) for paths."""
+    s_sign = frame.v_sign
+    (u0, u1), (v0, v1) = frame.u_range, frame.v_range
+
+    if g.path_type == "circle":
+        # Closed rotational groove: ALWAYS revolve() to avoid OCCT circular sweep seam crashes (Principle 4)
+        rad = float(g.radius or 10.0)
+        sec_plane = Plane(origin=Vector(rad, 0.0, 0.0), x_dir=Vector(1, 0, 0), z_dir=Vector(0, -1, 0))
+        sec_face = _groove_section_face_in_plane(g, sec_plane)
+        solid = revolve(sec_face, axis=Axis.Z)
+        return [solid.moved(frame.location(float(g.center_x or 0.0), float(g.center_y or 0.0)))]
+
+    def _on_boundary(x: float, y: float) -> bool:
+        return x <= u0 + 0.05 or x >= u1 - 0.05 or y <= v0 + 0.05 or y >= v1 - 0.05
+
+    def _line_segment_solid(ax: float, ay: float, bx: float, by: float, ext_start: float = 0.0, ext_end: float = 0.0) -> Shape:
+        p0 = Vector(ax, s_sign * ay, 0.0)
+        p1 = Vector(bx, s_sign * by, 0.0)
+        vec = p1 - p0
+        seg_len = vec.length
+        if seg_len < 1e-6:
+            raise CompileError(f"{g.id}: zero-length groove segment")
+        t_dir = vec / seg_len
+        lat_dir = Vector(-t_dir.Y, t_dir.X, 0.0)
+        p0_e = p0 - t_dir * ext_start
+        tot_len = seg_len + ext_start + ext_end
+        sec_plane = Plane(origin=p0_e, x_dir=lat_dir, z_dir=t_dir)
+        sec_face = _groove_section_face_in_plane(g, sec_plane)
+        return extrude(sec_face, amount=tot_len, dir=t_dir)
+
+    if g.path_type == "line":
+        sx, sy = float(g.start_x or 0.0), float(g.start_y or 0.0)
+        ex, ey = float(g.end_x or 0.0), float(g.end_y or 0.0)
+        e0 = 1.5 if _on_boundary(sx, sy) else 0.0
+        e1 = 1.5 if _on_boundary(ex, ey) else 0.0
+        solid = _line_segment_solid(sx, sy, ex, ey, ext_start=e0, ext_end=e1)
+        return [solid.moved(frame.location(0.0, 0.0))]
+
+    # Polyline path: sweep with is_frenet=False first; fall back to fused segment extrusions if kinked
+    pts = list(g.points_2d)
+    if len(pts) == 2:
+        (sx, sy), (ex, ey) = pts[0], pts[1]
+        e0 = 1.5 if _on_boundary(sx, sy) else 0.0
+        e1 = 1.5 if _on_boundary(ex, ey) else 0.0
+        return [_line_segment_solid(sx, sy, ex, ey, ext_start=e0, ext_end=e1).moved(frame.location(0.0, 0.0))]
+
+    try:
+        path_edges = [
+            Edge.make_line(Vector(pts[i][0], s_sign * pts[i][1], 0.0), Vector(pts[i + 1][0], s_sign * pts[i + 1][1], 0.0))
+            for i in range(len(pts) - 1)
+            if math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) > 1e-6
+        ]
+        path_wire = Wire(path_edges)
+        v0_vec = Vector(pts[1][0] - pts[0][0], s_sign * (pts[1][1] - pts[0][1]), 0.0).normalized()
+        lat0 = Vector(-v0_vec.Y, v0_vec.X, 0.0)
+        sec_plane = Plane(origin=Vector(pts[0][0], s_sign * pts[0][1], 0.0), x_dir=lat0, z_dir=v0_vec)
+        sec_face = _groove_section_face_in_plane(g, sec_plane)
+        swept = sweep(sec_face, path=path_wire, is_frenet=False)
+        return [swept.moved(frame.location(0.0, 0.0))]
+    except Exception:  # noqa: BLE001
+        segs = [
+            _line_segment_solid(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]).moved(frame.location(0.0, 0.0))
+            for i in range(len(pts) - 1)
+            if math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) > 1e-6
+        ]
+        return segs
+
+
 def step_cut_tools(sc: StepCut, frame: FaceFrame, current: Shape) -> list[Shape]:
     # Grow the box past every stock edge it touches so the cut is open there (no sliver walls).
     (u0, u1), (v0, v1) = frame.u_range, frame.v_range
@@ -468,6 +576,7 @@ CUT_BUILDERS: dict[type, Callable] = {
     PocketPolygon: pocket_polygon_tools,
     Contour: contour_tools,
     Slot: slot_tools,
+    ProfileGroove: profile_groove_tools,
     Hole: hole_tools,
 }
 
@@ -554,7 +663,7 @@ def compile_part(spec: PartSpec, complex_runner: ComplexRunner | None = None, st
             run(f.id, "deterministic", lambda f=f: _union(current, boss_tool(f, frames[f.face]), f.id))
 
     order = {AngledFaceCut: -1, StepCut: 0, PocketRect: 1, PocketCircle: 1, PocketPolygon: 1, Contour: 1, Slot: 2,
-             Hole: 3}
+             ProfileGroove: 2, Hole: 3}
 
     def rank(f) -> float:
         if isinstance(f, Contour) and f.mode == "island":

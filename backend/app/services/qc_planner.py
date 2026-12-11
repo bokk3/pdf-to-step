@@ -14,6 +14,7 @@ from app.schemas.part_spec import (
     PartSpec,
     PocketCircle,
     PocketRect,
+    ProfileGroove,
     Slot,
 )
 from app.schemas.qc_report import QCInspectionPlan, QCSpecItem
@@ -315,6 +316,40 @@ def build_qc_plan(spec: PartSpec, *, job_id: str, version: int) -> QCInspectionP
                 suggested_instrument="Schuifmaat / eindmaten",
                 quantity=1,
                 face=feat.face,
+            )
+        elif isinstance(feat, ProfileGroove):
+            preset_lbl = f" [{feat.standard_preset}]" if feat.standard_preset else ""
+            tol_w, lo_w, hi_w, lo_w_um, hi_w_um, _ = resolve_dimension_tolerance(feat.width, None, iso2768_cls)
+            add_item(
+                feature_id=feat.id,
+                label=f"Groef {feat.id} ({feat.section_type}{preset_lbl}) breedte {feat.width:g} mm ({feat.face})",
+                check_type="dimension",
+                nominal_mm=feat.width,
+                tolerance_class=tol_w,
+                lower_dev_um=lo_w_um,
+                upper_dev_um=hi_w_um,
+                min_mm=lo_w,
+                max_mm=hi_w,
+                suggested_instrument="Schuifmaat / eindmaten",
+                quantity=1,
+                face=feat.face,
+                critical=feat.is_undercut or bool(feat.standard_preset),
+            )
+            tol_d, lo_d, hi_d, lo_d_um, hi_d_um, _ = resolve_dimension_tolerance(feat.depth, None, iso2768_cls)
+            add_item(
+                feature_id=feat.id,
+                label=f"Groef {feat.id} diepte {feat.depth:g} mm ({feat.face})",
+                check_type="dimension",
+                nominal_mm=feat.depth,
+                tolerance_class=tol_d,
+                lower_dev_um=lo_d_um,
+                upper_dev_um=hi_d_um,
+                min_mm=lo_d,
+                max_mm=hi_d,
+                suggested_instrument="Diepteschuifmaat / dieptemicrometer",
+                quantity=1,
+                face=feat.face,
+                critical=feat.is_undercut,
             )
         elif isinstance(feat, BossCircle):
             tol_cls, lo, hi, lo_um, hi_um, _ = resolve_dimension_tolerance(feat.diameter, None, iso2768_cls)

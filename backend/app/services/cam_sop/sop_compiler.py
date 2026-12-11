@@ -413,8 +413,15 @@ def compile_sop_execution_plan(
     # STEP 5 — Kamers uitfrezen met (+0.2) en zonder (0.0) overmaat
     # =========================================================================
     s5 = recipe.steps.pockets_rough_finish
-    pocket_feats = [f for f in features if str(f.get("type", "")) in ("pocket_rect", "pocket_circle", "pocket_polygon", "slot")
+    pocket_feats = [f for f in features if str(f.get("type", "")) in ("pocket_rect", "pocket_circle", "pocket_polygon", "slot", "profile_groove")
                     or (f.get("type") == "contour" and f.get("mode", "pocket") == "pocket")]
+    for gf in [f for f in features if str(f.get("type", "")) == "profile_groove"]:
+        sec = str(gf.get("section_type", "rectangular"))
+        if sec in ("t_slot", "dovetail"):
+            warnings.append(
+                f"Stap 5 (Groef {gf.get('id')} · {sec}): Vereist 2-staps bewerking — eerst rechte voorfrees-sleuf "
+                f"(breedte {gf.get('width')} mm), daarna T-frees of zwaluwstaartfrees op einddiepte {gf.get('depth')} mm."
+            )
     pocket_feats += [{**h, "type": "pocket_circle", "milled_hole": True} for h in milled_holes]
     if s5.enabled and pocket_feats:
         for pf in pocket_feats:

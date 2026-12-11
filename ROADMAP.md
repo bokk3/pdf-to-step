@@ -131,4 +131,10 @@ before activating a new prompt version; tune the built-in templates to the works
 - ✅ **Volledige ketenkoppeling:** XCAF-vlakkleuren (`grinding` cyaan, `edm` magenta), automatische slijp-/hardingsovermaat in de **7-staps CAM SOP** (Stap 1, 4B en 5B), transparante procesregels in **Calculatie v2**, kritische meetpunten in **EN ISO 286 QC** (vlakheid/paralleliteit, `Ra`, `HRC`, EDM), en EDM-bewuste `R0` DFM-classificatie.
 - ✅ **Per-feature `top_edge` (chamfer/fillet)** als geïsoleerde best-effort stap in `cad_compiler.py` (Beginsel 7.4: een mislukte rand breekt nooit de STEP-export).
 - ✅ **`ui_dimension_mode` round-trip** behouden in de Sleuf-editor én op de EN ISO 2D-tekening (`SLOT WxL (CTC) CENTER (Cx,Cy) ANG α°`).
-- ⏳ **Volgende staalwerk-mijlpalen:** `v6.0b` Generieke `ProfileGroove` (`DIN 6885` spiebaan, `DIN 650` T-gleuf, zwaluwstaart, O-ring/Seegerring/vrijsteek) → `v6.0c` Productfamilie `involute_gear_spline` (exacte B-spline evolvente + `DIN 5480` + `M_dk`/`W_k` QC).
+
+## v6.0b — Generieke `ProfileGroove` (alle staalgroeven uit één primitief, december 2026)
+
+- ✅ **Eén canonieke `profile_groove`-primitief** (`rectangular`, `t_slot`, `dovetail`, `semicircle`, `v_groove` × pad `line`, `circle`, `polyline`) met verplicht `+0,5 mm` *proud top extension*, **`revolve()`** voor gesloten circulaire groeven (nul OCCT naad-crashes) en `extrude`/`sweep(is_frenet=False)` voor rechte/polyline paden.
+- ✅ **DIN-normpresets in de Spec Editor:** `DIN 650` T-gleuf (`M8`/`M10`/`M12`), `DIN 6885` spiebaan, zwaluwstaart (`45°`/`60°`), O-ring vlakgroef, smeergroef halfrond en `DIN 509` vrijsteek.
+- ✅ **DFM in-/uitloopcheck (`UNDERCUT_NO_ENTRY`):** blokkeert gesloten ondersneden T-gleuven/zwaluwstaarten zonder open rand of startgat `≥ D_frees` en geeft exact de vereiste startgat-diameter en positie aan; doorgekoppeld naar XCAF, 7-staps SOP, EN ISO 286 QC en 2D-tekening.
+- ⏳ **Volgende staalwerk-mijlpaal:** `v6.0c` Productfamilie `involute_gear_spline` (exacte B-spline evolvente + `DIN 5480` + `M_dk`/`W_k` QC).

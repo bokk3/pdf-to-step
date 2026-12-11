@@ -147,8 +147,8 @@ export default function Sketchpad2D(p: Props) {
     d.moved = true
     if (d.kind === 'move') {
       const o = d.orig as unknown as Record<string, number>
-      const anchor: Pt = 'center_x' in d.orig ? [o.center_x, o.center_y] : 'start_x' in d.orig ? [o.start_x, o.start_y]
-        : 'x_min' in d.orig ? [o.x_min, o.y_min] : 'points_2d' in d.orig ? (d.orig.points_2d[0] as Pt) : [0, 0]
+      const anchor: Pt = 'center_x' in d.orig && o.center_x != null ? [o.center_x, o.center_y] : 'start_x' in d.orig && o.start_x != null ? [o.start_x, o.start_y]
+        : 'x_min' in d.orig ? [o.x_min, o.y_min] : 'points_2d' in d.orig && d.orig.points_2d?.length ? (d.orig.points_2d[0] as Pt) : [0, 0]
       const target = snap([anchor[0] + q[0] - d.start[0], anchor[1] + q[1] - d.start[1]], d.id)
       const du = target[0] - anchor[0]
       const dv = target[1] - anchor[1]
@@ -368,7 +368,20 @@ export default function Sketchpad2D(p: Props) {
       handles.push(handle('rad', [selF.center_x + selF.diameter / 2, selF.center_y], (e) => down(e, { kind: 'radius', id: selF.id, center: [selF.center_x, selF.center_y], group: grp(), moved: false }), 'Diameter slepen'))
     }
     // live dimension callouts from the face origin (datum on the top face)
-    const anchor: Pt | null = 'center_x' in selF ? [selF.center_x, selF.center_y] : 'start_x' in selF ? [selF.start_x, selF.start_y] : 'x_min' in selF ? [selF.x_min, selF.y_min] : null
+    const anchor: Pt | null =
+      selF.type === 'profile_groove'
+        ? (selF.path_type === 'circle' && selF.center_x != null && selF.center_y != null
+            ? [selF.center_x, selF.center_y]
+            : selF.start_x != null && selF.start_y != null
+              ? [selF.start_x, selF.start_y]
+              : selF.points_2d?.[0] ?? null)
+        : 'center_x' in selF
+          ? [selF.center_x, selF.center_y]
+          : 'start_x' in selF
+            ? [selF.start_x, selF.start_y]
+            : 'x_min' in selF
+              ? [selF.x_min, selF.y_min]
+              : null
     if (anchor) {
       const [au, av] = anchor
       const fs = 11 * sw
@@ -496,7 +509,7 @@ export default function Sketchpad2D(p: Props) {
             {shapes(f, {})}
             {dfm.has(f.id) && (() => {
               const pts = featurePositions(f)
-              const q: Pt = pts[0] ?? (f.type === 'contour' ? [f.start_x, f.start_y] : 'end_x' in f ? [(f.start_x + f.end_x) / 2, (f.start_y + f.end_y) / 2] : 'x_min' in f ? [(f.x_min + f.x_max) / 2, (f.y_min + f.y_max) / 2] : [0, 0])
+              const q: Pt = pts[0] ?? (f.type === 'contour' ? [f.start_x, f.start_y] : f.type === 'slot' ? [(f.start_x + f.end_x) / 2, (f.start_y + f.end_y) / 2] : f.type === 'profile_groove' && f.start_x != null && f.end_x != null ? [(f.start_x + f.end_x) / 2, ((f.start_y ?? 0) + (f.end_y ?? 0)) / 2] : 'x_min' in f ? [(f.x_min + f.x_max) / 2, (f.y_min + f.y_max) / 2] : [0, 0])
               const r = ('diameter' in f ? f.diameter / 2 : 'length_x' in f ? Math.hypot(f.length_x, f.width_y) / 2 : 'width' in f ? f.width : 5) + 1.5
               return (
                 <g pointerEvents="none">

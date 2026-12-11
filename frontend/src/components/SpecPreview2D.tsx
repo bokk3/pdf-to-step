@@ -201,7 +201,7 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
             {...common} fill={isBoss ? common.fill : 'none'} strokeDasharray={isBoss ? undefined : `${sw * 5} ${sw * 2.5}`} />)
         })
       }
-    } else if ((f.face === 'front' || f.face === 'back') && 'center_x' in f) {
+    } else if ((f.face === 'front' || f.face === 'back') && 'center_x' in f && f.type !== 'profile_groove') {
       // features on the front / back face appear in the front view (x = X, center_y = Z)
       const dash = f.face === 'back' ? `${sw * 6} ${sw * 3}` : undefined
       positions(f).forEach(([x, z], i) => {
@@ -260,6 +260,11 @@ export default function SpecPreview2D({ spec: input, selectedId, onSelect, heigh
 }
 
 function firstPoint(f: Feature): XY | null {
+  if (f.type === 'profile_groove') {
+    if (f.path_type === 'circle' && f.center_x != null && f.center_y != null) return [f.center_x, f.center_y]
+    if (f.path_type === 'line' && f.start_x != null && f.start_y != null) return [f.start_x, f.start_y]
+    return f.points_2d?.[0] ?? null
+  }
   if ('center_x' in f) return [f.center_x, f.center_y]
   if (f.type === 'slot') return [f.start_x, f.start_y]
   if (f.type === 'pocket_polygon') return f.points_2d[0] ?? null
