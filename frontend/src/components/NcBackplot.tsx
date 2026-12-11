@@ -4,6 +4,7 @@ import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNo
 import * as THREE from 'three'
 import { api, type Backplot, type BackplotVerifySummary } from '../api/client'
 import { TOOL_KIND_NL, fmtDuration, opPhase, tncLineClass, toolColor } from '../lib/heidenhain'
+import { VoxelCarver } from '../lib/voxelCarver'
 
 // TNC-style 3-axis / 3+2 / 5-axis program run graphics: the posted Klartext program played over the part
 // (and optional 3D vise/softjaws fixture + voxel verification markers) with switchable Spindle-tilt vs
@@ -110,6 +111,7 @@ interface Readout {
   spb: number
   spc: number
   m5: boolean
+  removedPct: number
 }
 
 export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
@@ -123,11 +125,12 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(25)
   const [showPart, setShowPart] = useState(true)
+  const [showLiveStock, setShowLiveStock] = useState(true)
   const [showFixture, setShowFixture] = useState(true)
   const [showAll, setShowAll] = useState(true)
   const [showFindings, setShowFindings] = useState(true)
   const [kinematics, setKinematics] = useState<KinematicsMode>('tool')
-  const [readout, setReadout] = useState<Readout>({ seg: 0, x: 0, y: 0, z: 0, spa: 0, spb: 0, spc: 0, m5: false })
+  const [readout, setReadout] = useState<Readout>({ seg: 0, x: 0, y: 0, z: 0, spa: 0, spb: 0, spc: 0, m5: false, removedPct: 0 })
   const timeRef = useRef(0)
   const seekRef = useRef<number | null>(null)
 
@@ -219,6 +222,7 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
                 bp={bp}
                 path={path}
                 glbUrl={showPart ? glbUrl : undefined}
+                showLiveStock={showLiveStock}
                 fixtureGlbUrl={showFixture ? bp.fixture_glb_url ?? undefined : undefined}
                 verify={showFindings ? bp.verify ?? undefined : undefined}
                 showAll={showAll}
@@ -232,6 +236,8 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
               />
             </ErrorBoundary>
             <div className="pointer-events-auto absolute top-2 left-2 flex flex-wrap gap-1">
+              <button className={`btn ${showLiveStock ? 'btn-primary' : ''}`} onClick={() => setShowLiveStock((v) => !v)}
+                title="Live 3D materiaalafname op het ruwdeel tijdens afspelen">Ruwdeel (live)</button>
               <button className={`btn ${showPart ? 'btn-primary' : ''}`} onClick={() => setShowPart((v) => !v)}>Werkstuk</button>
               {bp.fixture_glb_url && (
                 <button className={`btn ${showFixture ? 'btn-primary' : ''}`} onClick={() => setShowFixture((v) => !v)}>Klem</button>
@@ -269,6 +275,9 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
               ))}
               {findingCount > 0 && showFindings && (
                 <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-500 align-middle" />Insnijding / klembotsing</span>
+              )}
+              {showLiveStock && (
+                <span className="font-mono text-sky-300">Verspaand: {readout.removedPct.toFixed(1)}%</span>
               )}
             </div>
           </div>
@@ -379,10 +388,11 @@ function BlockList({ blocks, current }: { blocks: string[]; current: number }) {
   )
 }
 
-function Scene({ bp, path, glbUrl, fixtureGlbUrl, verify, showAll, kinematics, playing, speed, timeRef, seekRef, onTick, onEnd }: {
+function Scene({ bp, path, glbUrl, showLiveStock, fixtureGlbUrl, verify, showAll, kinematics, playing, speed, timeRef, seekRef, onTick, onEnd }: {
   bp: Backplot
   path: PathData
   glbUrl?: string
+  showLiveStock: boolean
   fixtureGlbUrl?: string
   verify?: BackplotVerifySummary
   showAll: boolean
@@ -427,6 +437,7 @@ function Scene({ bp, path, glbUrl, fixtureGlbUrl, verify, showAll, kinematics, p
         center={center}
         span={span}
         glbUrl={glbUrl}
+        showLiveStock={showLiveStock}
         fixtureGlbUrl={fixtureGlbUrl}
         verify={verify}
         showAll={showAll}
@@ -455,20 +466,20 @@ function StockBox({ box }: { box: THREE.Box3 }) {
   )
 }
 
-function Part({ url }: { url: string }) {
+function Part({ url, subtle }: { url: string; subtle?: boolean }) {
   const { scene } = useGLTF(url)
   const root = useMemo(() => {
     const clone = scene.clone(true)
     clone.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh) return
-      mesh.material = new THREE.MeshStandardMaterial({ color: '#9fb3c8', transparent: true, opacity: 0.34, depthWrite: false,
+      mesh.material = new THREE.MeshStandardMaterial({ color: '#9fb3c8', transparent: true, opacity: subtle ? 0.24 : 0.36, depthWrite: false,
         metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide })
-      mesh.renderOrder = 1
+      mesh.renderOrder = 2
     })
     clone.rotation.set(Math.PI / 2, 0, 0) // glTF Y-up -> CAD / NC Z-up frame
     return clone
-  }, [scene])
+  }, [scene, subtle])
   return <primitive object={root} />
 }
 
@@ -508,7 +519,7 @@ function VerifyMarkers({ verify, fallbackZ }: { verify: BackplotVerifySummary; f
 }
 
 function SimulationRig({
-  bp, path, box, center, span, glbUrl, fixtureGlbUrl, verify, showAll, kinematics, playing, speed, timeRef, seekRef, onTick, onEnd,
+  bp, path, box, center, span, glbUrl, showLiveStock, fixtureGlbUrl, verify, showAll, kinematics, playing, speed, timeRef, seekRef, onTick, onEnd,
 }: {
   bp: Backplot
   path: PathData
@@ -516,6 +527,7 @@ function SimulationRig({
   center: THREE.Vector3
   span: number
   glbUrl?: string
+  showLiveStock: boolean
   fixtureGlbUrl?: string
   verify?: BackplotVerifySummary
   showAll: boolean
@@ -540,6 +552,22 @@ function SimulationRig({
     return [a, d]
   }, [path])
 
+  const carver = useMemo(() => new VoxelCarver(box), [box])
+  const stockMeshRef = useRef<THREE.Mesh>(null)
+  const lastMeshRebuild = useRef(0)
+
+  // Initialize initial raw billet mesh and dispose GPU geometry on unmount/box change
+  useEffect(() => {
+    const mesh = stockMeshRef.current
+    if (!mesh) return
+    const prev = mesh.geometry
+    mesh.geometry = carver.buildGeometry()
+    prev?.dispose()
+    return () => {
+      mesh.geometry?.dispose()
+    }
+  }, [carver])
+
   const tableRef = useRef<THREE.Group>(null)
   const toolRef = useRef<THREE.Group>(null)
   const lastTick = useRef(0)
@@ -553,9 +581,11 @@ function SimulationRig({
 
   useFrame((_, delta) => {
     if (path.t0.length === 0) return
+    let didSeek = false
     if (seekRef.current !== null) {
       timeRef.current = seekRef.current
       seekRef.current = null
+      didSeek = true
     } else if (playing) {
       timeRef.current = Math.min(path.total, timeRef.current + delta * speed)
       if (timeRef.current >= path.total) onEnd()
@@ -611,17 +641,38 @@ function SimulationRig({
     }
 
     doneGeo.setDrawRange(0, (k + (t > 0 ? 1 : 0)) * 2)
+
+    const now = performance.now()
+    if (showLiveStock && stockMeshRef.current) {
+      const dirty = carver.syncTo(k, f, path, bp)
+      if (dirty && (didSeek || !playing || now - lastMeshRebuild.current > 75)) {
+        const prevGeo = stockMeshRef.current.geometry
+        stockMeshRef.current.geometry = carver.buildGeometry()
+        prevGeo?.dispose()
+        lastMeshRebuild.current = now
+      }
+    }
+
     const curMv = bp.moves[path.move[k]]
     const mvT = curMv?.t ?? 0
     if (mvT !== lastTool.current) {
       lastTool.current = mvT
       setToolNo(mvT)
     }
-    const now = performance.now()
-    if (now - lastTick.current > 80) {
+    if (now - lastTick.current > 80 || didSeek) {
       lastTick.current = now
       const pl = curMv?.pl ?? [0, 0, 0]
-      onTick({ seg: k, x, y, z, spa: pl[0], spb: pl[1], spc: pl[2], m5: Boolean(curMv?.m5) })
+      onTick({
+        seg: k,
+        x,
+        y,
+        z,
+        spa: pl[0],
+        spb: pl[1],
+        spc: pl[2],
+        m5: Boolean(curMv?.m5),
+        removedPct: carver.removedPct,
+      })
     }
   })
 
@@ -633,7 +684,10 @@ function SimulationRig({
         <group ref={tableRef}>
           <group position={[-center.x, -center.y, -center.z]}>
             <StockBox box={box} />
-            {glbUrl && <Suspense fallback={null}><Part url={glbUrl} /></Suspense>}
+            <mesh ref={stockMeshRef} visible={showLiveStock}>
+              <meshStandardMaterial vertexColors metalness={0.35} roughness={0.5} />
+            </mesh>
+            {glbUrl && <Suspense fallback={null}><Part url={glbUrl} subtle={showLiveStock} /></Suspense>}
             {fixtureGlbUrl && <Suspense fallback={null}><FixtureModel url={fixtureGlbUrl} /></Suspense>}
             {verify && <VerifyMarkers verify={verify} fallbackZ={box.max.z} />}
             {showAll && (
