@@ -209,7 +209,23 @@ def callout_lines(f, font: DrawingFont, dec: str) -> list[str]:
         r = f" R{d(f.corner_radius)}" if f.corner_radius > 0 else ""
         return [f"POCKET {len(f.points_2d)}-GON{r} {depth(f)}"]
     if isinstance(f, Slot):
-        return [f"SLOT {d(f.width)} {depth(f)}"]
+        mode = getattr(f, "ui_dimension_mode", None) or ""
+        if mode in ("center", "center_angle_total", "start_angle"):
+            cx = (f.start_x + f.end_x) / 2.0
+            cy = (f.start_y + f.end_y) / 2.0
+            ctc = f.length
+            tot = ctc + f.width
+            ang = math.degrees(math.atan2(f.end_y - f.start_y, f.end_x - f.start_x))
+            lines = [
+                f"SLOT {d(f.width)}x{d(tot)} (CTC {d(ctc)}) {depth(f)}",
+                f"CENTER ({d(cx)},{d(cy)}) ANG {d(ang)}°",
+            ]
+        else:
+            lines = [f"SLOT {d(f.width)} {depth(f)}"]
+        eb = getattr(f, "top_edge", None)
+        if eb is not None:
+            lines.append(f"TOP {d(eb.size)}x45°" if eb.type == "chamfer" else f"TOP R{d(eb.size)}")
+        return lines
     if isinstance(f, Contour):
         if f.mode == "island":
             return [f"ISLAND H{d(f.depth)}"]
@@ -792,6 +808,23 @@ def generate_drawing(spec: PartSpec, shape, out_dir: Path, *, sheet_size: str | 
     for sf in dm.surface_finishes:
         notes.append(f"{len(notes) + 1}. {sf.feature_id}: Ra {fmt(sf.ra_um, dec)}" + (f" {sf.note}" if sf.note else "")
                      + " (ISO 21920-1)")
+    for pa in getattr(spec, "process_attributes", []) or []:
+        bits = [f"{pa.process.upper().replace('_', ' ')} [{pa.target}]"]
+        if pa.ra_um:
+            bits.append(f"Ra {fmt(pa.ra_um, dec)}")
+        if pa.parallelism_mm:
+            bits.append(f"// {fmt(pa.parallelism_mm, dec)}")
+        if pa.flatness_mm:
+            bits.append(f"FLAT {fmt(pa.flatness_mm, dec)}")
+        if pa.hardness_hrc:
+            bits.append(pa.hardness_hrc)
+        if pa.stock_allowance_mm:
+            bits.append(f"+{fmt(pa.stock_allowance_mm, dec)} mm ALLOWANCE")
+        if pa.engraving_text:
+            bits.append(f"TEXT '{pa.engraving_text}'")
+        if pa.note:
+            bits.append(pa.note)
+        notes.append(f"{len(notes) + 1}. {' · '.join(bits)}")
     for extra in dm.notes:
         if extra.strip():
             notes.append(f"{len(notes) + 1}. {extra.strip()}")

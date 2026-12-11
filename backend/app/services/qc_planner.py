@@ -365,6 +365,77 @@ def build_qc_plan(spec: PartSpec, *, job_id: str, version: int) -> QCInspectionP
             notes=gdt.note or None,
         )
 
+    # 4b. v6.0a Layer-0 PMI / Process Attribute checks (grinding, heat treatment, EDM, anodizing, engraving)
+    for pa in getattr(spec, "process_attributes", []) or []:
+        fid = pa.target.split(":")[1] if pa.target.startswith("feature:") and len(pa.target.split(":")) == 3 else None
+        if pa.process in ("surface_grinding", "cylindrical_grinding", "honing"):
+            tol_val = pa.parallelism_mm or pa.flatness_mm
+            proc_nl = {
+                "surface_grinding": "Vlakslijpen",
+                "cylindrical_grinding": "Rondslijpen",
+                "honing": "Honen",
+            }[pa.process]
+            tol_parts = []
+            if pa.parallelism_mm:
+                tol_parts.append(f"// {pa.parallelism_mm:g} mm")
+            if pa.flatness_mm:
+                tol_parts.append(f"vlakheid {pa.flatness_mm:g} mm")
+            if pa.ra_um:
+                tol_parts.append(f"Ra {pa.ra_um:g} µm")
+            add_item(
+                feature_id=fid,
+                label=f"{proc_nl} ({pa.target}) {' · '.join(tol_parts) if tol_parts else ''}".strip(),
+                check_type="visual",
+                nominal_mm=0.0 if tol_val else None,
+                min_mm=0.0 if tol_val else None,
+                max_mm=tol_val,
+                tolerance_class=f"Ra {pa.ra_um:g}" if pa.ra_um else "Slijpcontrole",
+                suggested_instrument="Meetklok / vlakplaat / ruwheidsmeter",
+                critical=True,
+                notes=pa.note or (f"Slijpovermaat +{pa.stock_allowance_mm:g} mm vóór nabewerking" if pa.stock_allowance_mm else None),
+            )
+        elif pa.process == "heat_treatment":
+            add_item(
+                feature_id=fid,
+                label=f"Hardheidscontrole {pa.hardness_hrc or 'conform tekening'} ({pa.target})",
+                check_type="visual",
+                tolerance_class=pa.hardness_hrc or "Warmtebehandeling",
+                suggested_instrument="Hardheidsmeter (HRC) / warmtebehandelingscertificaat",
+                critical=True,
+                notes=pa.note or "2-staps routing: zacht voorbewerken → harden → naslijpen",
+            )
+        elif pa.process == "wire_edm":
+            add_item(
+                feature_id=fid,
+                label=f"Draadvonken (EDM) contour & scherpe hoeken ({pa.target})",
+                check_type="visual",
+                tolerance_class="EDM",
+                suggested_instrument="Profielprojector / CMM",
+                critical=True,
+                notes=pa.note or None,
+            )
+        elif pa.process == "anodizing":
+            laag = f"{pa.coating_thickness_um:g} µm" if pa.coating_thickness_um else "conform spec"
+            add_item(
+                feature_id=fid,
+                label=f"Anodiseerlaag {laag} ({pa.target})",
+                check_type="visual",
+                tolerance_class=laag,
+                suggested_instrument="Laagdiktemeter / visuele controle",
+                critical=True,
+                notes=pa.note or None,
+            )
+        elif pa.process == "engraving":
+            add_item(
+                feature_id=fid,
+                label=f"Gravure '{pa.engraving_text or pa.id}' ({pa.target})",
+                check_type="visual",
+                tolerance_class="Markering",
+                suggested_instrument="Visuele controle",
+                critical=False,
+                notes=pa.note or None,
+            )
+
     # 5. Fixed workshop visual checks
     add_item(
         feature_id=None,

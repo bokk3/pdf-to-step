@@ -94,6 +94,75 @@ class EdgeTreatment(_Model):
     confidence: Conf = 1.0
 
 
+class FeatureEdgeBreak(_Model):
+    """v6.0a: isolated best-effort chamfer or fillet on a single feature's top rim (Principle 7.4)."""
+
+    type: Literal["chamfer", "fillet"] = "chamfer"
+    size: Pos
+
+
+ProcessKind = Literal[
+    "surface_grinding",
+    "cylindrical_grinding",
+    "honing",
+    "heat_treatment",
+    "wire_edm",
+    "anodizing",
+    "engraving",
+]
+
+PROCESS_TARGET_PATTERN = (
+    r"^(whole_part|top_face|bottom_face|front_face|back_face|left_face|right_face"
+    r"|feature:[A-Za-z0-9_.\-]+:(floor|wall|all))$"
+)
+
+_DEFAULT_ALLOWANCE_MM: dict[str, float] = {
+    "surface_grinding": 0.25,
+    "cylindrical_grinding": 0.25,
+    "honing": 0.05,
+    "heat_treatment": 0.25,
+    "wire_edm": 0.0,
+    "anodizing": 0.0,
+    "engraving": 0.0,
+}
+
+
+class ProcessAttribute(_Model):
+    """v6.0a Layer-0 PMI / manufacturing process attribute bound to a stock face, feature, or B-Rep face indices.
+
+    Never mutates nominal 3D geometry; drives XCAF face colour, 7-step CAM SOP stock allowance
+    (+ 2-step heat-treatment routing), Quoting v2 secondary process lines, and EN ISO 286 QC checks.
+    """
+
+    id: str = Field(min_length=1)
+    process: ProcessKind
+    target: str = Field(
+        default="top_face",
+        pattern=PROCESS_TARGET_PATTERN,
+        description="top_face | bottom_face | whole_part | feature:<id>:floor|wall|all",
+    )
+    face_indices: list[int] = Field(default_factory=list, description="Dual-Input (Layer 4) B-Rep face indices")
+    stock_allowance_mm: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=3.0,
+        description="Grinding / post-hardening stock left by CNC milling (auto-defaulted per process when omitted)",
+    )
+    ra_um: float | None = Field(default=None, gt=0)
+    parallelism_mm: float | None = Field(default=None, gt=0)
+    flatness_mm: float | None = Field(default=None, gt=0)
+    hardness_hrc: str | None = Field(default=None, max_length=40, description="e.g. '58-62 HRC'")
+    coating_thickness_um: float | None = Field(default=None, ge=0)
+    engraving_text: str | None = Field(default=None, max_length=120)
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _default_allowance(self) -> "ProcessAttribute":
+        if self.stock_allowance_mm is None:
+            self.stock_allowance_mm = _DEFAULT_ALLOWANCE_MM.get(self.process, 0.0)
+        return self
+
+
 # --------------------------------------------------------------------------- #
 # Features
 # --------------------------------------------------------------------------- #
@@ -143,6 +212,15 @@ class _FeatureBase(_Model):
     face: Face = "top"
     confidence: Conf = 1.0
     source_note: str | None = None
+    top_edge: FeatureEdgeBreak | None = Field(
+        default=None,
+        description="v6.0a: optional best-effort chamfer or fillet on this feature's top rim",
+    )
+    ui_dimension_mode: str | None = Field(
+        default=None,
+        max_length=48,
+        description="v6.0a: non-geometric drawing/editor dimensioning preference (ignored by CAD compiler)",
+    )
 
 
 class _Positioned(_FeatureBase):
@@ -569,6 +647,10 @@ class PartSpec(_Model):
     tilted_planes: list[TiltedPlane] = Field(default_factory=list, description="v2.0: 3+2 working planes")
     features: list[Feature] = Field(default_factory=list)
     edge_treatments: list[EdgeTreatment] = Field(default_factory=list)
+    process_attributes: list[ProcessAttribute] = Field(
+        default_factory=list,
+        description="v6.0a Layer-0 PMI / process attributes (grinding, heat treatment, EDM, anodizing, engraving)",
+    )
     requires_complex_3d_fallback: bool = False
     ambiguities: list[str] = Field(default_factory=list)
 
@@ -590,10 +672,20 @@ class PartSpec(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> "PartSpec":
-        ids = [f.id for f in self.features] + [e.id for e in self.edge_treatments]
+        ids = (
+            [f.id for f in self.features]
+            + [e.id for e in self.edge_treatments]
+            + [p.id for p in self.process_attributes]
+        )
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         if dupes:
             raise ValueError(f"duplicate ids: {dupes}")
+        feat_ids = {f.id for f in self.features}
+        for pa in self.process_attributes:
+            if pa.target.startswith("feature:"):
+                parts = pa.target.split(":")
+                if len(parts) == 3 and parts[1] not in feat_ids:
+                    raise ValueError(f"process_attribute '{pa.id}' references unknown feature '{parts[1]}'")
         plane_ids = [p.id for p in self.tilted_planes]
         if len(set(plane_ids)) != len(plane_ids):
             raise ValueError("duplicate tilted_planes ids")

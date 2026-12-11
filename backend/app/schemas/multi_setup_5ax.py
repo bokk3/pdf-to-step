@@ -5,7 +5,7 @@ Holder Collision Reporting & Multi-Machine Quoting Engine v2.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -138,6 +138,19 @@ class MultiMachineQuoteRequest(BaseModel):
     critical_qc_features: int = Field(default=3, ge=0)
     setups: list[SetupQuoteInput] = Field(..., min_length=1)
     quantity_breaks: Optional[list[int]] = None
+    process_attributes: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SecondaryProcessCostLine(BaseModel):
+    """v6.0a Layer-0 secondary workshop process (grinding, heat treatment, EDM, anodizing, engraving)."""
+    id: str
+    process: str
+    label: str
+    target: str
+    one_time_cost_eur: float
+    recurring_cost_per_part_eur: float
+    lead_hours: float = 0.0
+    note: str = ""
 
 
 class SetupCostLine(BaseModel):
@@ -173,5 +186,7 @@ class MultiMachineQuoteResult(BaseModel):
     qc_cost_per_part_eur: float
     total_one_time_setup_prog_eur: float
     total_cycle_minutes_per_part: float
+    secondary_process_cost_per_part_eur: float = 0.0
     setup_lines: list[SetupCostLine] = Field(default_factory=list)
+    secondary_processes: list[SecondaryProcessCostLine] = Field(default_factory=list)
     quantity_breaks: list[QuantityBreakPrice] = Field(default_factory=list)

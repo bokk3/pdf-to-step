@@ -465,6 +465,19 @@ async def compute_quote_v2_endpoint(
             setup_cycle_times_sec=cam_cycles,
             quantity_breaks=req_body.quantity_breaks,
         )
+        # v6.0a: attach Layer-0 secondary process attributes when PartSpec exists
+        v_cur = job.get("current_version") or 1
+        if job.get("current_version") and pipeline.spec_path(job_id, v_cur).exists():
+            try:
+                spec_cur = pipeline.load_spec(job_id, v_cur)
+                if spec_cur.process_attributes:
+                    q_req = q_req.model_copy(
+                        update={
+                            "process_attributes": [p.model_dump(mode="json") for p in spec_cur.process_attributes]
+                        }
+                    )
+            except Exception:  # noqa: BLE001
+                pass
 
     res = calculate_multi_machine_quote(q_req, rates=rates)
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()

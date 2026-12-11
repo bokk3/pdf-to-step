@@ -147,6 +147,19 @@ export default function QuoteV2Panel({ jobId, refreshKey = 0 }: Props) {
                     <td className="py-1.5 text-right text-slate-100">€ {sl.recurring_cost_per_part_eur.toFixed(2)}</td>
                   </tr>
                 ))}
+                {(quote.secondary_processes ?? []).map((sp) => (
+                  <tr key={sp.id} className="border-b border-slate-800/70 bg-cyan-500/5">
+                    <td className="py-1.5 pr-2 text-cyan-200">
+                      Laag-0 · {sp.label} ({sp.target})
+                    </td>
+                    <td className="py-1.5 pr-2 text-cyan-300">{sp.process}</td>
+                    <td className="py-1.5 pr-2 text-right text-slate-400">—</td>
+                    <td className="py-1.5 pr-2 text-right text-slate-400">+{sp.lead_hours}u</td>
+                    <td className="py-1.5 pr-2 text-right text-slate-400">{sp.note || '—'}</td>
+                    <td className="py-1.5 pr-2 text-right text-slate-200">€ {sp.one_time_cost_eur.toFixed(2)}</td>
+                    <td className="py-1.5 text-right text-slate-100">€ {sp.recurring_cost_per_part_eur.toFixed(2)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

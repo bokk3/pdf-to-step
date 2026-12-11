@@ -156,7 +156,29 @@ def compile_sop_execution_plan(
     part_name = str(part_spec.get("part_name", "Part"))
     material = str(part_spec.get("material", "AlMgSi1 (6082-T6)"))
     features = list(part_spec.get("features", []))
+    process_attrs = list(part_spec.get("process_attributes") or [])
     mat_grp = recipe.material_group
+
+    def _pmi_allowance(targets: tuple[str, ...]) -> tuple[float, list[str]]:
+        best = 0.0
+        labels: list[str] = []
+        for pa in process_attrs:
+            tgt = str(pa.get("target") or "")
+            proc = str(pa.get("process") or "")
+            allow = float(pa.get("stock_allowance_mm") or 0.0)
+            if tgt in targets and allow > 0.0:
+                best = max(best, allow)
+                labels.append(proc)
+        return round(best, 3), sorted(set(labels))
+
+    for pa in process_attrs:
+        if str(pa.get("process") or "") == "heat_treatment":
+            hrc = pa.get("hardness_hrc") or "conform tekening"
+            allow = float(pa.get("stock_allowance_mm") or 0.25)
+            warnings.append(
+                f"2-Staps Warmtebehandeling ({hrc}): 1) Zacht voorbewerken (+{allow:g} mm overmaat) "
+                f"→ 2) Harden ({hrc}) → 3) Nabewerken (slijpen / hardfrezen / EDM)."
+            )
 
     active_clamp = recipe.default_clamp_bite_mm if clamp_bite_mm is None else max(0.0, float(clamp_bite_mm))
     clamp_margin = recipe.steps.outer_perimeter_rough.clamp_safety_margin_mm
@@ -170,7 +192,15 @@ def compile_sop_execution_plan(
     # STEP 1 — Vlakken van Z+1.0 tot Z0.0 in 1 vaste richting (one-way climb)
     # =========================================================================
     s1 = recipe.steps.face_mill
-    if s1.enabled and s1.z_start_mm > s1.z_end_mm:
+    top_allow, top_procs = _pmi_allowance(("top_face", "whole_part"))
+    s1_z_end = round(s1.z_end_mm + top_allow, 3)
+    s1_z_start = max(s1.z_start_mm, round(s1_z_end + 0.5, 3)) if top_allow > 0 else s1.z_start_mm
+    if top_allow > 0:
+        warnings.append(
+            f"Stap 1 (Vlakken): Laag-0 overmaat +{top_allow:g} mm ({', '.join(top_procs)}) "
+            f"aangehouden op top_face → eindhoogte Z+{s1_z_end:g} mm."
+        )
+    if s1.enabled and s1_z_start > s1_z_end:
         t_face, ph = _pick_tool(tools, ("facemill", "endmill"), fallback_d=50.0, fallback_num=91)
         if ph:
             warnings.append("Stap 1 (Vlakken): Geen vlakfrees in tools.json — placeholder T91 gebruikt.")
@@ -178,7 +208,7 @@ def compile_sop_execution_plan(
         add_op(
             sop_step=1,
             sub_phase="face_one_way",
-            op_name=f"01_Vlakken_Z{s1.z_start_mm:g}_Z{s1.z_end_mm:g}_OneWay",
+            op_name=f"01_Vlakken_Z{s1_z_start:g}_Z{s1_z_end:g}_OneWay",
             feature_ids=["top_face"],
             tool_number=int(t_face["tool_number"]),
             tool_id=str(t_face["id"]),
@@ -188,15 +218,17 @@ def compile_sop_execution_plan(
             rpm=rpm,
             feed_mm_min=feed,
             plunge_feed_mm_min=plunge,
-            z_top_mm=s1.z_start_mm,
-            z_bottom_mm=s1.z_end_mm,
-            stepdown_mm=min(s1.z_start_mm - s1.z_end_mm, s1.max_stepdown_mm),
+            z_top_mm=s1_z_start,
+            z_bottom_mm=s1_z_end,
+            stepdown_mm=min(s1_z_start - s1_z_end, s1.max_stepdown_mm),
+            axial_stock_mm=top_allow,
             params={
                 "direction": s1.direction,
                 "stepover_ratio": s1.stepover_ratio,
                 "overtravel_mm": s1.overtravel_mm,
                 "length_x": part_x,
                 "width_y": part_y,
+                "pmi_stock_allowance_mm": top_allow,
             },
         )
     else:
@@ -346,6 +378,13 @@ def compile_sop_execution_plan(
                 params={"feature": cf, "cut_mode": "climb"},
             )
 
+            cf_wall_allow, cf_w_procs = _pmi_allowance((f"feature:{fid}:wall", f"feature:{fid}:all", "whole_part"))
+            cf_floor_allow, cf_f_procs = _pmi_allowance((f"feature:{fid}:floor", f"feature:{fid}:all", "whole_part"))
+            if cf_wall_allow > 0 or cf_floor_allow > 0:
+                warnings.append(
+                    f"Stap 4B (Contour {fid}): Laag-0 overmaat behouden (radiaal +{cf_wall_allow:g} mm, "
+                    f"axiaal +{cf_floor_allow:g} mm; {', '.join(sorted(set(cf_w_procs + cf_f_procs)))})."
+                )
             fin_stepdown = depth if depth <= d_c * s4.full_depth_finish_max_d_ratio else round(d_c * 1.5, 3)
             add_op(
                 sop_step=4,
@@ -363,8 +402,8 @@ def compile_sop_execution_plan(
                 z_top_mm=0.0,
                 z_bottom_mm=round(-depth, 3),
                 stepdown_mm=round(fin_stepdown, 3),
-                radial_stock_mm=s4.finish_stock_mm,
-                axial_stock_mm=0.0,
+                radial_stock_mm=max(s4.finish_stock_mm, cf_wall_allow),
+                axial_stock_mm=cf_floor_allow,
                 params={"feature": cf, "cut_mode": "climb", "cutter_comp": s4.cutter_comp},
             )
     else:
@@ -443,6 +482,13 @@ def compile_sop_execution_plan(
                 },
             )
 
+            pf_wall_allow, pf_w_procs = _pmi_allowance((f"feature:{fid}:wall", f"feature:{fid}:all", "whole_part"))
+            pf_floor_allow, pf_f_procs = _pmi_allowance((f"feature:{fid}:floor", f"feature:{fid}:all", "whole_part"))
+            if pf_wall_allow > 0 or pf_floor_allow > 0:
+                warnings.append(
+                    f"Stap 5B (Kamer {fid}): Laag-0 overmaat behouden (radiaal +{pf_wall_allow:g} mm, "
+                    f"axiaal +{pf_floor_allow:g} mm; {', '.join(sorted(set(pf_w_procs + pf_f_procs)))})."
+                )
             add_op(
                 sop_step=5,
                 sub_phase="pocket_finish",
@@ -459,8 +505,8 @@ def compile_sop_execution_plan(
                 z_top_mm=0.0,
                 z_bottom_mm=round(-depth, 3),
                 stepdown_mm=round(depth, 3),
-                radial_stock_mm=0.0,
-                axial_stock_mm=0.0,
+                radial_stock_mm=pf_wall_allow,
+                axial_stock_mm=pf_floor_allow,
                 params={"feature": pf, "cutter_comp": "wear", "corner_radius_mm": corner_r},
             )
     else:

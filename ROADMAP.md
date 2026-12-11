@@ -124,3 +124,11 @@ before activating a new prompt version; tune the built-in templates to the works
   TOTP-issuer. Code-identifiers (mappen, packages, `PdfToStepCamBridge`, API-paden, `pts.*`) blijven.
 - ✅ `website/`: Astro 7 + Starlight + Tailwind 4, NL/EN productpagina's en documentatie (17 NL-pagina's, 6 EN),
   Cloudflare Pages-klaar (`SITE_URL`/`CONTACT_EMAIL` als build-variabelen, nooit in git).
+
+## v6.0a — Laag-0 PMI / Procesattributen, per-feature randen & bematingstaal (december 2026)
+
+- ✅ **Laag-0 `ProcessAttribute` met face-binding contract** (`top_face`, `bottom_face`, `whole_part`, `feature:<id>:floor|wall|all`, `face_indices`): `surface_grinding`, `cylindrical_grinding`, `honing`, `heat_treatment` (verplichte 2-staps routing), `wire_edm`, `anodizing` en `engraving` in `PartSpec` + Spec Editor.
+- ✅ **Volledige ketenkoppeling:** XCAF-vlakkleuren (`grinding` cyaan, `edm` magenta), automatische slijp-/hardingsovermaat in de **7-staps CAM SOP** (Stap 1, 4B en 5B), transparante procesregels in **Calculatie v2**, kritische meetpunten in **EN ISO 286 QC** (vlakheid/paralleliteit, `Ra`, `HRC`, EDM), en EDM-bewuste `R0` DFM-classificatie.
+- ✅ **Per-feature `top_edge` (chamfer/fillet)** als geïsoleerde best-effort stap in `cad_compiler.py` (Beginsel 7.4: een mislukte rand breekt nooit de STEP-export).
+- ✅ **`ui_dimension_mode` round-trip** behouden in de Sleuf-editor én op de EN ISO 2D-tekening (`SLOT WxL (CTC) CENTER (Cx,Cy) ANG α°`).
+- ⏳ **Volgende staalwerk-mijlpalen:** `v6.0b` Generieke `ProfileGroove` (`DIN 6885` spiebaan, `DIN 650` T-gleuf, zwaluwstaart, O-ring/Seegerring/vrijsteek) → `v6.0c` Productfamilie `involute_gear_spline` (exacte B-spline evolvente + `DIN 5480` + `M_dk`/`W_k` QC).

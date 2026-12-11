@@ -28,7 +28,19 @@ from app.services.shop_config import load_config
 
 CAM_COLORS_FILE = "cam_colors.json"
 TOL = 0.05  # mm, spec §2.2
-PRIORITY = ("thread", "tight_fit", "seat", "fine_finish", "datum")
+PRIORITY = ("thread", "tight_fit", "grinding", "edm", "seat", "fine_finish", "datum")
+
+_FALLBACK_COLORS: dict[str, CamColor] = {}
+
+
+def _color_for(palette: CamPalette, cat: str) -> CamColor:
+    if cat in palette.colors:
+        return palette.colors[cat]
+    if cat == "grinding":
+        return CamColor(name="Cyan", rgb=(0, 195, 225), meaning="Surface / cylindrical grinding or honing")
+    if cat == "edm":
+        return CamColor(name="Magenta", rgb=(225, 45, 160), meaning="Wire EDM / sharp-corner machining")
+    return palette.colors.get("fine_finish") or palette.colors["body"]
 
 
 class CamColor(BaseModel):
@@ -89,12 +101,12 @@ class FaceColoring:
     def by_rgb(self) -> dict[tuple[float, float, float], list]:
         out: dict[tuple[float, float, float], list] = {}
         for f, cat in self.faces:
-            out.setdefault(self.palette.colors[cat].unit, []).append(f)  # type: ignore[union-attr]
+            out.setdefault(_color_for(self.palette, cat).unit, []).append(f)  # type: ignore[arg-type]
         return out
 
     def face_rgb(self) -> list[tuple[object, tuple[int, int, int]]]:
         """(TopoDS_Face, rgb 0-255) for the GLB; faces not listed get the body colour."""
-        return [(f.wrapped, self.palette.colors[cat].rgb) for f, cat in self.faces]  # type: ignore[union-attr]
+        return [(f.wrapped, _color_for(self.palette, cat).rgb) for f, cat in self.faces]  # type: ignore[arg-type]
 
     @property
     def body_rgb(self) -> tuple[int, int, int]:
@@ -197,6 +209,64 @@ def classify_faces(shape, spec: PartSpec, palette: CamPalette) -> FaceColoring:
             bb = faces[i].bounding_box()
             if abs(bb.min.Z - zd) < TOL and abs(bb.max.Z - zd) < TOL and bb.size.X > 0.5 * (x1 - x0):
                 mark(i, "datum")
+
+    # v6.0a Layer-0 PMI face-binding colouring (grinding / honing / wire_edm / fine_finish)
+    feats_by_id = {f.id: f for f in spec.features}
+    stock_plane_map = {
+        "top_face": (2, z1),
+        "bottom_face": (2, z0),
+        "left_face": (0, x0),
+        "right_face": (0, x1),
+        "front_face": (1, y0),
+        "back_face": (1, y1),
+    }
+    for pa in getattr(spec, "process_attributes", []) or []:
+        cat = (
+            "grinding"
+            if pa.process in ("surface_grinding", "cylindrical_grinding", "honing")
+            else "edm"
+            if pa.process == "wire_edm"
+            else "fine_finish"
+            if pa.process in ("heat_treatment", "anodizing", "engraving")
+            else None
+        )
+        if not cat:
+            continue
+        if pa.target in stock_plane_map:
+            axis_idx, coord = stock_plane_map[pa.target]
+            for i, (kind, _, d, _) in enumerate(info):
+                if kind == "plane" and d is not None and abs(abs(d[axis_idx]) - 1) < 1e-6:
+                    bb = faces[i].bounding_box()
+                    bmin = _t(bb.min)[axis_idx]
+                    bmax = _t(bb.max)[axis_idx]
+                    if abs(bmin - coord) < TOL and abs(bmax - coord) < TOL:
+                        mark(i, cat)
+        elif pa.target.startswith("feature:"):
+            parts = pa.target.split(":")
+            if len(parts) == 3 and parts[1] in feats_by_id:
+                feat = feats_by_id[parts[1]]
+                sub_part = parts[2]
+                if feat.face in frames:
+                    fr = frames[feat.face]
+                    n = np.array([fr.normal.X, fr.normal.Y, fr.normal.Z])
+                    lo, hi = _feature_box(feat, fr, frames)
+                    if lo is not None:
+                        for i, face in enumerate(faces):
+                            if not _inside(face, lo, hi):
+                                continue
+                            kind, _, d, _ = info[i]
+                            if sub_part == "floor":
+                                if kind == "plane" and d is not None and abs(abs(float(np.dot(d, n))) - 1) < 1e-6:
+                                    mark(i, cat)
+                            elif sub_part == "wall":
+                                if kind != "plane" or (d is not None and abs(float(np.dot(d, n))) < 1e-3):
+                                    mark(i, cat)
+                            else:
+                                mark(i, cat)
+        for fidx in pa.face_indices:
+            if 0 <= fidx < len(faces):
+                mark(fidx, cat)
+
     return FaceColoring([(faces[i], c) for i, c in sorted(cats.items())], palette)
 
 
@@ -250,7 +320,7 @@ def export_colored_step(shape, path, coloring: FaceColoring, schema: str = "AP21
     """STEPCAFControl_Writer export: body colour on the solid, CAM colours on matched faces (XCAFDoc_ColorSurf)."""
     solid = shape.solids()[0] if len(shape.solids()) == 1 else shape
     body = coloring.body_rgb if coloring.palette is not None else None
-    faces = [(f, coloring.palette.colors[cat].rgb) for f, cat in coloring.faces] if coloring.palette else []
+    faces = [(f, _color_for(coloring.palette, cat).rgb) for f, cat in coloring.faces] if coloring.palette else []
     return export_bodies_step([(name, solid, body, faces)], path, schema)
 
 

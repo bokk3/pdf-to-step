@@ -8,6 +8,8 @@
   "tight_fit": {"name": "Signal Red", "rgb": [230, 30, 30], "meaning": "Ream / bore / precision finish"},
   "fine_finish": {"name": "Amber Yellow", "rgb": [245, 190, 0], "meaning": "Finishing pass required"},
   "seat": {"name": "Purple", "rgb": [148, 66, 224], "meaning": "Secondary seating operation"},
+  "grinding": {"name": "Cyan", "rgb": [0, 195, 225], "meaning": "Surface / cylindrical grinding or honing (+allowance)"},
+  "edm": {"name": "Magenta", "rgb": [225, 45, 160], "meaning": "Wire EDM / sharp-corner machining"},
   "datum": {"name": "Emerald Green", "rgb": [30, 180, 90], "meaning": "Datum / flatness reference"},
   "body": {"name": "Neutral Gray", "rgb": [185, 190, 196], "meaning": "General ISO 2768-mK"}
  }

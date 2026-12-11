@@ -15,8 +15,21 @@ from app.schemas.multi_setup_5ax import (
     MultiMachineQuoteRequest,
     MultiMachineQuoteResult,
     QuantityBreakPrice,
+    SecondaryProcessCostLine,
     SetupCostLine,
 )
+
+# v6.0a deterministic workshop pricing for Layer-0 secondary processes:
+# (Dutch label, one-time setup/lot EUR, recurring EUR/part, extra lead hours)
+_SECONDARY_PROCESS_RATES: dict[str, tuple[str, float, float, float]] = {
+    "surface_grinding": ("Vlakslijpen", 45.0, 14.0, 1.0),
+    "cylindrical_grinding": ("Rondslijpen", 55.0, 18.0, 1.5),
+    "honing": ("Honen", 35.0, 12.0, 1.0),
+    "heat_treatment": ("Warmtebehandeling / Harden (2-staps)", 95.0, 8.0, 24.0),
+    "wire_edm": ("Draadvonken (EDM)", 75.0, 28.0, 2.5),
+    "anodizing": ("Anodiseren / Oppervlaktebehandeling", 65.0, 4.5, 16.0),
+    "engraving": ("Graveren / Markeren", 15.0, 2.5, 0.25),
+}
 
 DEFAULT_RATES_PATH = Path(__file__).resolve().parents[4] / "data/quoting_rates_v2.json"
 
@@ -113,9 +126,43 @@ def calculate_multi_machine_quote(
             )
         )
 
-    # 3. QC inspection cost per part
+    # 3. QC inspection cost per part + Layer-0 secondary processes (v6.0a)
     qc_minutes = req.critical_qc_features * qc_min_per_feat
     qc_cost_per_part = round((qc_minutes / 60.0) * qc_rate, 2)
+
+    secondary_lines: list[SecondaryProcessCostLine] = []
+    sec_one_time = 0.0
+    sec_recurring = 0.0
+    sec_lead_hours = 0.0
+    for idx, pa in enumerate(req.process_attributes or []):
+        proc = str(pa.get("process") or "")
+        if proc not in _SECONDARY_PROCESS_RATES:
+            continue
+        lbl, one_t, rec, lead_h = _SECONDARY_PROCESS_RATES[proc]
+        details: list[str] = []
+        if pa.get("stock_allowance_mm"):
+            details.append(f"+{float(pa['stock_allowance_mm']):g} mm overmaat")
+        if pa.get("ra_um"):
+            details.append(f"Ra {float(pa['ra_um']):g}")
+        if pa.get("hardness_hrc"):
+            details.append(str(pa["hardness_hrc"]))
+        if pa.get("parallelism_mm"):
+            details.append(f"// {float(pa['parallelism_mm']):g} mm")
+        sec_one_time += one_t
+        sec_recurring += rec
+        sec_lead_hours += lead_h
+        secondary_lines.append(
+            SecondaryProcessCostLine(
+                id=str(pa.get("id") or f"PROC{idx + 1}"),
+                process=proc,
+                label=lbl,
+                target=str(pa.get("target") or "whole_part"),
+                one_time_cost_eur=one_t,
+                recurring_cost_per_part_eur=rec,
+                lead_hours=lead_h,
+                note=" · ".join(details) if details else str(pa.get("note") or ""),
+            )
+        )
 
     recurring_machining = sum(s.recurring_cost_per_part_eur for s in setup_lines)
     total_setup_prog_hours = sum((s.setup_minutes + s.programming_minutes) / 60.0 for s in setup_lines)
@@ -126,10 +173,16 @@ def calculate_multi_machine_quote(
     for qty in sorted(set(qtys)):
         if qty < 1:
             continue
-        raw_unit = material_cost + recurring_machining + qc_cost_per_part + (total_one_time / qty)
+        raw_unit = (
+            material_cost
+            + recurring_machining
+            + sec_recurring
+            + qc_cost_per_part
+            + ((total_one_time + sec_one_time) / qty)
+        )
         unit_price = round(raw_unit * margin, 2)
         total_price = round(unit_price * qty, 2)
-        lead_hours = round(total_setup_prog_hours + ((total_cycle_min + qc_minutes) * qty) / 60.0, 2)
+        lead_hours = round(total_setup_prog_hours + sec_lead_hours + ((total_cycle_min + qc_minutes) * qty) / 60.0, 2)
         q_breaks.append(
             QuantityBreakPrice(
                 quantity=qty,
@@ -150,8 +203,10 @@ def calculate_multi_machine_quote(
         chip_weight_kg=chip_weight_kg,
         material_cost_per_part_eur=material_cost,
         qc_cost_per_part_eur=qc_cost_per_part,
-        total_one_time_setup_prog_eur=round(total_one_time, 2),
+        total_one_time_setup_prog_eur=round(total_one_time + sec_one_time, 2),
         total_cycle_minutes_per_part=round(total_cycle_min, 2),
+        secondary_process_cost_per_part_eur=round(sec_recurring, 2),
         setup_lines=setup_lines,
+        secondary_processes=secondary_lines,
         quantity_breaks=q_breaks,
     )

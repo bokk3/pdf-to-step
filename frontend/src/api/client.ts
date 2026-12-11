@@ -1472,6 +1472,16 @@ export interface QuantityBreakPrice {
   total_price_eur: number
   lead_hours_total: number
 }
+export interface SecondaryProcessCostLine {
+  id: string
+  process: string
+  label: string
+  target: string
+  one_time_cost_eur: number
+  recurring_cost_per_part_eur: number
+  lead_hours: number
+  note: string
+}
 export interface MultiMachineQuoteResult {
   job_id: string
   material: string
@@ -1485,7 +1495,9 @@ export interface MultiMachineQuoteResult {
   qc_cost_per_part_eur: number
   total_one_time_setup_prog_eur: number
   total_cycle_minutes_per_part: number
+  secondary_process_cost_per_part_eur?: number
   setup_lines: SetupCostLine[]
+  secondary_processes?: SecondaryProcessCostLine[]
   quantity_breaks: QuantityBreakPrice[]
 }
 

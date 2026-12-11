@@ -304,14 +304,30 @@ def dfm_rules(spec: PartSpec, s: Settings) -> list[DFMIssue]:
     fps: list[_Footprint] = []
     min_r, wall_min = s.dfm_min_corner_radius_mm, s.dfm_min_wall_mm
 
+    edm_features = {
+        pa.target.split(":")[1]
+        for pa in getattr(spec, "process_attributes", []) or []
+        if pa.process == "wire_edm" and pa.target.startswith("feature:") and len(pa.target.split(":")) == 3
+    }
+    has_whole_edm = any(
+        pa.process == "wire_edm" and pa.target == "whole_part"
+        for pa in getattr(spec, "process_attributes", []) or []
+    )
+
     def corner_rule(fid: str, radius: float, depth: float, corners: int) -> None:
         if corners == 0:
             return
         if radius <= 1e-9:
-            issues.append(DFMIssue(
-                code="SHARP_INTERNAL_CORNER", severity=Severity.warning, feature_id=fid,
-                message="Scherpe interne hoek (R0): niet freesbaar met een vingerfrees.",
-                suggestion=f"Gebruik een hoekradius ≥ {min_r} mm (frees Ø{2 * min_r:g}) of dogbone-uitsparingen."))
+            if fid in edm_features or has_whole_edm:
+                issues.append(DFMIssue(
+                    code="SHARP_INTERNAL_CORNER_EDM", severity=Severity.info, feature_id=fid,
+                    message="Scherpe interne hoek (R0): afgedekt door Draadvonken (EDM).",
+                    suggestion="Voorbewerken met vingerfrees, scherpe hoeken nabewerken met draadvonken (EDM)."))
+            else:
+                issues.append(DFMIssue(
+                    code="SHARP_INTERNAL_CORNER", severity=Severity.warning, feature_id=fid,
+                    message="Scherpe interne hoek (R0): niet freesbaar met een vingerfrees.",
+                    suggestion=f"Gebruik een hoekradius ≥ {min_r} mm (frees Ø{2 * min_r:g}), dogbones, of voeg Laag-0 'Draadvonken (EDM)' / brootsen toe."))
         elif radius < min_r - 1e-9:
             issues.append(DFMIssue(
                 code="SMALL_CORNER_RADIUS", severity=Severity.warning, feature_id=fid,

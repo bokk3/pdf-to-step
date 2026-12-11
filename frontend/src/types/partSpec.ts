@@ -38,8 +38,8 @@ export interface OuterProfile {
   confidence: number
 }
 
-export type EdgeTarget = 'top_outer_edges' | 'bottom_outer_edges' | 'vertical_outer_edges' | 'all_outer_edges'
-export const EDGE_TARGETS: EdgeTarget[] = ['top_outer_edges', 'bottom_outer_edges', 'vertical_outer_edges', 'all_outer_edges']
+export type EdgeTarget = 'top_outer_edges' | 'bottom_outer_edges' | 'vertical_outer_edges' | 'all_outer_edges' | 'all_top_edges'
+export const EDGE_TARGETS: EdgeTarget[] = ['top_outer_edges', 'bottom_outer_edges', 'vertical_outer_edges', 'all_outer_edges', 'all_top_edges']
 
 export interface EdgeTreatment {
   id: string
@@ -47,6 +47,35 @@ export interface EdgeTreatment {
   size: number
   target: EdgeTarget
   confidence: number
+}
+
+export interface FeatureEdgeBreak {
+  type: 'chamfer' | 'fillet'
+  size: number
+}
+
+export type ProcessKind =
+  | 'surface_grinding'
+  | 'cylindrical_grinding'
+  | 'honing'
+  | 'heat_treatment'
+  | 'wire_edm'
+  | 'anodizing'
+  | 'engraving'
+
+export interface ProcessAttribute {
+  id: string
+  process: ProcessKind
+  target: string
+  face_indices?: number[]
+  stock_allowance_mm?: number | null
+  ra_um?: number | null
+  parallelism_mm?: number | null
+  flatness_mm?: number | null
+  hardness_hrc?: string | null
+  coating_thickness_um?: number | null
+  engraving_text?: string | null
+  note?: string
 }
 
 export interface LinearPattern {
@@ -72,6 +101,8 @@ interface FeatureBase {
   face: Face
   confidence: number
   source_note?: string | null
+  top_edge?: FeatureEdgeBreak | null
+  ui_dimension_mode?: string | null
 }
 
 interface Positioned extends FeatureBase {
@@ -265,6 +296,7 @@ export interface PartSpec {
   tilted_planes?: TiltedPlane[]
   features: Feature[]
   edge_treatments: EdgeTreatment[]
+  process_attributes?: ProcessAttribute[]
   requires_complex_3d_fallback: boolean
   ambiguities: string[]
 }

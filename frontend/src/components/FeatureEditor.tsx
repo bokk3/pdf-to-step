@@ -5,8 +5,31 @@ import Sketchpad2D from './Sketchpad2D'
 import { useSpecHistory } from '../hooks/useSpecHistory'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { api, validationLines } from '../api/client'
-import type { DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec, Slot, TiltedPlane, XY } from '../types/partSpec'
+import type {
+  DFMReport, EdgeTreatment, Feature, FeatureType, JobDetail, PartSpec,
+  ProcessAttribute, ProcessKind, Slot, TiltedPlane, XY,
+} from '../types/partSpec'
 import { DATUMS, EDGE_TARGETS, FACES, REVIEW_CONFIDENCE_THRESHOLD, needsReview } from '../types/partSpec'
+
+const PROCESS_LABELS: Record<ProcessKind, string> = {
+  surface_grinding: 'Vlakslijpen',
+  cylindrical_grinding: 'Rondslijpen',
+  honing: 'Honen',
+  heat_treatment: 'Harden (2-staps)',
+  wire_edm: 'Draadvonken (EDM)',
+  anodizing: 'Anodiseren',
+  engraving: 'Graveren',
+}
+
+const PROCESS_DEFAULT_ALLOWANCE: Record<ProcessKind, number> = {
+  surface_grinding: 0.25,
+  cylindrical_grinding: 0.25,
+  honing: 0.05,
+  heat_treatment: 0.25,
+  wire_edm: 0,
+  anodizing: 0,
+  engraving: 0,
+}
 
 // ---- field model ------------------------------------------------------------------
 
@@ -291,10 +314,53 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
     setDraft((d) => ({ ...d, edge_treatments: d.edge_treatments.map((e, i) => (i === idx ? setPath(e, path, value) : e)) }), { group: `e${idx}:${path}` })
 
   function nextId(prefix: string) {
-    const used = new Set([...draft.features.map((f) => f.id), ...draft.edge_treatments.map((e) => e.id)])
+    const used = new Set([
+      ...draft.features.map((f) => f.id),
+      ...draft.edge_treatments.map((e) => e.id),
+      ...(draft.process_attributes ?? []).map((p) => p.id),
+    ])
     let n = 1
     while (used.has(`${prefix}${n}`)) n++
     return `${prefix}${n}`
+  }
+
+  function addProcessAttr(process: ProcessKind = 'surface_grinding') {
+    const pa: ProcessAttribute = {
+      id: nextId('PM'),
+      process,
+      target: process === 'heat_treatment' || process === 'anodizing' ? 'whole_part' : 'top_face',
+      stock_allowance_mm: PROCESS_DEFAULT_ALLOWANCE[process],
+      ra_um: process === 'surface_grinding' ? 0.2 : process === 'honing' ? 0.1 : null,
+      parallelism_mm: process === 'surface_grinding' ? 0.005 : null,
+      hardness_hrc: process === 'heat_treatment' ? '58-62 HRC' : null,
+      note: '',
+    }
+    setDraft((d) => ({ ...d, process_attributes: [...(d.process_attributes ?? []), pa] }))
+  }
+
+  function updProcessAttr(idx: number, patch: Partial<ProcessAttribute>) {
+    setDraft((d) => ({
+      ...d,
+      process_attributes: (d.process_attributes ?? []).map((p, i) => (i === idx ? { ...p, ...patch } : p)),
+    }))
+  }
+
+  function processTargetOptions(): { value: string; label: string }[] {
+    const opts = [
+      { value: 'top_face', label: 'Bovenvlak (top_face)' },
+      { value: 'bottom_face', label: 'Ondervlak (bottom_face)' },
+      { value: 'front_face', label: 'Voorvlak (front_face)' },
+      { value: 'back_face', label: 'Achtervlak (back_face)' },
+      { value: 'left_face', label: 'Linkervlak (left_face)' },
+      { value: 'right_face', label: 'Rechtervlak (right_face)' },
+      { value: 'whole_part', label: 'Gehele onderdeel (whole_part)' },
+    ]
+    for (const f of draft.features) {
+      opts.push({ value: `feature:${f.id}:floor`, label: `${f.id} · bodem (floor)` })
+      opts.push({ value: `feature:${f.id}:wall`, label: `${f.id} · wanden (wall)` })
+      opts.push({ value: `feature:${f.id}:all`, label: `${f.id} · alle vlakken` })
+    }
+    return opts
   }
 
   function addFeature(type: FeatureType) {
@@ -527,6 +593,42 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                       rec={f as unknown as Rec} onChange={(path, v) => updFeature(idx, path, v)} />)}
                 </div>
               )}
+              {/* v6.0a: per-feature isolated best-effort top-rim edge break */}
+              {f.type !== 'angled_face_cut' && f.type !== 'complex_3d' && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/60 pt-2 text-xs text-slate-400">
+                  <span className="uppercase tracking-wider text-[11px]">Bovenrand (best-effort):</span>
+                  <select
+                    className="sel-input !py-0.5 text-xs"
+                    aria-label={`${f.id} bovenrand soort`}
+                    value={f.top_edge?.type ?? ''}
+                    onChange={(ev) => {
+                      const v = ev.target.value
+                      patchFeature(
+                        idx,
+                        { top_edge: v ? { type: v as 'chamfer' | 'fillet', size: f.top_edge?.size ?? 0.5 } : null },
+                        'top_edge',
+                      )
+                    }}
+                  >
+                    <option value="">Scherp (geen)</option>
+                    <option value="chamfer">Afschuining (×45°)</option>
+                    <option value="fillet">Afronding (R)</option>
+                  </select>
+                  {f.top_edge && (
+                    <div className="w-24">
+                      <NumberField
+                        value={f.top_edge.size}
+                        optional={false}
+                        onChange={(v) =>
+                          v !== null &&
+                          v > 0 &&
+                          patchFeature(idx, { top_edge: { ...f.top_edge!, size: v } }, 'top_edge_size')
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
               {('extra_positions' in f && (f.extra_positions?.length ?? 0) > 0) || f.type === 'complex_3d' || f.source_note || failed.has(f.id) ? (
                 <div className="mt-2 space-y-0.5 text-xs">
                   {'extra_positions' in f && (f.extra_positions?.length ?? 0) > 0 && (
@@ -574,6 +676,121 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
             </div>
           ))}
 
+          {/* v6.0a Layer-0 PMI / Process Attributes (grinding, heat treatment, EDM, anodizing, engraving) */}
+          {(draft.process_attributes ?? []).map((pa, idx) => (
+            <div key={`pa${idx}`} className="rounded-lg border border-cyan-800/70 bg-cyan-500/5 p-3">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <input
+                  className="txt-input w-28 font-mono text-xs font-semibold"
+                  aria-label="proces id"
+                  value={pa.id}
+                  onChange={(ev) => updProcessAttr(idx, { id: ev.target.value })}
+                />
+                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-xs font-medium text-cyan-200">
+                  Laag-0 · {PROCESS_LABELS[pa.process]}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-danger ml-auto !px-2"
+                  aria-label={`${pa.id} verwijderen`}
+                  onClick={() =>
+                    setDraft((d) => ({
+                      ...d,
+                      process_attributes: (d.process_attributes ?? []).filter((_, i) => i !== idx),
+                    }))
+                  }
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+              <div className={GRID}>
+                <Field label="bewerking">
+                  <select
+                    className="sel-input w-full"
+                    value={pa.process}
+                    onChange={(ev) => {
+                      const nextProc = ev.target.value as ProcessKind
+                      updProcessAttr(idx, {
+                        process: nextProc,
+                        stock_allowance_mm: PROCESS_DEFAULT_ALLOWANCE[nextProc],
+                      })
+                    }}
+                  >
+                    {(Object.keys(PROCESS_LABELS) as ProcessKind[]).map((k) => (
+                      <option key={k} value={k}>{PROCESS_LABELS[k]}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="doelvlak (face-binding)" wide>
+                  <select
+                    className="sel-input w-full"
+                    value={pa.target}
+                    onChange={(ev) => updProcessAttr(idx, { target: ev.target.value })}
+                  >
+                    {processTargetOptions().map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="overmaat (mm)">
+                  <NumberField
+                    value={pa.stock_allowance_mm ?? 0}
+                    optional
+                    onChange={(v) => updProcessAttr(idx, { stock_allowance_mm: v ?? 0 })}
+                  />
+                </Field>
+                {(pa.process === 'surface_grinding' || pa.process === 'cylindrical_grinding' || pa.process === 'honing') && (
+                  <>
+                    <Field label="Ra (µm)">
+                      <NumberField value={pa.ra_um ?? null} optional onChange={(v) => updProcessAttr(idx, { ra_um: v })} />
+                    </Field>
+                    <Field label="parallel // (mm)">
+                      <NumberField
+                        value={pa.parallelism_mm ?? null}
+                        optional
+                        onChange={(v) => updProcessAttr(idx, { parallelism_mm: v })}
+                      />
+                    </Field>
+                  </>
+                )}
+                {pa.process === 'heat_treatment' && (
+                  <Field label="hardheid (bv. 58-62 HRC)">
+                    <input
+                      className="txt-input w-full"
+                      value={pa.hardness_hrc ?? ''}
+                      onChange={(ev) => updProcessAttr(idx, { hardness_hrc: ev.target.value || null })}
+                    />
+                  </Field>
+                )}
+                {pa.process === 'anodizing' && (
+                  <Field label="laagdikte (µm)">
+                    <NumberField
+                      value={pa.coating_thickness_um ?? null}
+                      optional
+                      onChange={(v) => updProcessAttr(idx, { coating_thickness_um: v })}
+                    />
+                  </Field>
+                )}
+                {pa.process === 'engraving' && (
+                  <Field label="gravuretekst" wide>
+                    <input
+                      className="txt-input w-full"
+                      value={pa.engraving_text ?? ''}
+                      onChange={(ev) => updProcessAttr(idx, { engraving_text: ev.target.value || null })}
+                    />
+                  </Field>
+                )}
+                <Field label="notitie" wide>
+                  <input
+                    className="txt-input w-full"
+                    value={pa.note ?? ''}
+                    onChange={(ev) => updProcessAttr(idx, { note: ev.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+          ))}
+
           <div>
             <div className="field-label">toevoegen</div>
             <div className="flex flex-wrap gap-1.5">
@@ -582,6 +799,14 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
               ))}
               <button className="btn" onClick={addEdge}>+ randbewerking</button>
               <button className="btn" onClick={addPlane} title="3+2: schuin werkvlak (PLANE SPATIAL)">+ schuin werkvlak</button>
+              <button
+                type="button"
+                className="btn border-cyan-700/70 text-cyan-200"
+                onClick={() => addProcessAttr('surface_grinding')}
+                title="Laag-0 PMI: vlakslijpen, harden (2-staps), EDM, anodiseren of graveren"
+              >
+                + nabewerking (slijpen / harden / EDM)
+              </button>
             </div>
           </div>
         </div>
@@ -823,7 +1048,21 @@ function SlotEditorFields({
   faces: readonly string[]
   onPatch: (patch: Partial<Slot>, groupKey?: string) => void
 }) {
-  const [editMode, setEditMode] = useState<SlotEditMode>('center')
+  const initialMode = (
+    slot.ui_dimension_mode === 'start_angle' || slot.ui_dimension_mode === 'endpoints'
+      ? slot.ui_dimension_mode
+      : 'center'
+  ) as SlotEditMode
+  const [editMode, setEditMode] = useState<SlotEditMode>(initialMode)
+  useEffect(() => {
+    if (
+      slot.ui_dimension_mode === 'center' ||
+      slot.ui_dimension_mode === 'start_angle' ||
+      slot.ui_dimension_mode === 'endpoints'
+    ) {
+      setEditMode(slot.ui_dimension_mode)
+    }
+  }, [slot.id, slot.ui_dimension_mode])
 
   const cx = round3((slot.start_x + slot.end_x) / 2)
   const cy = round3((slot.start_y + slot.end_y) / 2)
@@ -907,6 +1146,7 @@ function SlotEditorFields({
               onClick={(e) => {
                 e.stopPropagation()
                 setEditMode(m.id)
+                onPatch({ ui_dimension_mode: m.id }, 'ui_dim_mode')
               }}
               className={`rounded px-2 py-0.5 text-xs font-medium transition ${
                 editMode === m.id ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'

@@ -225,6 +225,94 @@ def apply_top_edge_treatment(shape: Shape, et: EdgeTreatment, spec: PartSpec) ->
     return solid, skipped
 
 
+def _apply_feature_top_edge(shape: Shape, feature, frame: FaceFrame, eb) -> Shape:
+    """v6.0a: apply chamfer or fillet to the rim edges of a single feature on its entry face (best-effort)."""
+    solid = _single_solid(shape)
+    n = frame.normal
+    origin = frame.origin
+    tol = 0.08
+
+    # Compute local 2D footprint bounds (u_min, v_min, u_max, v_max) of this feature on its face
+    u_pts: list[float] = []
+    v_pts: list[float] = []
+    if isinstance(feature, Hole):
+        r = (
+            feature.counterbore.diameter / 2
+            if feature.counterbore
+            else feature.countersink.diameter / 2
+            if feature.countersink
+            else feature.drill_diameter() / 2
+        )
+        for cx, cy in feature.positions():
+            u_pts.extend([cx - r, cx + r])
+            v_pts.extend([cy - r, cy + r])
+    elif isinstance(feature, PocketCircle):
+        r = feature.diameter / 2
+        for cx, cy in feature.positions():
+            u_pts.extend([cx - r, cx + r])
+            v_pts.extend([cy - r, cy + r])
+    elif isinstance(feature, BossCircle):
+        r = feature.diameter / 2
+        for cx, cy in feature.positions():
+            u_pts.extend([cx - r, cx + r])
+            v_pts.extend([cy - r, cy + r])
+    elif isinstance(feature, (PocketRect, BossRect)):
+        h = math.hypot(feature.length_x, feature.width_y) / 2
+        for cx, cy in feature.positions():
+            u_pts.extend([cx - h, cx + h])
+            v_pts.extend([cy - h, cy + h])
+    elif isinstance(feature, PocketPolygon):
+        for px, py in feature.points_2d:
+            u_pts.append(px)
+            v_pts.append(py)
+    elif isinstance(feature, Contour):
+        x0, y0, x1, y1 = feature.bbox()
+        u_pts.extend([x0, x1])
+        v_pts.extend([y0, y1])
+    elif isinstance(feature, Slot):
+        r = feature.width / 2
+        u_pts.extend([min(feature.start_x, feature.end_x) - r, max(feature.start_x, feature.end_x) + r])
+        v_pts.extend([min(feature.start_y, feature.end_y) - r, max(feature.start_y, feature.end_y) + r])
+    elif isinstance(feature, StepCut):
+        u_pts.extend([feature.x_min, feature.x_max])
+        v_pts.extend([feature.y_min, feature.y_max])
+    else:
+        raise CompileError("feature-type ondersteunt geen bovenrand-bewerking")
+
+    if not u_pts:
+        raise CompileError("geen footprint gevonden")
+    u_lo, u_hi = min(u_pts) - tol, max(u_pts) + tol
+    v_lo, v_hi = min(v_pts) - tol, max(v_pts) + tol
+    is_boss = isinstance(feature, (BossRect, BossCircle))
+    target_w = float(feature.height) if is_boss else 0.0
+
+    matched_edges = []
+    for e in solid.edges():
+        c = e.center()
+        rel = c - origin
+        w = rel.X * n.X + rel.Y * n.Y + rel.Z * n.Z
+        if abs(w - target_w) > tol:
+            continue
+        # Ensure edge lies in the plane (both endpoints near target_w)
+        vtx = list(e.vertices())
+        if len(vtx) >= 2:
+            if any(abs(((vt.center() - origin).dot(n)) - target_w) > tol for vt in vtx):
+                continue
+        u_val = rel.dot(frame.u_dir)
+        v_val = rel.dot(frame.v_dir)
+        if u_lo <= u_val <= u_hi and v_lo <= v_val <= v_hi:
+            matched_edges.append(e)
+
+    if not matched_edges:
+        raise CompileError("geen bovenranden gevonden binnen feature-omtrek")
+
+    if eb.type == "fillet":
+        out = solid.fillet(eb.size, matched_edges)
+    else:
+        out = solid.chamfer(eb.size, None, matched_edges)
+    return _single_solid(out)
+
+
 # --------------------------------------------------------------------------- #
 # Tools (built in a local frame: XY = face plane, +Z = outward normal)
 # --------------------------------------------------------------------------- #
@@ -486,6 +574,19 @@ def compile_part(spec: PartSpec, complex_runner: ComplexRunner | None = None, st
             return out
 
         run(et.id, "deterministic", _late)
+
+    # v6.0a (Principle 7.4): per-feature top-rim chamfers/fillets as an isolated best-effort pass.
+    # A failed per-feature edge break NEVER fails the solid or STEP export; it emits a warning.
+    for f in spec.features:
+        eb = getattr(f, "top_edge", None)
+        if eb is None or f.face not in frames:
+            continue
+        try:
+            current = _apply_feature_top_edge(current, f, frames[f.face], eb)
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(
+                f"{f.id}: bovenrand-{eb.type} ({eb.size:g} mm) overgeslagen (best-effort): {exc}"
+            )
 
     for f in spec.complex_features():
         if not spec.requires_complex_3d_fallback or not f.code or complex_runner is None:
