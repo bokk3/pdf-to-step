@@ -25,6 +25,7 @@ from app.schemas.product_families import (
     FamilyIntakeResult,
     FemPrecheckReport,
     FlangeHubParams,
+    InvoluteGearSplineParams,
     MonoblockWheelParams,
     OpenImpellerParams,
 )
@@ -87,6 +88,8 @@ def _parse_saved_family_params(family_id: str, raw: dict[str, Any]) -> FamilyPar
         return FlangeHubParams.model_validate(raw)
     if fid == FamilyId.MONOBLOCK_WHEEL:
         return MonoblockWheelParams.model_validate(raw)
+    if fid == FamilyId.INVOLUTE_GEAR_SPLINE:
+        return InvoluteGearSplineParams.model_validate(raw)
     return OpenImpellerParams.model_validate(raw)
 
 

@@ -31,6 +31,8 @@ const SAMPLE_PROMPTS: Record<FamilyId, string> = {
     'Klant vraagt een 19x8.5J gesmede 10-spaaks concave velg in 6061-T6 voor Audi RS3: 5x112, ET42, naaf 57.1, 60 graden conisch.',
   open_impeller:
     'Centrifugaal open waaier Ø160 mm in 6082-T6 met asboring Ø25, 7 schoepen, 28 graden sweep, toerental 8000 RPM.',
+  involute_gear_spline:
+    'Recht tandwiel moduul 2, z=24 tanden in 42CrMo4, breedte 20 mm, asboring Ø16 H7 met DIN 6885 spiebaan 5×2.3 (of DIN 5480 spline α=30°).',
 }
 
 export default function FamilyConfiguratorPage() {
@@ -240,6 +242,32 @@ export default function FamilyConfiguratorPage() {
         { key: 'barrel_wall_mm', label: 'Velgton wanddikte', unit: 'mm', type: 'number', min: 4.5, max: 12, step: 0.5 },
         { key: 'brake_caliper_clearance_radius_mm', label: 'Remklauw vrijloop R', unit: 'mm', type: 'number', min: 140, max: 250, step: 1 },
         { key: 'max_wheel_load_kg', label: 'Max. wiellast (FEM)', unit: 'kg', type: 'number', min: 350, max: 1500, step: 25 },
+      ]
+    }
+    if (familyId === 'involute_gear_spline') {
+      return [
+        { key: 'part_name', label: 'Onderdeelnaam', type: 'text' },
+        { key: 'material', label: 'Materiaal', type: 'select', options: materialOptions },
+        {
+          key: 'kind',
+          label: 'Type vertanding',
+          type: 'select',
+          options: [
+            { value: 'spur_gear', label: 'Recht evolvente tandwiel (DIN 867 / 3960)' },
+            { value: 'din5480_external_spline', label: 'DIN 5480 uitwendige spline (α=30°)' },
+          ],
+        },
+        { key: 'module_mm', label: 'Moduul m', unit: 'mm', type: 'number', min: 0.5, max: 12, step: 0.25 },
+        { key: 'teeth_count', label: 'Aantal tanden z', type: 'integer', min: 8, max: 120, step: 1 },
+        { key: 'pressure_angle_deg', label: 'Drukhoek α', unit: '°', type: 'number', min: 14.5, max: 37.5, step: 0.5 },
+        { key: 'profile_shift_x', label: 'Profielverschuiving x', type: 'number', min: -0.5, max: 0.8, step: 0.05 },
+        { key: 'face_width_mm', label: 'Tandbreedte b', unit: 'mm', type: 'number', min: 3, max: 200, step: 1 },
+        { key: 'bore_diameter_mm', label: 'Asboring Ø (0 = massief)', unit: 'mm', type: 'number', min: 0, max: 300, step: 0.5 },
+        { key: 'hub_od_mm', label: 'Naaf OD (opt.)', unit: 'mm', type: 'number', min: 0, max: 400, step: 1 },
+        { key: 'hub_extension_mm', label: 'Naaflengte extra (opt.)', unit: 'mm', type: 'number', min: 0, max: 100, step: 1 },
+        { key: 'keyway_width_mm', label: 'Spiebaan DIN 6885 breedte', unit: 'mm', type: 'number', min: 0, max: 32, step: 0.5 },
+        { key: 'keyway_depth_mm', label: 'Spiebaan diepte', unit: 'mm', type: 'number', min: 0, max: 15, step: 0.1 },
+        { key: 'torque_nm', label: 'Ontwerpkoppel (Lewis FEM)', unit: 'Nm', type: 'number', min: 0, max: 50000, step: 10 },
       ]
     }
     return [

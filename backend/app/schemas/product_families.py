@@ -18,6 +18,7 @@ class FamilyId(str, Enum):
     PRECISION_FLANGE_HUB = "precision_flange_hub"
     MONOBLOCK_WHEEL = "monoblock_wheel"
     OPEN_IMPELLER = "open_impeller"
+    INVOLUTE_GEAR_SPLINE = "involute_gear_spline"
 
 
 class FlangeHubParams(BaseModel):
@@ -83,6 +84,26 @@ class OpenImpellerParams(BaseModel):
     keyway_width_mm: Optional[float] = Field(default=None, gt=1.5, le=32.0)
     keyway_depth_mm: Optional[float] = Field(default=None, gt=0.8, le=15.0)
     operating_rpm: float = Field(default=6000.0, gt=0.0, le=60000.0)
+
+
+class InvoluteGearSplineParams(BaseModel):
+    """v6.0c Layer-3 deterministic product family: exact B-spline involute spur gears & DIN 5480 splines."""
+
+    part_name: str = "SpurGear_m2_z24"
+    material: str = "42CrMo4"
+    kind: Literal["spur_gear", "din5480_external_spline"] = "spur_gear"
+    module_mm: float = Field(default=2.0, ge=0.5, le=12.0)
+    teeth_count: int = Field(default=24, ge=8, le=120)
+    pressure_angle_deg: float = Field(default=20.0, ge=14.5, le=37.5)
+    profile_shift_x: float = Field(default=0.0, ge=-0.5, le=0.8)
+    face_width_mm: float = Field(default=20.0, ge=3.0, le=200.0)
+    bore_diameter_mm: float = Field(default=16.0, ge=0.0, le=300.0)
+    bore_iso_fit: Optional[str] = "H7"
+    hub_od_mm: float = Field(default=0.0, ge=0.0, le=400.0)
+    hub_extension_mm: float = Field(default=0.0, ge=0.0, le=100.0)
+    keyway_width_mm: Optional[float] = Field(default=None, gt=1.5, le=32.0)
+    keyway_depth_mm: Optional[float] = Field(default=None, gt=0.8, le=15.0)
+    torque_nm: float = Field(default=80.0, ge=0.0, le=50000.0)
 
 
 class InvariantViolation(BaseModel):

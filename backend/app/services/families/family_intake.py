@@ -19,6 +19,7 @@ from app.schemas.product_families import (
     FamilyId,
     FamilyIntakeResult,
     FlangeHubParams,
+    InvoluteGearSplineParams,
     MonoblockWheelParams,
     OpenImpellerParams,
 )
@@ -88,6 +89,23 @@ DEFAULT_FAMILY_PRESETS: dict[FamilyId, dict[str, Any]] = {
         keyway_width_mm=8.0,
         keyway_depth_mm=3.3,
         operating_rpm=8000.0,
+    ).model_dump(mode="json"),
+    FamilyId.INVOLUTE_GEAR_SPLINE: InvoluteGearSplineParams(
+        part_name="SpurGear_m2_z24",
+        material="42CrMo4",
+        kind="spur_gear",
+        module_mm=2.0,
+        teeth_count=24,
+        pressure_angle_deg=20.0,
+        profile_shift_x=0.0,
+        face_width_mm=20.0,
+        bore_diameter_mm=16.0,
+        bore_iso_fit="H7",
+        hub_od_mm=32.0,
+        hub_extension_mm=10.0,
+        keyway_width_mm=5.0,
+        keyway_depth_mm=2.3,
+        torque_nm=80.0,
     ).model_dump(mode="json"),
 }
 
@@ -397,6 +415,52 @@ def _extract_impeller_deterministic(text: str) -> FamilyIntakeResult:
     )
 
 
+def _extract_gear_spline_deterministic(text: str) -> FamilyIntakeResult:
+    extracted: dict[str, Any] = {}
+    defaults = dict(DEFAULT_FAMILY_PRESETS[FamilyId.INVOLUTE_GEAR_SPLINE])
+    notes: list[str] = []
+
+    if re.search(r"\b(?:5480|spline|vertande\s*as|spie-?as)\b", text, re.I):
+        extracted["kind"] = "din5480_external_spline"
+        extracted["pressure_angle_deg"] = 30.0
+    m_mod = re.search(r"\b(?:moduul|module|m)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", text, re.I)
+    if m_mod:
+        val = _to_float(m_mod.group(1))
+        if 0.5 <= val <= 12.0:
+            extracted["module_mm"] = val
+    m_z = re.search(r"\b(?:z\s*[=:]?\s*(\d{1,3})|(\d{1,3})\s*tanden)\b", text, re.I)
+    if m_z:
+        z = int(m_z.group(1) or m_z.group(2))
+        if 8 <= z <= 120:
+            extracted["teeth_count"] = z
+    m_b = re.search(r"\b(?:breedte|tandbreedte|face\s*width|b)\s*[=:]?\s*(\d+(?:[.,]\d+)?)\s*mm?", text, re.I)
+    if m_b:
+        b = _to_float(m_b.group(1))
+        if 3.0 <= b <= 200.0:
+            extracted["face_width_mm"] = b
+    m_bore = re.search(r"\b(?:boring|asgat|bore)\s*[Øø:=]?\s*(\d+(?:[.,]\d+)?)", text, re.I)
+    if m_bore:
+        extracted["bore_diameter_mm"] = _to_float(m_bore.group(1))
+    mat, mat_found = _detect_material(text, defaults["material"])
+    if mat_found:
+        extracted["material"] = mat
+
+    critical_keys = ["module_mm", "teeth_count", "face_width_mm", "bore_diameter_mm"]
+    missing = [k for k in critical_keys if k not in extracted]
+    applied_defaults = {k: defaults[k] for k in missing if k in defaults}
+    conf = round(min(0.95, max(0.35, 0.35 + ((len(critical_keys) - len(missing)) / len(critical_keys)) * 0.6)), 2)
+    if missing:
+        notes.append(f"Niet expliciet genoemd (standaardwaarden voorgesteld): {', '.join(missing)}.")
+    return FamilyIntakeResult(
+        family_id=FamilyId.INVOLUTE_GEAR_SPLINE,
+        extracted_params=extracted,
+        missing_params=missing,
+        applied_defaults=applied_defaults,
+        confidence=conf,
+        notes=notes,
+    )
+
+
 def extract_family_params_deterministic(
     family_id: FamilyId,
     text: str,
@@ -409,6 +473,8 @@ def extract_family_params_deterministic(
         return _extract_flange_deterministic(text)
     if family_id == FamilyId.OPEN_IMPELLER:
         return _extract_impeller_deterministic(text)
+    if family_id == FamilyId.INVOLUTE_GEAR_SPLINE:
+        return _extract_gear_spline_deterministic(text)
     raise ValueError(f"Unsupported family_id: {family_id}")
 
 
@@ -448,6 +514,7 @@ async def run_family_parameter_intake(
         FamilyId.PRECISION_FLANGE_HUB: FlangeHubParams.model_json_schema(),
         FamilyId.MONOBLOCK_WHEEL: MonoblockWheelParams.model_json_schema(),
         FamilyId.OPEN_IMPELLER: OpenImpellerParams.model_json_schema(),
+        FamilyId.INVOLUTE_GEAR_SPLINE: InvoluteGearSplineParams.model_json_schema(),
     }
     etrto = _etrto_cfg(settings)
     preset_summary = json.dumps(

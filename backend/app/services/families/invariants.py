@@ -23,12 +23,13 @@ from app.schemas.product_families import (
     FlangeHubParams,
     InvariantCheckResult,
     InvariantViolation,
+    InvoluteGearSplineParams,
     MonoblockWheelParams,
     OpenImpellerParams,
 )
 
 DEFAULT_ETRTO_PATH = Path(__file__).resolve().parents[4] / "data/etrto_rim_profiles.json"
-FamilyParamsUnion = Union[FlangeHubParams, MonoblockWheelParams, OpenImpellerParams]
+FamilyParamsUnion = Union[FlangeHubParams, MonoblockWheelParams, OpenImpellerParams, InvoluteGearSplineParams]
 
 
 def load_etrto_data(path: Optional[Path] = None) -> dict[str, Any]:
@@ -348,6 +349,159 @@ def validate_open_impeller_invariants(p: OpenImpellerParams) -> InvariantCheckRe
     )
 
 
+def _inv_fn(phi: float) -> float:
+    return math.tan(phi) - phi
+
+
+def _invert_involute(target: float) -> float:
+    """Invert inv(phi) = tan(phi) - phi = target via Newton-Raphson (< 1e-12 accuracy)."""
+    if target <= 0.0:
+        return 0.0
+    phi = min(1.45, max(0.05, (3.0 * target) ** (1.0 / 3.0)))
+    for _ in range(18):
+        tan_p = math.tan(phi)
+        f = tan_p - phi - target
+        df = tan_p * tan_p
+        if abs(df) < 1e-12:
+            break
+        step = f / df
+        phi = max(1e-6, min(1.52, phi - step))
+        if abs(step) < 1e-12:
+            break
+    return phi
+
+
+def compute_gear_metrology(p: InvoluteGearSplineParams) -> dict[str, float]:
+    """Exact DIN 3960 / DIN 5480 involute geometry, M_dk over-pins measurement, and W_k base tangent span."""
+    m = p.module_mm
+    z = p.teeth_count
+    x = p.profile_shift_x
+    alpha = math.radians(p.pressure_angle_deg)
+    inv_alpha = _inv_fn(alpha)
+
+    d_pitch = m * z
+    d_base = d_pitch * math.cos(alpha)
+    if p.kind == "din5480_external_spline":
+        ha = m * (0.45 + x)
+        hf = m * (0.55 - x)
+        pin_d = round(1.75 * m, 3)
+    else:
+        ha = m * (1.0 + x)
+        hf = m * (1.25 - x)
+        pin_d = round(1.728 * m, 3)
+
+    d_tip = d_pitch + 2.0 * ha
+    d_root = d_pitch - 2.0 * hf
+    tooth_s = m * (math.pi / 2.0 + 2.0 * x * math.tan(alpha))
+
+    # Over-pins M_dk (exact involute inversion)
+    inv_alpha_m = inv_alpha + (pin_d / d_base) + (tooth_s / d_pitch) - (math.pi / z)
+    alpha_m = _invert_involute(inv_alpha_m)
+    d_mk = d_base / math.cos(alpha_m)
+    if z % 2 == 0:
+        m_dk = d_mk + pin_d
+    else:
+        m_dk = d_mk * math.cos(math.pi / (2.0 * z)) + pin_d
+
+    # Base tangent span W_k over optimal k teeth
+    k_teeth = max(2, int(round((z * alpha) / math.pi + 0.5)))
+    w_k = m * math.cos(alpha) * (math.pi * (k_teeth - 0.5) + z * inv_alpha) + 2.0 * x * m * math.sin(alpha)
+
+    return {
+        "pitch_diam_mm": round(d_pitch, 4),
+        "base_diam_mm": round(d_base, 4),
+        "tip_diam_mm": round(d_tip, 4),
+        "root_diam_mm": round(d_root, 4),
+        "tooth_thickness_pitch_mm": round(tooth_s, 4),
+        "measuring_pin_d_mm": pin_d,
+        "m_dk_mm": round(m_dk, 4),
+        "span_k_teeth": float(k_teeth),
+        "w_k_mm": round(w_k, 4),
+    }
+
+
+def validate_involute_gear_invariants(p: InvoluteGearSplineParams) -> InvariantCheckResult:
+    violations: list[InvariantViolation] = []
+    met = compute_gear_metrology(p)
+    d_root = met["root_diam_mm"]
+
+    if d_root <= 2.0:
+        violations.append(
+            InvariantViolation(
+                code="GEAR_ROOT_COLLAPSE",
+                severity="ERROR",
+                field="teeth_count",
+                message=f"Voetcirkel d_f ({d_root:.2f} mm) is fysiek onmogelijk klein.",
+                suggested_fix="Verhoog teeth_count of module_mm.",
+            )
+        )
+
+    # Undercut threshold for standard 20° spur gear: z_min = 17
+    if p.kind == "spur_gear" and p.pressure_angle_deg <= 20.5:
+        x_min = (17.0 - p.teeth_count) / 17.0
+        if p.teeth_count < 17 and p.profile_shift_x < x_min - 1e-3:
+            violations.append(
+                InvariantViolation(
+                    code="INVOLUTE_UNDERCUT_WARNING",
+                    severity="WARNING",
+                    field="profile_shift_x",
+                    message=(
+                        f"Tandwiel z={p.teeth_count} < 17 bij α={p.pressure_angle_deg:g}° krijgt ondersnijding "
+                        f"(aanbevolen profielverschuiving x ≥ +{x_min:.2f})."
+                    ),
+                    suggested_fix=f"Stel profile_shift_x in op minstens {x_min:.2f}.",
+                )
+            )
+
+    if p.bore_diameter_mm > 0.0:
+        kw_depth = p.keyway_depth_mm or 0.0
+        rim_wall = (d_root - p.bore_diameter_mm) / 2.0 - kw_depth
+        min_rim = max(2.5, 1.4 * p.module_mm)
+        if rim_wall < min_rim:
+            violations.append(
+                InvariantViolation(
+                    code="GEAR_RIM_WALL_TOO_THIN",
+                    severity="ERROR",
+                    field="bore_diameter_mm",
+                    message=(
+                        f"Wanddikte onder tandvoet ({rim_wall:.2f} mm incl. spiebaan) < minimum {min_rim:.2f} mm "
+                        f"(d_f={d_root:.1f} mm, boring Ø{p.bore_diameter_mm:g})."
+                    ),
+                    suggested_fix=f"Verklein bore_diameter_mm naar max {max(4.0, d_root - 2*(min_rim + kw_depth)):.1f} mm of vergroot teeth_count.",
+                )
+            )
+
+    if p.hub_od_mm > 0.0 and p.hub_extension_mm > 0.0:
+        if p.hub_od_mm > d_root + 0.1:
+            violations.append(
+                InvariantViolation(
+                    code="GEAR_HUB_EXCEEDS_ROOT",
+                    severity="ERROR",
+                    field="hub_od_mm",
+                    message=f"Naafdiameter ({p.hub_od_mm:g} mm) is groter dan voetcirkel d_f ({d_root:.1f} mm).",
+                    suggested_fix=f"Verklein hub_od_mm tot ≤ {d_root - 1.0:.1f} mm.",
+                )
+            )
+        if p.bore_diameter_mm > 0.0 and (p.hub_od_mm - p.bore_diameter_mm) / 2.0 < 3.0:
+            violations.append(
+                InvariantViolation(
+                    code="GEAR_HUB_WALL_TOO_THIN",
+                    severity="ERROR",
+                    field="hub_od_mm",
+                    message="Naafwanddikte is kleiner dan 3.0 mm.",
+                    suggested_fix=f"Vergroot hub_od_mm naar minstens {p.bore_diameter_mm + 8.0:.1f} mm.",
+                )
+            )
+
+    has_error = any(v.severity == "ERROR" for v in violations)
+    return InvariantCheckResult(
+        family_id=FamilyId.INVOLUTE_GEAR_SPLINE,
+        is_valid=not has_error,
+        violations=violations,
+        derived_dimensions=met,
+    )
+
+
 def validate_family_invariants(params: FamilyParamsUnion) -> InvariantCheckResult:
     if isinstance(params, FlangeHubParams):
         return validate_flange_hub_invariants(params)
@@ -355,6 +509,8 @@ def validate_family_invariants(params: FamilyParamsUnion) -> InvariantCheckResul
         return validate_monoblock_wheel_invariants(params)
     if isinstance(params, OpenImpellerParams):
         return validate_open_impeller_invariants(params)
+    if isinstance(params, InvoluteGearSplineParams):
+        return validate_involute_gear_invariants(params)
     raise TypeError(f"Unsupported family params type: {type(params).__name__}")
 
 
@@ -426,6 +582,26 @@ def run_analytical_stress_precheck(
         family_id = FamilyId.PRECISION_FLANGE_HUB
         if yield_mpa / max(0.1, sigma_vm) < req_sf:
             recs.append(f"Verhoog flange_thickness_mm (nu {t} mm) of hub_root_fillet_mm.")
+
+    elif isinstance(params, InvoluteGearSplineParams):
+        # Lewis tooth-root bending stress pre-check: sigma_F = F_t / (b * m * Y)
+        d_pitch = params.module_mm * params.teeth_count
+        f_tangential = (2000.0 * max(1.0, params.torque_nm)) / max(1.0, d_pitch)
+        y_lewis = max(0.18, 0.484 - (2.87 / params.teeth_count))
+        sigma_vm = round((f_tangential / (params.face_width_mm * params.module_mm * y_lewis)) * 1.4, 2)
+        disp_mm = round((f_tangential * ((2.25 * params.module_mm) ** 3)) / (3.0 * E_mpa * (params.face_width_mm * ((1.5 * params.module_mm) ** 3) / 12.0)), 4)
+        req_sf = 2.0
+        load_case = FemLoadCase(
+            name="gear_lewis_tooth_root_bending",
+            description=f"Lewis tandvoet-buigspanning bij koppel {params.torque_nm:g} Nm (F_t={f_tangential:.0f} N, factor 1.4x).",
+            applied_force_n=round(f_tangential, 1),
+            dynamic_load_factor=1.4,
+        )
+        family_id = FamilyId.INVOLUTE_GEAR_SPLINE
+        if yield_mpa / max(0.1, sigma_vm) < req_sf:
+            recs.append(
+                f"Verhoog module_mm (nu {params.module_mm:g}) of face_width_mm (nu {params.face_width_mm:g} mm), of kies gehard staal (42CrMo4)."
+            )
 
     else:
         # Open impeller: centrifugal root tensile stress on blades + rotating disk hoop stress

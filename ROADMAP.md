@@ -137,4 +137,10 @@ before activating a new prompt version; tune the built-in templates to the works
 - ✅ **Eén canonieke `profile_groove`-primitief** (`rectangular`, `t_slot`, `dovetail`, `semicircle`, `v_groove` × pad `line`, `circle`, `polyline`) met verplicht `+0,5 mm` *proud top extension*, **`revolve()`** voor gesloten circulaire groeven (nul OCCT naad-crashes) en `extrude`/`sweep(is_frenet=False)` voor rechte/polyline paden.
 - ✅ **DIN-normpresets in de Spec Editor:** `DIN 650` T-gleuf (`M8`/`M10`/`M12`), `DIN 6885` spiebaan, zwaluwstaart (`45°`/`60°`), O-ring vlakgroef, smeergroef halfrond en `DIN 509` vrijsteek.
 - ✅ **DFM in-/uitloopcheck (`UNDERCUT_NO_ENTRY`):** blokkeert gesloten ondersneden T-gleuven/zwaluwstaarten zonder open rand of startgat `≥ D_frees` en geeft exact de vereiste startgat-diameter en positie aan; doorgekoppeld naar XCAF, 7-staps SOP, EN ISO 286 QC en 2D-tekening.
-- ⏳ **Volgende staalwerk-mijlpaal:** `v6.0c` Productfamilie `involute_gear_spline` (exacte B-spline evolvente + `DIN 5480` + `M_dk`/`W_k` QC).
+
+## v6.0c — Productfamilie `involute_gear_spline` (exacte evolvente & DIN 5480, december 2026)
+
+- ✅ **Deterministische `build123d` productfamilie (`involute_gear_spline`, Zero-AI-CAD)** geregistreerd in `/families`: bouwt **exacte OCCT B-spline evolventeflanken** (geen cirkelboog-benadering) voor rechte tandwielen (`DIN 867` / `DIN 3960`) en `DIN 5480` uitwendige splines (`α=30°`), met optionele naaf, `H7`-asboring en `DIN 6885` spiebaan.
+- ✅ **Invariants First & Lewis tandvoet-FEM:** controleert onder-snijding (`z < 17`), restwanddikte onder tandvoet incl. spiebaan en Lewis-tandvoetbuigspanning (`< 1 ms`) vóór OCCT-opbouw.
+- ✅ **Verplichte tandwiel-QC (v3.0):** berekent exact via Newton-Raphson evolvente-inversie de **meetrolmaat `M_dk`** (over 2 rollen `Ød_M`) en **tandwijdte `W_k`** (Wildhaber over `k` tanden) en zet beide als kritische meetpunten in `qc_plan.json`.
+- ⏳ **Volgende sporen:** Spoor 1 (FreeCAD 1.1 CAM pariteit, balfrees, 3+2 Voxel NC-controle & 7 schooloefeningen regressie) · Spoor 3 (`v6.5` closed-loop QC- & cyclustijd-terugkoppeling).

@@ -1502,7 +1502,7 @@ export interface MultiMachineQuoteResult {
 }
 
 // ---- v5.0 Parametric 3D Product Families & Local FEM Pre-Check -------------------------------------
-export type FamilyId = 'precision_flange_hub' | 'monoblock_wheel' | 'open_impeller'
+export type FamilyId = 'precision_flange_hub' | 'monoblock_wheel' | 'open_impeller' | 'involute_gear_spline'
 
 export interface FemEngineStatus {
   gmsh_available: boolean
