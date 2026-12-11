@@ -108,20 +108,20 @@ export default function ProcessFlow({ job, events, onNavigate }: {
           icon: '🧵',
           state: latestRun ? 'done' : ready ? 'waiting' : 'pending',
           sub: latestRun
-            ? `${latestRun.tier === 'prusaslicer_cli' ? 'G-code' : '3MF/STL'} · ${Math.round(latestRun.estimated_time_min)} min · ${latestRun.estimated_grams.toFixed(0)} g`
+            ? `${latestRun.tier !== 'estimator' ? 'G-code' : '3MF/STL'} · ${Math.round(latestRun.estimated_time_min)} min · ${latestRun.estimated_grams.toFixed(0)} g`
             : 'kies printer & filament',
           tab: 'cam',
         },
         {
           key: 'quote',
-          label: 'Naar Prusa',
+          label: 'Naar 3D-printer',
           icon: '🖨️',
           state: latestRun ? 'done' : 'pending',
           sub: latestRun
             ? latestRun.output_files?.gcode
-              ? 'G-code / PrusaLink klaar'
-              : '3MF openen in PrusaSlicer'
-            : '3MF / PrusaLink',
+              ? 'G-code / netwerk klaar'
+              : 'Open .3MF in je slicer'
+            : '3MF / netwerk',
           tab: 'cam',
         },
       ]
@@ -152,26 +152,34 @@ export default function ProcessFlow({ job, events, onNavigate }: {
       return { key: p.key, label: p.label, icon: p.icon, state, sub, started, ended: state === 'done' ? next : undefined, tab: p.tab }
     })
 
-    // CAM in Fusion
+    // CAM (FreeCAD / Fusion / NC-skelet — vendor-neutral)
     const camStarted = iso(task?.started_at ?? task?.created_at)
     let camState: NodeState = 'pending'
-    let camSub = st === 'ready' ? 'klik: start de 7-staps SOP' : 'na de STEP'
+    let camSub = st === 'ready' ? 'klik: FreeCAD / CAM / NC' : 'na de STEP'
     let camProg: number | undefined
+    const engineLabel =
+      task?.backend === 'freecad_headless'
+        ? 'FreeCAD'
+        : task?.backend === 'fusion_bridge'
+          ? 'Fusion'
+          : task?.backend === 'cycle_template'
+            ? 'NC-skelet'
+            : 'CAM'
     if (task) {
-      if (task.status === 'QUEUED') { camState = 'active'; camSub = 'in de wachtrij van Fusion' }
+      if (task.status === 'QUEUED') { camState = 'active'; camSub = `in wachtrij (${engineLabel})` }
       else if (task.status === 'RUNNING') {
         camState = 'active'
         const d = progress?.done ?? 0
         const t = progress?.total ?? 0
-        camSub = progress?.stage ? `${progress.stage}${t ? ` · ${d}/${t}` : ''}` : 'Fusion werkt'
+        camSub = progress?.stage ? `${progress.stage}${t ? ` · ${d}/${t}` : ''}` : `${engineLabel} werkt`
         camProg = t ? d / t : undefined
       } else if (task.status === 'COMPLETED') {
         const bad = task.warnings.filter((w) => /: (FOUT|geen geldige toolpath)/.test(w)).length
         camState = bad ? 'warn' : 'done'
-        camSub = bad ? `${bad} bewerking(en) niet gelukt` : `${task.project_filename?.endsWith('.f3d') ? '.f3d' : 'project'} klaar`
+        camSub = bad ? `${bad} bewerking(en) niet gelukt` : `${engineLabel} project klaar`
       } else if (task.status === 'FAILED') { camState = 'failed'; camSub = 'mislukt - zie CAM & NC' }
     }
-    out.push({ key: 'cam', label: 'CAM in Fusion', icon: '⚙️', state: camState, sub: camSub, started: camStarted,
+    out.push({ key: 'cam', label: 'CAM-paden', icon: '⚙️', state: camState, sub: camSub, started: camStarted,
       ended: iso(task?.completed_at ?? null), tab: 'cam', progress: camProg })
 
     // NC check (server-side Z-map replay)
@@ -179,16 +187,16 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     let ncState: NodeState = 'pending'
     let ncSub = 'Z-map tegen het model'
     if (task?.status === 'COMPLETED') {
-      if (!task.nc_filename) { ncState = 'skipped'; ncSub = '5-as: simuleren in Fusion' }
+      if (!task.nc_filename) { ncState = 'skipped'; ncSub = '5-as: simuleren in CAM' }
       else if (!check) { ncState = 'active'; ncSub = 'programma naspelen…' }
       else { ncState = check.ok ? 'done' : 'warn'; ncSub = check.ok ? (check.info ? 'OK (info)' : 'geen insnijdingen') : 'bekijk de bevindingen' }
     }
     out.push({ key: 'nc', label: 'NC-controle', icon: '🧪', state: ncState, sub: ncSub, tab: 'cam' })
 
-    // to the machine
+    // to the CNC machine (vendor-neutral: ISO / GRBL / LinuxCNC / Heidenhain)
     const ready = ncState === 'done'
-    out.push({ key: 'tnc', label: 'Naar de TNC', icon: '🏭', state: ready ? 'done' : ncState === 'skipped' ? 'waiting' : 'pending',
-      sub: ready ? `${task?.nc_filename ?? ''} · simuleer eerst` : ncState === 'skipped' ? 'post vanuit Fusion' : 'Heidenhain .h', tab: 'cam' })
+    out.push({ key: 'tnc', label: 'Naar machine', icon: '🏭', state: ready ? 'done' : ncState === 'skipped' ? 'waiting' : 'pending',
+      sub: ready ? `${task?.nc_filename ?? ''} · simuleer eerst` : ncState === 'skipped' ? 'post vanuit CAM' : 'NC (.nc / .ngc / .h)', tab: 'cam' })
     return out
   }, [job, events, task, progress, isPrint, printRuns])
 

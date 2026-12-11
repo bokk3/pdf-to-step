@@ -74,7 +74,7 @@ async def blank_job(request: Request, body: dict | None = None) -> dict:
     """Empty PartSpec 2.0 (stock only) to draft from scratch in the 2D sketchpad; compiled without AI."""
     body = body or {}
     mfg_mode = "fdm_print" if body.get("manufacturing_mode") == "fdm_print" else "cnc"
-    default_mat = "Prusament PETG" if mfg_mode == "fdm_print" else "AlMgSi1 (6082-T6)"
+    default_mat = "PETG" if mfg_mode == "fdm_print" else "AlMgSi1 (6082-T6)"
     stock = {"length_x": float(body.get("length_x", 150)), "width_y": float(body.get("width_y", 80)),
              "thickness_z": float(body.get("thickness_z", 20)), "confidence": 1.0}
     try:

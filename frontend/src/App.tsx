@@ -81,8 +81,8 @@ export default function App() {
   const [printers, setPrinters] = useState<PrinterProfile[]>([])
   const [filaments, setFilaments] = useState<FilamentProfile[]>([])
   const [printSettings, setPrintSettings] = useState<PrintSettings>({
-    printer_id: 'prusa_core_one',
-    filament_id: 'prusament_petg',
+    printer_id: '',
+    filament_id: '',
     nozzle_mm: 0.4,
     layer_height_mm: 0.2,
     perimeters: 3,
@@ -134,8 +134,32 @@ export default function App() {
 
   useEffect(() => {
     api.health(true).then(setHealth).catch(() => setHealth(null))
-    api.getPrinters().then((lib) => setPrinters(lib.profiles)).catch(() => undefined)
-    api.getFilaments().then((lib) => setFilaments(lib.filaments)).catch(() => undefined)
+    api
+      .getPrinters()
+      .then((lib) => {
+        setPrinters(lib.profiles)
+        if (lib.profiles.length > 0) {
+          setPrintSettings((cur) =>
+            cur.printer_id && lib.profiles.some((p) => p.id === cur.printer_id)
+              ? cur
+              : { ...cur, printer_id: lib.profiles[0].id, nozzle_mm: lib.profiles[0].nozzle_mm },
+          )
+        }
+      })
+      .catch(() => undefined)
+    api
+      .getFilaments()
+      .then((lib) => {
+        setFilaments(lib.filaments)
+        if (lib.filaments.length > 0) {
+          setPrintSettings((cur) =>
+            cur.filament_id && lib.filaments.some((f) => f.id === cur.filament_id)
+              ? cur
+              : { ...cur, filament_id: lib.filaments.find((f) => f.id === 'petg')?.id ?? lib.filaments[0].id },
+          )
+        }
+      })
+      .catch(() => undefined)
     void loadJobs()
   }, [loadJobs])
 
@@ -321,15 +345,15 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--hairline)] bg-[var(--surface)] p-4">
           <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-1.5">
-            <span className="text-[11px] font-medium text-slate-400">Standaard modus:</span>
-            <div className="inline-flex rounded bg-slate-900 p-0.5" role="group" aria-label="Standaard productiemodus">
-              <button type="button" onClick={() => setDefaultMode('cnc')}
+            <span className="text-[11px] font-medium text-slate-400">Proces:</span>
+            <div className="inline-flex rounded bg-slate-900 p-0.5" role="group" aria-label="Standaard productieproces">
+              <button type="button" onClick={() => setDefaultMode('cnc')} title="Substractief verspanen (CNC frezen / draaien)"
                 className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${defaultMode === 'cnc' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
-                CNC
+                Verspanen
               </button>
-              <button type="button" onClick={() => setDefaultMode('fdm_print')}
+              <button type="button" onClick={() => setDefaultMode('fdm_print')} title="Additief (3D-printen)"
                 className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${defaultMode === 'fdm_print' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
-                3D Print
+                3D-Printen
               </button>
             </div>
           </div>
@@ -375,24 +399,24 @@ export default function App() {
                 {mode === 'turn_mill' && <span className="rounded border border-cyan-700/70 bg-cyan-500/15 px-1.5 py-0.5 text-xs text-cyan-200">Draaiwerk</span>}
                 {isMeshJob && <span className="rounded border border-emerald-700/70 bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-200">Mesh STL/3MF</span>}
                 {spec?.part_name && <span className="truncate font-mono text-xs text-slate-400">{spec.part_name}</span>}
-                {/* 1-click switchable Manufacturing Lens: CNC <-> 3D Print (zero feature loss) */}
-                <div className="inline-flex rounded-md border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Productiemodus">
+                {/* 1-click switchable Manufacturing Lens: Subtractive (CNC) <-> Additive (3D Print) */}
+                <div className="inline-flex rounded-md border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Productieproces">
                   <button
                     type="button"
                     disabled={isMeshJob}
-                    title={isMeshJob ? 'Mesh-uploads (STL/3MF) zijn voor 3D-printen; upload een STEP of PDF voor CNC' : 'Bekijk & bewerk in CNC-verspaningsmodus'}
+                    title={isMeshJob ? 'Mesh-uploads (STL/3MF) zijn voor additief (3D-printen); upload een STEP of PDF voor substractief verspanen' : 'Substractief verspanen (CNC frezen / draaien)'}
                     onClick={() => void switchJobMode('cnc')}
                     className={`rounded px-2 py-0.5 text-xs font-medium transition ${!isPrintMode ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200 disabled:opacity-40'}`}
                   >
-                    CNC
+                    Verspanen
                   </button>
                   <button
                     type="button"
-                    title="Bekijk & bereid voor op 3D-printen (Prusa / FDM, zonder CNC-data te verliezen)"
+                    title="Additief (3D-printen) — zonder verspaningsdata te verliezen"
                     onClick={() => void switchJobMode('fdm_print')}
                     className={`rounded px-2 py-0.5 text-xs font-medium transition ${isPrintMode ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
                   >
-                    3D Print
+                    3D-Printen
                   </button>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -407,7 +431,7 @@ export default function App() {
                   {isPrintMode && built && (
                     <>
                       <button type="button" className="btn btn-primary" disabled={printExportBusy} onClick={() => void quickExport3mfStl('3mf')}>
-                        {printExportBusy ? 'Exporteren…' : '3MF (Prusa)'}
+                        {printExportBusy ? 'Exporteren…' : '3MF'}
                       </button>
                       <button type="button" className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('stl')}>
                         STL
@@ -428,7 +452,7 @@ export default function App() {
                   <Menu label="Acties">
                     {built && !isPrintMode && (
                       <>
-                        <button className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('3mf')}>Exporteer .3MF (Prusa 3D-print)</button>
+                        <button className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('3mf')}>Exporteer .3MF (3D-print)</button>
                         <button className="btn" disabled={printExportBusy} onClick={() => void quickExport3mfStl('stl')}>Exporteer .STL (3D-print)</button>
                       </>
                     )}

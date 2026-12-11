@@ -160,7 +160,7 @@ def analyze_printability(
                 title="Model is groter dan 1000 mm",
                 detail=f"Grootste afmeting is {max_dim:.1f} mm — mogelijk verkeerde exportschaal.",
                 metric_value=max_dim,
-                recommendation="Controleer de schaal of splits het onderdeel in PrusaSlicer (Cut-tool).",
+                recommendation="Controleer de schaal of splits het onderdeel in je slicer (Cut-tool).",
             )
         )
 
@@ -176,7 +176,7 @@ def analyze_printability(
                 title=f"Past niet op bouwplaat van {printer.name}",
                 detail=f"Onderdeel is {dx:.1f} × {dy:.1f} × {dz:.1f} mm; bouwvolume is {printer.bed_x_mm:.0f} × {printer.bed_y_mm:.0f} × {printer.bed_z_mm:.0f} mm.",
                 metric_value=max_dim,
-                recommendation="Kies een grotere printer (bijv. Prusa XL), roteer het model of splits het onderdeel.",
+                recommendation="Kies een grotere 3D-printer in je profielen, roteer het model of splits het onderdeel.",
             )
         )
     elif not fits_direct and fits_z90:
@@ -274,7 +274,7 @@ def analyze_printability(
                 code="ENCLOSURE_RECOMMENDED",
                 title=f"{filament.name} vereist bij voorkeur een behuizing",
                 detail=f"{printer.name} is geconfigureerd als open printer, terwijl {filament.polymer} gevoelig is voor tocht en warping.",
-                recommendation="Schakel over naar Prusa CORE One / XL (met behuizing) of kies PETG / PLA.",
+                recommendation="Schakel over naar een printer met gesloten behuizing of kies PETG / PLA.",
             )
         )
     if filament.nozzle_temp_c > printer.max_nozzle_c or filament.bed_temp_c > printer.max_bed_c:
@@ -318,7 +318,7 @@ def analyze_printability(
                     code="FDM_THREADS_HEATSET_INSERTS",
                     title="Schroefdraad in 3D-print: overweeg insmeltmoeren",
                     detail="Gevonden schroefdraad: " + ", ".join(threads_found[:6]) + ".",
-                    recommendation="Voor M3–M6 in FDM geven messing insmeltmoeren (Ruthex / CNC Kitchen) veel hogere treksterkte dan geprinte draad.",
+                    recommendation="Voor M3–M6 in FDM geven messing insmeltmoeren (heat-set inserts) veel hogere treksterkte dan geprinte draad.",
                 )
             )
         if tight_holes:
@@ -328,7 +328,7 @@ def analyze_printability(
                     code="FDM_TIGHT_TOLERANCE_FIT",
                     title="Nauwkeurige passing in FDM-print",
                     detail="Passingen op tekening: " + ", ".join(tight_holes[:6]) + ". FDM heeft typisch ±0,15–0,25 mm maatspreiding.",
-                    recommendation="Print met 4+ perimeters, ruimer/boor het gat na op maat of gebruik XY-gatcompensatie in PrusaSlicer.",
+                    recommendation="Print met 4+ perimeters, ruimer/boor het gat na op maat of gebruik XY-gatcompensatie in je slicer.",
                 )
             )
         elif small_holes > 0:
@@ -338,7 +338,7 @@ def analyze_printability(
                     code="FDM_HOLE_SHRINKAGE",
                     title=f"{small_holes} kleine boring(en) ≤ Ø10 mm: krimpcompensatie",
                     detail="Verticale FDM-gaten vallen door filamentkrimp vaak 0,15–0,25 mm kleiner uit.",
-                    recommendation="Stel in PrusaSlicer 'XY Size Compensation' of +0,2 mm speling in, of boor na.",
+                    recommendation="Stel in je slicer 'XY Size / Hole Compensation' (+0,2 mm speling) in, of boor na.",
                 )
             )
 

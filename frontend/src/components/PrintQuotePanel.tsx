@@ -81,7 +81,13 @@ export default function PrintQuotePanel({ jobId, settings, hasBrep, refreshKey =
                   {fmtMinutes(quote.estimated_time_min)}
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  {quote.tier === 'prusaslicer_cli' ? 'PrusaSlicer exact' : 'Tier 1 schatting'}
+                  {quote.tier === 'orcaslicer_cli'
+                    ? 'OrcaSlicer exact'
+                    : quote.tier === 'prusaslicer_cli'
+                      ? 'PrusaSlicer exact'
+                      : quote.tier === 'cura_cli'
+                        ? 'CuraEngine exact'
+                        : 'Tier 1 schatting'}
                 </div>
               </div>
               <div className="rounded-md border border-slate-800 bg-slate-950/60 p-2.5">

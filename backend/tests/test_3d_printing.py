@@ -29,8 +29,8 @@ from app.services.printing.print_dfm import analyze_printability
 from app.services.printing.quoting_print import compute_print_quote, parts_per_build_plate
 from app.services.printing.slicer_engine import (
     estimate_fdm_metrics,
-    parse_prusaslicer_gcode_metrics,
-    send_to_prusalink,
+    parse_slicer_gcode_metrics,
+    send_to_printer,
 )
 
 
@@ -175,10 +175,16 @@ def test_gcode_header_parser_and_quoting_nesting():
         "; estimated printing time (normal mode) = 1h 32m 30s\n"
         "G28\n"
     )
-    parsed = parse_prusaslicer_gcode_metrics(sample_gcode)
+    parsed = parse_slicer_gcode_metrics(sample_gcode)
     assert parsed["time_min"] == pytest.approx(92.5, abs=0.1)
     assert parsed["grams"] == pytest.approx(42.35, abs=0.01)
     assert parsed["meters"] == pytest.approx(14.25, abs=0.01)
+
+    # Also test CuraEngine G-code header parsing
+    cura_gcode = ";FLAVOR:Marlin\n;TIME:5400\n;Filament used: 12.8m\nG28\n"
+    parsed_cura = parse_slicer_gcode_metrics(cura_gcode)
+    assert parsed_cura["time_min"] == pytest.approx(90.0, abs=0.1)
+    assert parsed_cura["meters"] == pytest.approx(12.8, abs=0.01)
 
     printer = PrinterProfile(
         id="prusa_core_one", name="Prusa CORE One", bed_x_mm=250, bed_y_mm=220, bed_z_mm=270,
@@ -208,37 +214,55 @@ def test_gcode_header_parser_and_quoting_nesting():
 
 
 @pytest.mark.asyncio
-async def test_prusalink_upload_mocked(tmp_path: Path):
+async def test_network_printer_uploads_moonraker_octoprint_and_prusalink(tmp_path: Path):
     gcode = tmp_path / "bracket.gcode"
-    gcode.write_text("; PrusaSlicer\nG28\n", encoding="utf-8")
-    printer = PrinterProfile(
-        id="prusa_mk4s", name="Prusa MK4S", bed_x_mm=250, bed_y_mm=210, bed_z_mm=220,
-        prusalink_url="http://192.168.1.99",
+    gcode.write_text("; Open-source slicer\nG28\n", encoding="utf-8")
+
+    # 1) PrusaLink (HTTP PUT)
+    p_prusa = PrinterProfile(
+        id="p1", name="Prusa Printer", bed_x_mm=250, bed_y_mm=210, bed_z_mm=220,
+        network_protocol="prusalink", network_url="http://192.168.1.99",
     )
     mock_resp = MagicMock(status_code=201, text="Created")
     mock_client = AsyncMock()
     mock_client.__aenter__.return_value.put = AsyncMock(return_value=mock_resp)
+    mock_client.__aenter__.return_value.post = AsyncMock(return_value=mock_resp)
     with patch("app.services.printing.slicer_engine.httpx.AsyncClient", return_value=mock_client):
-        res = await send_to_prusalink(
-            printer, gcode, remote_filename="my bracket.gcode", start_print=True, api_key_override="secret-key"
+        res1 = await send_to_printer(
+            p_prusa, gcode, remote_filename="my bracket.gcode", start_print=True, api_key_override="secret-key"
         )
-    assert res.ok and res.started_print
-    assert res.remote_filename == "my_bracket.gcode"
-    put_call = mock_client.__aenter__.return_value.put.call_args
-    assert put_call.args[0] == "http://192.168.1.99/api/v1/files/local/my_bracket.gcode"
-    assert put_call.kwargs["headers"]["X-Api-Key"] == "secret-key"
-    assert put_call.kwargs["headers"]["Print-After-Upload"] == "?1"
+        assert res1.ok and res1.protocol == "prusalink" and res1.started_print
+        assert mock_client.__aenter__.return_value.put.call_args.args[0] == "http://192.168.1.99/api/v1/files/local/my_bracket.gcode"
+
+        # 2) Moonraker / Klipper (HTTP POST multipart, no API key required on LAN)
+        p_klipper = PrinterProfile(
+            id="p2", name="Voron 2.4", bed_x_mm=350, bed_y_mm=350, bed_z_mm=330,
+            network_protocol="moonraker", network_url="http://192.168.1.80:7125",
+        )
+        res2 = await send_to_printer(p_klipper, gcode, remote_filename="part.gcode", start_print=False)
+        assert res2.ok and res2.protocol == "moonraker" and not res2.started_print
+        assert mock_client.__aenter__.return_value.post.call_args.args[0] == "http://192.168.1.80:7125/server/files/upload"
+
+        # 3) OctoPrint (HTTP POST multipart with X-Api-Key)
+        p_octo = PrinterProfile(
+            id="p3", name="Ender OctoPrint", bed_x_mm=220, bed_y_mm=220, bed_z_mm=250,
+            network_protocol="octoprint", network_url="http://192.168.1.70",
+        )
+        res3 = await send_to_printer(p_octo, gcode, remote_filename="part.gcode", start_print=True, api_key_override="octo-key")
+        assert res3.ok and res3.protocol == "octoprint" and res3.started_print
+        assert mock_client.__aenter__.return_value.post.call_args.args[0] == "http://192.168.1.70/api/files/local"
 
 
 def test_end_to_end_mesh_upload_export_slice_quote_and_mode_switch(tmp_path: Path):
     with _make_client(tmp_path) as client:
-        # 1) Printers, filaments & print health endpoints
+        # 1) Printers, filaments & print health endpoints (vendor-neutral defaults)
         h = client.get("/api/print/health")
         assert h.status_code == 200 and h.json()["estimator"]["available"] is True
+        assert "cli_slicer" in h.json()
         printers = client.get("/api/printers").json()
-        assert any(p["id"] == "prusa_core_one" for p in printers["profiles"])
+        assert any(p["id"] == "generic_fdm_250" for p in printers["profiles"])
         filaments = client.get("/api/filaments").json()
-        assert any(f["id"] == "prusament_petg" for f in filaments["filaments"])
+        assert any(f["id"] == "petg" for f in filaments["filaments"])
 
         # 2) Upload binary STL -> instant ready job in fdm_print mode
         box = trimesh.creation.box(extents=[40.0, 30.0, 15.0])
@@ -302,13 +326,35 @@ def test_end_to_end_mesh_upload_export_slice_quote_and_mode_switch(tmp_path: Pat
         r_mode_c = client.patch(f"/api/jobs/{step_job_id}/manufacturing-mode", json={"manufacturing_mode": "cnc"})
         assert r_mode_c.status_code == 200 and r_mode_c.json()["manufacturing_mode"] == "cnc"
 
-        # 9) Save custom printer via PUT /api/printers
+        # 9) Save custom printer via PUT /api/printers & custom filament via PUT /api/filaments
         printers["profiles"].append({
             "id": "custom_voron",
             "name": "Voron 2.4 350",
             "bed_x_mm": 350, "bed_y_mm": 350, "bed_z_mm": 350,
             "enclosed": True, "hourly_rate_eur": 3.0, "speed_factor": 1.5,
+            "network_protocol": "moonraker",
         })
         r_put = client.put("/api/printers", json=printers)
         assert r_put.status_code == 200
         assert any(p["id"] == "custom_voron" for p in client.get("/api/printers").json()["profiles"])
+
+        filaments["filaments"].append({
+            "id": "custom_petg_cf", "name": "PETG-CF", "polymer": "PETG-CF",
+            "density_g_cm3": 1.29, "cost_eur_kg": 42.0,
+        })
+        assert client.put("/api/filaments", json=filaments).status_code == 200
+        assert any(f["id"] == "custom_petg_cf" for f in client.get("/api/filaments").json()["filaments"])
+
+        # 10) LinuxCNC (.ngc) open-source CNC machine profile accepted by PUT /api/machines
+        machines = client.get("/api/machines").json()
+        machines["profiles"].append({
+            "id": "linuxcnc_3ax",
+            "name": "LinuxCNC 3-As",
+            "dialect": "iso_gcode",
+            "file_extension": ".ngc",
+            "axes": 3,
+            "max_rpm": 12000,
+            "max_feed_mm_min": 5000,
+            "travel_limits_mm": {"x": 600, "y": 400, "z": 350},
+        })
+        assert client.put("/api/machines", json=machines).status_code == 200

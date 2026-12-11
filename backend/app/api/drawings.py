@@ -95,8 +95,8 @@ async def from_step(
 async def from_mesh(
     request: Request,
     file: UploadFile = File(...),
-    printer_id: str = Query("prusa_core_one"),
-    filament_id: str = Query("prusament_petg"),
+    printer_id: str = Query(""),
+    filament_id: str = Query(""),
 ) -> dict:
     """Direct 3D mesh intake (.stl / .3mf) for the FDM 3D-printing workflow (zero AI, instant analysis)."""
     from app.schemas.printing import PrintSettings

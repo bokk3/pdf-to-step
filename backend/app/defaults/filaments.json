@@ -2,12 +2,12 @@
   "schema_version": "1.0",
   "filaments": [
     {
-      "id": "prusament_pla",
-      "name": "Prusament PLA",
+      "id": "pla",
+      "name": "PLA",
       "polymer": "PLA",
       "density_g_cm3": 1.24,
-      "cost_eur_kg": 29.9,
-      "nozzle_temp_c": 215,
+      "cost_eur_kg": 22.0,
+      "nozzle_temp_c": 210,
       "bed_temp_c": 60,
       "requires_enclosure": false,
       "shrinkage_pct": 0.2,
@@ -15,37 +15,37 @@
       "note": "Stijf, maatvast, makkelijk te printen — ideaal voor prototypes en pasmodellen"
     },
     {
-      "id": "prusament_petg",
-      "name": "Prusament PETG",
+      "id": "petg",
+      "name": "PETG",
       "polymer": "PETG",
       "density_g_cm3": 1.27,
-      "cost_eur_kg": 29.9,
+      "cost_eur_kg": 24.0,
       "nozzle_temp_c": 240,
-      "bed_temp_c": 85,
+      "bed_temp_c": 80,
       "requires_enclosure": false,
       "shrinkage_pct": 0.35,
       "max_overhang_deg": 45.0,
-      "note": "Taai, chemisch en temperatuurbestendiger dan PLA — werkplaatsstandaard"
+      "note": "Taai, chemisch en temperatuurbestendiger dan PLA — algemene werkplaatsstandaard"
     },
     {
-      "id": "prusament_asa",
-      "name": "Prusament ASA",
+      "id": "asa",
+      "name": "ASA",
       "polymer": "ASA",
       "density_g_cm3": 1.07,
-      "cost_eur_kg": 34.9,
+      "cost_eur_kg": 30.0,
       "nozzle_temp_c": 260,
       "bed_temp_c": 105,
       "requires_enclosure": true,
       "shrinkage_pct": 0.6,
       "max_overhang_deg": 45.0,
-      "note": "UV- en weerbestendig, hoge hittebestendigheid (~95 °C) — behuizing aanbevolen"
+      "note": "UV- en weerbestendig, hoge hittebestendigheid (~95 °C) — gesloten behuizing aanbevolen"
     },
     {
       "id": "abs",
       "name": "ABS",
       "polymer": "ABS",
       "density_g_cm3": 1.04,
-      "cost_eur_kg": 26.0,
+      "cost_eur_kg": 25.0,
       "nozzle_temp_c": 255,
       "bed_temp_c": 105,
       "requires_enclosure": true,
@@ -54,43 +54,43 @@
       "note": "Slagvast, goed nabewerkbaar — vereist gesloten behuizing tegen kromtrekken"
     },
     {
-      "id": "prusament_pc_blend",
-      "name": "Prusament PC Blend",
+      "id": "pc",
+      "name": "PC (Polycarbonaat)",
       "polymer": "PC",
       "density_g_cm3": 1.22,
-      "cost_eur_kg": 49.9,
+      "cost_eur_kg": 45.0,
       "nozzle_temp_c": 275,
       "bed_temp_c": 110,
       "requires_enclosure": true,
       "shrinkage_pct": 0.65,
       "max_overhang_deg": 42.0,
-      "note": "Hoge sterkte en temperatuurbestendigheid (~113 °C) voor functionele machineonderdelen"
+      "note": "Hoge sterkte en temperatuurbestendigheid (~110 °C) voor functionele onderdelen"
     },
     {
       "id": "tpu_95a",
       "name": "TPU 95A (Flex)",
       "polymer": "TPU",
       "density_g_cm3": 1.21,
-      "cost_eur_kg": 42.0,
+      "cost_eur_kg": 36.0,
       "nozzle_temp_c": 230,
       "bed_temp_c": 50,
       "requires_enclosure": false,
       "shrinkage_pct": 0.4,
       "max_overhang_deg": 40.0,
-      "note": "Flexibel elastomeer voor pakkingen, dempers en klembek-beschermers"
+      "note": "Flexibel elastomeer voor pakkingen, dempers en klembeschermers"
     },
     {
-      "id": "prusament_pa11_cf",
-      "name": "Prusament PA11 Carbon Fiber",
-      "polymer": "PA11-CF",
-      "density_g_cm3": 1.13,
-      "cost_eur_kg": 99.0,
+      "id": "pa_cf",
+      "name": "PA-CF (Nylon Carbon)",
+      "polymer": "PA-CF",
+      "density_g_cm3": 1.15,
+      "cost_eur_kg": 85.0,
       "nozzle_temp_c": 285,
       "bed_temp_c": 100,
       "requires_enclosure": true,
       "shrinkage_pct": 0.45,
       "max_overhang_deg": 45.0,
-      "note": "Koolstofvezelversterkt nylon — zeer stijf & hittebestendig (vereist geharde nozzle)"
+      "note": "Koolstofvezelversterkt nylon — zeer stijf & hittebestendig (geharde nozzle vereist)"
     }
   ]
 }

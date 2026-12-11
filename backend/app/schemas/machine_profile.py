@@ -21,7 +21,7 @@ class MachineProfile(BaseModel):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     dialect: Literal["heidenhain_klartext", "iso_gcode"]
-    file_extension: Literal[".h", ".nc"]
+    file_extension: Literal[".h", ".nc", ".ngc", ".gcode"]
     axes: int = Field(ge=3, le=5)
     supports_tilted_planes: bool = False
     tilted_plane_syntax: str | None = None

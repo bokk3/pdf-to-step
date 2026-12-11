@@ -1,52 +1,63 @@
-# 3D-Printen Workflow Gids (Prusa / FDM) — Zonder CNC-functies te verliezen
+# Additief & Substractief — Merkoafhankelijke Werkstroom (3D-Printen & CNC)
 
-Chamfer ondersteunt naast CNC-verspanen nu ook een volledige **3D-print (FDM / Prusa)** werkstroom via het principe **"Één geometriekern, twee proceslenzen"**.
-
----
-
-## 1. CNC ↔ 3D Print in één klik (Geen functieverlies)
-
-- **Per job schakelen:** Bovenaan elke job zit een schakelaar **`CNC` | `3D Print`** (`PATCH /api/jobs/{id}/manufacturing-mode`).
-  - Maak vandaag een pasmodel of prototype op een **Prusa CORE One / MK4S / MINI+ / XL** (PETG/PLA) en klik morgen terug naar **`CNC`** voor je 7-staps Fusion/FreeCAD CAM SOP en Heidenhain-programma — alle data en `PartSpec` blijven 100% bewaard.
-  - Zelfs in **CNC-modus** kun je via **Acties → Exporteer `.3MF` / `.STL`** direct een 3D-printbestand downloaden voor een pasprint vóór je aluminium gaat frezen.
-- **Standaard werkplaatslens:** Links boven de upload-dropzone kies je jouw persoonlijke standaard (**`CNC`** of **`3D Print`**). Nieuwe uploads (PDF, screenshot, DXF, STEP, 2D-schetsbord) openen direct in die modus.
-- **STL / 3MF uploads:** Sleep een `.stl` of `.3mf` naar de dropzone (`POST /api/jobs/from-mesh`) — die opent altijd direct in **`3D Print`**-modus met 3D-viewer, printbaarheidscontrole, auto-oriëntatie en offerte in minder dan 2 seconden.
-  - *(Let op: ruwe STL/3MF-meshes worden bewust niet "nep" naar STEP omgezet; voor CNC-CAM gebruik je een B-Rep STEP, PDF, DXF of het 2D-schetsbord.)*
+Chamfer hanteert één heldere scheiding op het hoogste niveau — **Substractief (`Verspanen`)** versus **Additief (`3D-Printen`)** — zonder aan te nemen welk merk machine of software je hebt. Je stelt je eigen machines, materialen en de beste gratis open-source tools zelf in.
 
 ---
 
-## 2. Printbaarheid (DFM), Overhang-Heatmap & Auto-Oriëntatie
+## 1. Verspanen ↔ 3D-Printen in één klik (Geen functieverlies)
 
-Op tabblad **`1 · Model & Printbaarheid`** controleert Chamfer je 3D-model automatisch tegen de gekozen Prusa-printer en het filament:
-
-- **Mesh-integriteit & eenhedencontrole:** Controleert op open randen (niet-waterdicht), omgekeerde normalen en veelvoorkomende STL-schaalfouten (meters of inches i.p.v. mm), met 1-klik knoppen **Herstel gaten & normalen**, **Schaal ×25,4 (inch → mm)** en **Schaal ×1000 (m → mm)**.
-- **Overhang-heatmap op het 3D-model:** Klik op **Overhang-heatmap** om direct op het 3D-model te zien:
-  - **Groen:** vlak op de bouwplaat (hechtvlak),
-  - **Oranje:** overhang 45°–60°,
-  - **Rood:** steile overhang (> 60°, supports nodig).
-- **Auto-oriëntatie advies:** Beoordeelt de 6 orthogonale standen plus de grootste schuine vlakken op bouwplaat-fit, overhang-oppervlak, bedcontact en printhoogte. Klik op **Toepassen** om de beste stand te kiezen — het CNC-nulpunt van `model.step` blijft daarbij ongewijzigd!
-- **FDM-specifieke praktijkadviezen:** Herkent dunne wanden (`< 2 × nozzle`), open printer + `ASA`/`ABS`/`PC` (warping-risico), en bij `PartSpec`-jobs automatische tips voor **krimpcompensatie bij kleine boringen** en **messing insmeltmoeren (Ruthex / CNC Kitchen)** voor `M3`–`M8` schroefdraad.
+- **Per job schakelen:** Bovenaan elke job zit een schakelaar **`Verspanen` | `3D-Printen`** (`PATCH /api/jobs/{id}/manufacturing-mode`).
+  - Print vandaag een pasmodel in PETG/PLA op om het even welke FDM-printer en klik morgen terug naar **`Verspanen`** voor je CNC-opspanplan, gereedschapslijst, FreeCAD/Fusion CAM en NC-code — alle data en `PartSpec` blijven 100% intact.
+  - Zelfs in **Verspanen**-modus kun je via **Acties → Exporteer `.3MF` / `.STL`** direct een 3D-printbestand downloaden voor een pasprint vóór je metaal gaat frezen.
+- **Persoonlijke standaardlens:** Links boven de upload-dropzone kies je jouw standaardproces (**`Verspanen`** of **`3D-Printen`**).
+- **STL / 3MF uploads:** Sleep een `.stl` of `.3mf` naar de dropzone (`POST /api/jobs/from-mesh`) — die opent direct in **`3D-Printen`**-modus met 3D-viewer, printbaarheidscontrole, auto-oriëntatie en offerte in minder dan 2 seconden.
 
 ---
 
-## 3. Slicen, `.3MF` / `.STL` Export & PrusaLink (Tabblad `Slicing & Printer`)
+## 2. Zelf je machines configureren (Met gratis open-source tools als basis)
 
-Net als bij CNC-CAM werkt 3D-printen in twee tiers:
+### Substractief (`/settings/machines`)
+- Kies een kant-en-klare preset of voer je eigen machine in:
+  - **GRBL / FluidNC** (`.nc`, gratis open-source hobby/desktop CNC)
+  - **LinuxCNC** (`.ngc`, gratis open-source 3-as & 5-as CNC)
+  - **Standaard ISO / Fanuc / Haas** (`.nc`)
+  - **Heidenhain Klartext** (`.h`)
+- **Gratis CAM-keten:** Ingebouwde NC-skeletten (Tier 1) + **FreeCAD 1.1+** headless CAM & 7-Staps SOP (Tier 2, 100% gratis en open-source), plus optionele Fusion 360 Bridge (Tier 3) voor wie daar al mee werkt.
+
+### Additief (`/settings/printers`)
+- Standaard begint Chamfer merkoafhankelijk met een generieke **FDM 250×250×250** en **Open-Frame 220×220×250**.
+- Via **+ Voeg printer-preset toe…** voeg je in één klik een eigen machine toe (Generic CoreXY, **Voron 2.4 / Klipper**, **Bambu Lab P1S/X1C/A1 Mini**, **Prusa CORE One / MK4S**, **Creality K1 / Ender-3 V3**, of helemaal zelf ingesteld).
+- In hetzelfde scherm beheer je ook je **eigen Filamenten** (spoelprijs €/kg, dichtheid, nozzle-/bedtemperaturen en behuizingseis).
+
+---
+
+## 3. Printbaarheid (DFM), Overhang-Heatmap & Auto-Oriëntatie
+
+Op tabblad **`1 · Model & Printbaarheid`** controleert Chamfer je model deterministisch tegen de gekozen printer en het filament:
+
+- **Mesh-integriteit & schaalcontrole:** Detecteert niet-waterdichte randen en veelvoorkomende STL-eenhedenfouten (inch/meter i.p.v. mm), met 1-klik knoppen **Herstel gaten & normalen**, **Schaal ×25,4** en **Schaal ×1000**.
+- **Overhang-heatmap op het 3D-model:** Groen = bedcontact, oranje = 45°–60°, rood = > 60° (supports aanbevolen).
+- **Auto-oriëntatie advies:** Rangschikt de 6 orthogonale standen + grootste schuine vlakken op bouwplaat-fit, overhang-oppervlak, bedcontact en printhoogte — zonder het CNC-nulpunt van `model.step` aan te passen.
+- **FDM-praktijkadviezen:** Dunne wanden (`< 2 × nozzle`), behuizingseis voor `ASA`/`ABS`/`PC`, krimpcompensatie op kleine boringen en messing insmeltmoeren (heat-set inserts) bij `M3`–`M8` draad.
+
+---
+
+## 4. Open-Source Slicers & Universele Netwerkkoppelingen
 
 | Tier | Engine | Wat doet het? |
 |---|---|---|
-| **Tier 1** *(altijd online)* | `estimator` | Deterministische printtijd-, grammen-, meter- en laagschatting + directe export van georiënteerde **`.3MF`** (met millimeterschaal & Prusa-metadata) en binaire **`.STL`** (`draft` / `standard` / `fine`). |
-| **Tier 2** *(optioneel lokaal)* | `prusaslicer_cli` | Zodra **PrusaSlicer** (`prusa-slicer-console.exe` / `prusa-slicer`) geïnstalleerd is (of `PRUSASLICER_CMD` in `.env` staat), slicet Chamfer headless naar exacte **`.gcode`** met echte PrusaSlicer-tijd en grammen. |
+| **Tier 1** *(altijd online)* | `estimator` | Ingebouwde printtijd-, grammen-, meter- en laagschatting + universele **`.3MF`** (millimeterschaal + metadata) & binaire **`.STL`** (`draft` / `standard` / `fine`) — werkt met **elke** slicer. |
+| **Tier 2** *(optioneel gratis CLI)* | `orcaslicer_cli` / `prusaslicer_cli` / `cura_cli` | Detecteert automatisch gratis open-source CLI-slicers (**OrcaSlicer**, **PrusaSlicer** of **CuraEngine**, of via `SLICER_CMD` in `.env`) voor directe G-code en exacte slicertijden. |
 
-### Optionele PrusaSlicer CLI & PrusaLink instellen
-- **PrusaSlicer CLI:** Installeer PrusaSlicer op de thuisserver (standaardpad `C:\Program Files\Prusa3D\PrusaSlicer\prusa-slicer-console.exe` wordt automatisch herkend) of zet `PRUSASLICER_CMD=...` in `.env`. Eigen `.ini` printerbundels kun je optioneel plaatsen onder `data/config/prusaslicer_profiles/<printer_id>.ini`.
-- **3D-Printers & PrusaLink (`/settings/printers`):** Beheer je printers (standaard vooringevuld: **Prusa CORE One**, **MK4S**, **MINI+**, **XL**). Vul een lokale `PrusaLink URL` (bijv. `http://192.168.1.50`) + API-key env-var in om geslicete G-code met één klik rechtstreeks naar je Prusa-printer te sturen!
+### Optionele directe printer-upload (`/settings/printers`)
+Kies per 3D-printer het netwerkprotocol dat bij jouw printer past:
+- **Moonraker / Klipper** (`POST /server/files/upload` — Voron, RatRig, Creality K1, Qidi, Sovol, etc.)
+- **OctoPrint** (`POST /api/files/local` — werkt met vrijwel elke Marlin/USB-printer)
+- **PrusaLink** (`PUT /api/v1/files/local/<file>`)
+- **Geen** (gewoon `.3MF` / `.STL` / `.GCODE` downloaden voor je eigen slicer of SD/USB).
 
 ---
 
-## 4. 3D-Print Offerte & Vergelijking met CNC
+## 5. Additieve Offerte & Vergelijking met Verspanen
 
-Op tabblad **`Offerte & controle`** berekent Chamfer automatisch:
-- Filamentkosten (incl. supports & purge), machinetijd, voorbereiding/supportverwijdering en overhead.
-- **Automatische bouwplaat-nesting** voor staffelaantallen (`1, 5, 10, 25, 50` stuks — hoeveel onderdelen er tegelijk op één Prusa-plaat passen).
-- **3D-Print vs. CNC vergelijking:** Voor elk B-Rep onderdeel zie je naast elkaar wat 1 stuk in PETG/PLA kost tegenover aluminium/staal op de CNC-freesbank!
+Op tabblad **`Offerte & controle`** berekent Chamfer filament-, machine- en voorbereidingskosten inclusief **automatische bouwplaat-nesting** voor staffels (`1, 5, 10, 25, 50` stuks) — én toont voor elk B-Rep onderdeel een directe **3D-Print vs. CNC vergelijking**.

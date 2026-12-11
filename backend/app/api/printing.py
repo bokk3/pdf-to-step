@@ -21,8 +21,8 @@ from app.schemas.printing import (
     PrintSettings,
     PrintSliceResult,
     PrinterLibrary,
-    PrusaLinkSendRequest,
-    PrusaLinkSendResponse,
+    PrinterSendRequest,
+    PrinterSendResponse,
 )
 from app.services.printing import (
     get_filament,
@@ -45,7 +45,7 @@ from app.services.printing.quoting_print import compute_print_quote
 from app.services.printing.slicer_engine import (
     get_print_health,
     run_print_slice,
-    send_to_prusalink,
+    send_to_printer,
 )
 
 router = APIRouter(prefix="/api", tags=["printing"])
@@ -150,8 +150,8 @@ async def analyze_job_print(
 async def get_job_print_analysis(
     request: Request,
     job_id: str,
-    printer_id: str = Query("prusa_core_one"),
-    filament_id: str = Query("prusament_petg"),
+    printer_id: str = Query(""),
+    filament_id: str = Query(""),
 ) -> PrintAnalysisReport:
     """Return latest saved printability report, or compute one on first visit."""
     await _require_job(request, job_id)
@@ -385,13 +385,14 @@ async def quote_job_print(
     )
 
 
-@router.post("/jobs/{job_id}/print/send-prusalink", response_model=PrusaLinkSendResponse)
-async def send_job_to_prusalink(
+@router.post("/jobs/{job_id}/print/send-to-printer", response_model=PrinterSendResponse)
+@router.post("/jobs/{job_id}/print/send-prusalink", response_model=PrinterSendResponse, include_in_schema=False)
+async def send_job_to_printer(
     request: Request,
     job_id: str,
-    body: PrusaLinkSendRequest,
-) -> PrusaLinkSendResponse:
-    """Upload the latest sliced .gcode/.bgcode to a local PrusaLink printer."""
+    body: PrinterSendRequest,
+) -> PrinterSendResponse:
+    """Upload the latest sliced .gcode/.bgcode to a configured local 3D printer (Moonraker / OctoPrint / PrusaLink)."""
     job = await _require_job(request, job_id)
     s = _settings(request)
     jd = _pipeline(request).job_dir(job_id)
@@ -400,19 +401,18 @@ async def send_job_to_prusalink(
     ext = "bgcode" if body.artifact_key == "bgcode" else "gcode"
     fpath = jd / "print" / f"model_print.{ext}"
     if not fpath.is_file():
-        # Fall back to the other gcode flavor if present
         alt = jd / "print" / ("model_print.gcode" if ext == "bgcode" else "model_print.bgcode")
         if alt.is_file():
             fpath = alt
         else:
             raise HTTPException(
                 409,
-                "Geen geslicete G-code gevonden voor deze job. Slice eerst met PrusaSlicer CLI (Tier 2) of upload de .3mf handmatig in PrusaSlicer.",
+                "Geen geslicete G-code gevonden voor deze job. Slice eerst met een lokale CLI-slicer (OrcaSlicer / PrusaSlicer / CuraEngine) of open de .3mf in je slicer.",
             )
 
     remote_name = f"{Path(job['filename']).stem}{fpath.suffix}"
     try:
-        return await send_to_prusalink(
+        return await send_to_printer(
             printer,
             fpath,
             remote_filename=remote_name,

@@ -437,12 +437,14 @@ export const api = {
   putPrinters: (lib: PrinterLibrary) =>
     request<PrinterLibrary>('/api/printers', { method: 'PUT', body: JSON.stringify(lib) }),
   getFilaments: () => request<FilamentLibrary>('/api/filaments'),
+  putFilaments: (lib: FilamentLibrary) =>
+    request<FilamentLibrary>('/api/filaments', { method: 'PUT', body: JSON.stringify(lib) }),
   setManufacturingMode: (jobId: string, manufacturing_mode: 'cnc' | 'fdm_print') =>
     request<JobDetail>(`/api/jobs/${jobId}/manufacturing-mode`, {
       method: 'PATCH',
       body: JSON.stringify({ manufacturing_mode }),
     }),
-  getPrintAnalysis: (jobId: string, printerId = 'prusa_core_one', filamentId = 'prusament_petg') =>
+  getPrintAnalysis: (jobId: string, printerId = '', filamentId = '') =>
     request<PrintAnalysisReport>(
       `/api/jobs/${jobId}/print/analysis?printer_id=${encodeURIComponent(printerId)}&filament_id=${encodeURIComponent(filamentId)}`,
     ),
@@ -472,11 +474,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(settings),
     }),
+  sendToPrinter: (
+    jobId: string,
+    body: { printer_id: string; artifact_key?: string; start_print?: boolean; api_key_override?: string },
+  ) =>
+    request<PrinterSendResponse>(`/api/jobs/${jobId}/print/send-to-printer`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   sendToPrusaLink: (
     jobId: string,
     body: { printer_id: string; artifact_key?: string; start_print?: boolean; api_key_override?: string },
   ) =>
-    request<PrusaLinkSendResponse>(`/api/jobs/${jobId}/print/send-prusalink`, {
+    request<PrinterSendResponse>(`/api/jobs/${jobId}/print/send-to-printer`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -786,7 +796,7 @@ export interface PromptVersion { version: string; created_at: string; notes: str
 // ---- v3.0 CNC Bridge, EN ISO 286 QC, Integrations & Kiosk -------------------------------------------
 export interface TailscaleUser { login: string; name: string; role: 'operator' | 'engineer' | 'admin'; via_tailscale: boolean }
 export interface MachineProfile {
-  id: string; name: string; dialect: 'heidenhain_klartext' | 'iso_gcode'; file_extension: '.h' | '.nc'
+  id: string; name: string; dialect: 'heidenhain_klartext' | 'iso_gcode'; file_extension: '.h' | '.nc' | '.ngc' | '.gcode'
   axes: number; supports_tilted_planes: boolean; tilted_plane_syntax: string | null
   max_rpm: number; max_feed_mm_min: number; rapid_z_clearance_mm: number; setup_clearance_mm: number
   default_preset_number?: number; default_work_offset?: string
@@ -1637,9 +1647,11 @@ export interface SOPRunHistoryItem {
   completed_at?: string | null
 }
 
-// ---- 3D Printing (FDM / Prusa) ---------------------------------------------------------------------
+// ---- Additive / 3D Printing (Vendor-Agnostic FDM) --------------------------------------------------
 export type MeshResolution = 'draft' | 'standard' | 'fine'
 export type SupportMode = 'none' | 'buildplate' | 'everywhere'
+export type PrinterNetworkProtocol = 'none' | 'moonraker' | 'octoprint' | 'prusalink'
+export type SlicerTier = 'estimator' | 'orcaslicer_cli' | 'prusaslicer_cli' | 'cura_cli'
 
 export interface PrinterProfile {
   id: string
@@ -1658,10 +1670,14 @@ export interface PrinterProfile {
   hourly_rate_eur: number
   speed_factor: number
   setup_minutes: number
-  prusaslicer_profile: string
-  gcode_flavor: 'bgcode' | 'gcode'
-  prusalink_url: string
-  prusalink_api_key_env: string
+  slicer_profile: string
+  gcode_flavor: 'gcode' | 'bgcode'
+  network_protocol: PrinterNetworkProtocol
+  network_url: string
+  network_api_key_env: string
+  prusaslicer_profile?: string
+  prusalink_url?: string
+  prusalink_api_key_env?: string
 }
 
 export interface PrinterLibrary {
@@ -1772,7 +1788,7 @@ export interface PrintSliceResult {
   job_id: string
   printer_id: string
   filament_id: string
-  tier: 'estimator' | 'prusaslicer_cli'
+  tier: SlicerTier
   status: 'COMPLETED' | 'FAILED'
   estimated_time_min: number
   part_grams: number
@@ -1792,7 +1808,7 @@ export interface PrintRunRecord {
   job_id: string
   printer_id: string
   filament_id: string
-  tier: 'estimator' | 'prusaslicer_cli'
+  tier: SlicerTier
   status: string
   settings: Record<string, unknown>
   estimated_time_min: number
@@ -1829,7 +1845,7 @@ export interface PrintQuoteResult {
   printer_name: string
   filament_id: string
   filament_name: string
-  tier: 'estimator' | 'prusaslicer_cli'
+  tier: SlicerTier
   estimated_time_min: number
   total_grams: number
   material_cost_eur: number
@@ -1844,14 +1860,25 @@ export interface PrintQuoteResult {
 
 export interface PrintHealth {
   estimator: { backend: string; available: boolean; version: string; detail: string }
+  cli_slicer: {
+    backend: string
+    available: boolean
+    version: string | null
+    detail: string
+    executable: string | null
+    slicers?: Record<string, { backend: string; available: boolean; version: string | null; executable: string | null }>
+  }
   prusaslicer_cli: { backend: string; available: boolean; version: string | null; detail: string; executable: string | null }
 }
 
-export interface PrusaLinkSendResponse {
+export interface PrinterSendResponse {
   ok: boolean
+  protocol: PrinterNetworkProtocol
   printer_id: string
   printer_name: string
   remote_filename: string
   started_print: boolean
   detail: string
 }
+
+export type PrusaLinkSendResponse = PrinterSendResponse

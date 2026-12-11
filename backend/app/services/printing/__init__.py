@@ -73,11 +73,11 @@ def get_filament(s: Settings, filament_id: str) -> FilamentProfile:
     for fl in lib.filaments:
         if fl.id == filament_id:
             return fl
-    # Also allow matching by polymer / name substring
+    # Also allow matching by polymer / name substring (e.g. legacy "prusament_petg" -> "petg")
     low = (filament_id or "").lower()
     for fl in lib.filaments:
-        if low and (low in fl.name.lower() or low == fl.polymer.lower()):
+        if low and (low in fl.name.lower() or fl.polymer.lower() in low or fl.id.lower() in low):
             return fl
     if lib.filaments:
         return lib.filaments[0]
-    return FilamentProfile(id="prusament_petg", name="Prusament PETG", polymer="PETG", density_g_cm3=1.27, cost_eur_kg=29.9)
+    return FilamentProfile(id="petg", name="PETG", polymer="PETG", density_g_cm3=1.27, cost_eur_kg=24.0)

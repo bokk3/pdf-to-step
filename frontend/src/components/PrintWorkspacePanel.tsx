@@ -29,6 +29,13 @@ function fmtMinutes(min: number): string {
   return h > 0 ? `${h}u ${String(m).padStart(2, '0')}m` : `${m} min`
 }
 
+const PROTOCOL_LABEL: Record<string, string> = {
+  moonraker: 'Moonraker / Klipper',
+  octoprint: 'OctoPrint',
+  prusalink: 'PrusaLink',
+  none: 'Geen netwerkkoppeling',
+}
+
 export default function PrintWorkspacePanel({
   jobId,
   settings,
@@ -41,9 +48,9 @@ export default function PrintWorkspacePanel({
   const [runs, setRuns] = useState<PrintRunRecord[]>([])
   const [lastExport, setLastExport] = useState<PrintExportResponse | null>(null)
   const [lastSlice, setLastSlice] = useState<PrintSliceResult | null>(null)
-  const [busy, setBusy] = useState<'export' | 'slice' | 'prusalink' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'slice' | 'send' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [prusaMsg, setPrusaMsg] = useState<string | null>(null)
+  const [sendMsg, setSendMsg] = useState<string | null>(null)
   const [startPrint, setStartPrint] = useState(false)
   const [apiKeyOverride, setApiKeyOverride] = useState('')
 
@@ -54,13 +61,15 @@ export default function PrintWorkspacePanel({
   useEffect(() => {
     setLastExport(null)
     setLastSlice(null)
-    setPrusaMsg(null)
+    setSendMsg(null)
     setError(null)
     api.listPrintRuns(jobId).then(setRuns).catch(() => setRuns([]))
   }, [jobId])
 
   const selectedPrinter = printers.find((p) => p.id === settings.printer_id) ?? printers[0]
   const selectedFilament = filaments.find((f) => f.id === settings.filament_id) ?? filaments[0]
+  const cliReady = Boolean(health?.cli_slicer?.available)
+  const cliVersion = health?.cli_slicer?.version
 
   const doExport = async () => {
     setBusy('export')
@@ -79,7 +88,7 @@ export default function PrintWorkspacePanel({
   const doSlice = async () => {
     setBusy('slice')
     setError(null)
-    setPrusaMsg(null)
+    setSendMsg(null)
     try {
       const res = await api.slicePrint(jobId, settings, true)
       setLastSlice(res)
@@ -93,18 +102,19 @@ export default function PrintWorkspacePanel({
     }
   }
 
-  const doPrusaLink = async () => {
-    setBusy('prusalink')
+  const doSendToPrinter = async () => {
+    if (!selectedPrinter) return
+    setBusy('send')
     setError(null)
-    setPrusaMsg(null)
+    setSendMsg(null)
     try {
-      const res = await api.sendToPrusaLink(jobId, {
-        printer_id: settings.printer_id,
+      const res = await api.sendToPrinter(jobId, {
+        printer_id: selectedPrinter.id,
         artifact_key: 'gcode',
         start_print: startPrint,
         api_key_override: apiKeyOverride.trim() || undefined,
       })
-      setPrusaMsg(res.detail)
+      setSendMsg(res.detail)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -113,27 +123,26 @@ export default function PrintWorkspacePanel({
   }
 
   const hasGcode = Boolean(lastSlice?.output_files?.gcode || runs.some((r) => r.output_files?.gcode))
+  const netProto = selectedPrinter?.network_protocol ?? 'none'
+  const netUrl = selectedPrinter?.network_url || selectedPrinter?.prusalink_url || ''
+  const hasNetConnector = netProto !== 'none' && Boolean(netUrl)
 
   return (
     <div className="space-y-4">
-      {/* Live Slicer Tier Health Bar */}
+      {/* Live Open-Source Slicer Tier Health Bar */}
       <div className="panel p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="flex items-center gap-1.5 font-medium text-slate-200">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Tier 1 · Estimator &amp; 3MF/STL (Online)
+              Tier 1 · Ingebouwde schatter + .3MF / .STL (Online)
             </span>
-            <span className="flex items-center gap-1.5 text-slate-300" title={health?.prusaslicer_cli.detail}>
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.prusaslicer_cli.available ? 'bg-emerald-400' : 'bg-amber-400'
-                }`}
-              />
-              Tier 2 · PrusaSlicer CLI:{' '}
-              {health?.prusaslicer_cli.available
-                ? `Online (${health.prusaslicer_cli.version})`
-                : 'Niet geïnstalleerd (3MF openen in PrusaSlicer werkt altijd)'}
+            <span className="flex items-center gap-1.5 text-slate-300" title={health?.cli_slicer?.detail}>
+              <span className={`h-2 w-2 rounded-full ${cliReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              Tier 2 · Open-source CLI-slicer:{' '}
+              {cliReady
+                ? `Online (${cliVersion})`
+                : 'Niet geïnstalleerd — ondersteunt OrcaSlicer, PrusaSlicer & CuraEngine (.3MF werkt altijd)'}
             </span>
           </div>
           <button
@@ -141,7 +150,7 @@ export default function PrintWorkspacePanel({
             className="btn !px-2.5 !py-1 text-xs"
             onClick={() => navigate('/settings/printers')}
           >
-            3D-Printers beheren
+            3D-Printers &amp; Filamenten instellen
           </button>
         </div>
       </div>
@@ -149,7 +158,7 @@ export default function PrintWorkspacePanel({
       {/* Print Parameters + Export / Slice Actions */}
       <section className="panel">
         <div className="panel-title">
-          <span>Prusa / FDM Printinstellingen</span>
+          <span>Additief · Slicing &amp; Printerinstellingen (FDM)</span>
           <span className="font-mono text-xs text-slate-400">
             oriëntatie: {settings.rotation_xyz_deg.map((a) => `${a}°`).join(', ')}
           </span>
@@ -158,10 +167,10 @@ export default function PrintWorkspacePanel({
         <div className="space-y-4 p-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block">
-              <span className="field-label">Printer</span>
+              <span className="field-label">3D-Printer</span>
               <select
                 className="sel-input w-full"
-                value={settings.printer_id}
+                value={selectedPrinter?.id ?? settings.printer_id}
                 onChange={(e) => {
                   const pr = printers.find((p) => p.id === e.target.value)
                   onSettingsChange({
@@ -182,7 +191,7 @@ export default function PrintWorkspacePanel({
               <span className="field-label">Filament</span>
               <select
                 className="sel-input w-full"
-                value={settings.filament_id}
+                value={selectedFilament?.id ?? settings.filament_id}
                 onChange={(e) => onSettingsChange({ filament_id: e.target.value })}
               >
                 {filaments.map((f) => (
@@ -202,7 +211,7 @@ export default function PrintWorkspacePanel({
               >
                 {[0.1, 0.15, 0.2, 0.25, 0.3].map((lh) => (
                   <option key={lh} value={lh}>
-                    {lh.toFixed(2)} mm {lh === 0.2 ? '(SPEED / standaard)' : lh === 0.15 ? '(DETAIL)' : ''}
+                    {lh.toFixed(2)} mm {lh === 0.2 ? '(standaard)' : lh === 0.15 ? '(fijn)' : ''}
                   </option>
                 ))}
               </select>
@@ -257,7 +266,7 @@ export default function PrintWorkspacePanel({
               >
                 <option value="none">Geen supports</option>
                 <option value="buildplate">Alleen vanaf bouwplaat</option>
-                <option value="everywhere">Overal (Organic)</option>
+                <option value="everywhere">Overal</option>
               </select>
             </label>
 
@@ -311,12 +320,12 @@ export default function PrintWorkspacePanel({
             >
               {busy === 'slice'
                 ? 'Slicen & berekenen…'
-                : health?.prusaslicer_cli.available
-                  ? 'Slice met PrusaSlicer + 3MF/STL'
+                : cliReady
+                  ? `Slice met ${cliVersion} + 3MF/STL`
                   : 'Bereken printtijd + genereer 3MF/STL'}
             </button>
             <button type="button" className="btn" disabled={!!busy} onClick={() => void doExport()}>
-              {busy === 'export' ? 'Exporteren…' : 'Alleen STL & 3MF exporteren'}
+              {busy === 'export' ? 'Exporteren…' : 'Alleen .3MF & .STL exporteren'}
             </button>
 
             {lastExport && (
@@ -336,12 +345,14 @@ export default function PrintWorkspacePanel({
             <div className="rounded-md border border-emerald-800/60 bg-emerald-500/5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-semibold text-emerald-200">
-                  {lastSlice.tier === 'prusaslicer_cli' ? 'PrusaSlicer G-code gereed' : '3MF/STL + Tier 1 schatting gereed'}
+                  {lastSlice.tier !== 'estimator'
+                    ? `G-code gereed (${lastSlice.tier.replace('_cli', '')})`
+                    : 'Universele .3MF / .STL + Tier 1 schatting gereed'}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {lastSlice.output_files.threemf && (
                     <a className="btn btn-primary !py-1 text-xs" href={`${lastSlice.output_files.threemf}?download=true`}>
-                      Download .3MF (PrusaSlicer)
+                      Download .3MF
                     </a>
                   )}
                   {lastSlice.output_files.stl && (
@@ -386,21 +397,21 @@ export default function PrintWorkspacePanel({
             </div>
           )}
 
-          {/* Optional PrusaLink direct send */}
+          {/* Universal Local Network Printer Connector (Moonraker / OctoPrint / PrusaLink) */}
           {selectedPrinter && (
             <div className="rounded-md border border-slate-800 bg-slate-950/50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-semibold text-slate-200">
-                    PrusaLink direct naar printer ({selectedPrinter.name})
+                    Netwerkkoppeling: {selectedPrinter.name} · {PROTOCOL_LABEL[netProto] ?? netProto}
                   </div>
                   <div className="text-xs text-slate-400">
-                    {selectedPrinter.prusalink_url
-                      ? `Endpoint: ${selectedPrinter.prusalink_url}`
-                      : 'Stel een PrusaLink IP/URL in via Instellingen → 3D-Printers om G-code direct naar je Prusa te sturen.'}
+                    {hasNetConnector
+                      ? `Endpoint: ${netUrl}`
+                      : 'Koppel optioneel Moonraker (Klipper), OctoPrint of PrusaLink via Instellingen → 3D-Printers om G-code direct door te sturen.'}
                   </div>
                 </div>
-                {selectedPrinter.prusalink_url && (
+                {hasNetConnector && (
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="password"
@@ -422,15 +433,19 @@ export default function PrintWorkspacePanel({
                       type="button"
                       className="btn btn-primary !py-1 text-xs"
                       disabled={!!busy || !hasGcode}
-                      title={hasGcode ? 'Stuur geslicete G-code naar PrusaLink' : 'Slice eerst met PrusaSlicer CLI (Tier 2)'}
-                      onClick={() => void doPrusaLink()}
+                      title={
+                        hasGcode
+                          ? `Stuur geslicete G-code via ${PROTOCOL_LABEL[netProto]}`
+                          : 'Slice eerst met een lokale CLI-slicer (OrcaSlicer / PrusaSlicer / CuraEngine)'
+                      }
+                      onClick={() => void doSendToPrinter()}
                     >
-                      {busy === 'prusalink' ? 'Uploaden…' : 'Stuur naar PrusaLink'}
+                      {busy === 'send' ? 'Uploaden…' : 'Stuur naar printer'}
                     </button>
                   </div>
                 )}
               </div>
-              {prusaMsg && <p className="mt-2 text-xs text-emerald-300">✓ {prusaMsg}</p>}
+              {sendMsg && <p className="mt-2 text-xs text-emerald-300">✓ {sendMsg}</p>}
             </div>
           )}
         </div>

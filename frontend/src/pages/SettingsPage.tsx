@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, validationLines, type LatheProfile, type MachineProfile, type PrinterProfile, type ShopRates, type ViseSpec } from '../api/client'
+import { api, validationLines, type FilamentProfile, type LatheProfile, type MachineProfile, type PrinterNetworkProtocol, type PrinterProfile, type ShopRates, type ViseSpec } from '../api/client'
 import { PageHeader } from '../components/BatchDashboard'
 import IntegrationsSettings from '../components/IntegrationsSettings'
 import { navigate } from '../router'
@@ -33,6 +33,177 @@ export default function SettingsPage({ tab }: { tab: Tab }) {
   )
 }
 
+const CNC_PRESETS: Record<string, Omit<MachineProfile, 'id'>> = {
+  generic_iso_3ax: {
+    name: 'Standaard 3-As ISO / Fanuc (.nc)',
+    dialect: 'iso_gcode',
+    file_extension: '.nc',
+    axes: 3,
+    supports_tilted_planes: false,
+    tilted_plane_syntax: null,
+    max_rpm: 12000,
+    max_feed_mm_min: 6000,
+    rapid_z_clearance_mm: 50,
+    setup_clearance_mm: 2,
+    default_preset_number: 1,
+    default_work_offset: 'G54',
+    travel_limits_mm: { x: 600, y: 400, z: 350 },
+    coolant_m_code: 'M08',
+    coolant_off_m_code: 'M09',
+    spindle_cw_m_code: 'M03',
+    program_end_m_code: 'M30',
+  },
+  grbl_fluidnc_3ax: {
+    name: 'GRBL / FluidNC 3-As (Open-Source, .nc)',
+    dialect: 'iso_gcode',
+    file_extension: '.nc',
+    axes: 3,
+    supports_tilted_planes: false,
+    tilted_plane_syntax: null,
+    max_rpm: 24000,
+    max_feed_mm_min: 3000,
+    rapid_z_clearance_mm: 25,
+    setup_clearance_mm: 2,
+    default_preset_number: 1,
+    default_work_offset: 'G54',
+    travel_limits_mm: { x: 400, y: 400, z: 120 },
+    coolant_m_code: 'M8',
+    coolant_off_m_code: 'M9',
+    spindle_cw_m_code: 'M3',
+    program_end_m_code: 'M30',
+  },
+  linuxcnc_3ax: {
+    name: 'LinuxCNC 3-As (Open-Source, .ngc)',
+    dialect: 'iso_gcode',
+    file_extension: '.ngc',
+    axes: 3,
+    supports_tilted_planes: false,
+    tilted_plane_syntax: null,
+    max_rpm: 10000,
+    max_feed_mm_min: 5000,
+    rapid_z_clearance_mm: 50,
+    setup_clearance_mm: 2,
+    default_preset_number: 1,
+    default_work_offset: 'G54',
+    travel_limits_mm: { x: 700, y: 450, z: 400 },
+    coolant_m_code: 'M8',
+    coolant_off_m_code: 'M9',
+    spindle_cw_m_code: 'M3',
+    program_end_m_code: 'M2',
+  },
+  linuxcnc_5ax: {
+    name: 'LinuxCNC 5-As 3+2 (Open-Source, .ngc)',
+    dialect: 'iso_gcode',
+    file_extension: '.ngc',
+    axes: 5,
+    supports_tilted_planes: true,
+    tilted_plane_syntax: 'G68.2',
+    max_rpm: 16000,
+    max_feed_mm_min: 8000,
+    rapid_z_clearance_mm: 60,
+    setup_clearance_mm: 2,
+    default_preset_number: 1,
+    default_work_offset: 'G54',
+    travel_limits_mm: { x: 650, y: 500, z: 450 },
+    coolant_m_code: 'M8',
+    coolant_off_m_code: 'M9',
+    spindle_cw_m_code: 'M3',
+    program_end_m_code: 'M2',
+  },
+  heidenhain_tnc: {
+    name: 'Heidenhain TNC 640 / 620 (.h)',
+    dialect: 'heidenhain_klartext',
+    file_extension: '.h',
+    axes: 3,
+    supports_tilted_planes: false,
+    tilted_plane_syntax: null,
+    max_rpm: 12000,
+    max_feed_mm_min: 6000,
+    rapid_z_clearance_mm: 50,
+    setup_clearance_mm: 2,
+    default_preset_number: 1,
+    default_work_offset: 'G54',
+    travel_limits_mm: { x: 800, y: 500, z: 450 },
+    coolant_m_code: 'M8',
+    coolant_off_m_code: 'M9',
+    spindle_cw_m_code: 'M3',
+    program_end_m_code: 'M30',
+  },
+}
+
+const PRINTER_PRESETS: Record<string, Omit<PrinterProfile, 'id'>> = {
+  generic_250: {
+    name: 'Standaard CoreXY 250×250×250 (Generic)',
+    manufacturer: 'Generic',
+    kinematics: 'corexy',
+    bed_x_mm: 250, bed_y_mm: 250, bed_z_mm: 250,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.25, 0.4, 0.6, 0.8],
+    enclosed: true, input_shaper: true, max_nozzle_c: 290, max_bed_c: 110,
+    hourly_rate_eur: 2.2, speed_factor: 1.2, setup_minutes: 5,
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'none', network_url: '', network_api_key_env: '',
+  },
+  voron_24_350: {
+    name: 'Voron 2.4 350 (Klipper / Moonraker)',
+    manufacturer: 'Voron Design (Open-Source)',
+    kinematics: 'corexy',
+    bed_x_mm: 350, bed_y_mm: 350, bed_z_mm: 330,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.4, 0.6, 0.8],
+    enclosed: true, input_shaper: true, max_nozzle_c: 300, max_bed_c: 120,
+    hourly_rate_eur: 2.8, speed_factor: 1.5, setup_minutes: 5,
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'moonraker', network_url: '', network_api_key_env: '',
+  },
+  bambu_p1s_x1c: {
+    name: 'Bambu Lab P1S / X1C (256×256×256)',
+    manufacturer: 'Bambu Lab',
+    kinematics: 'corexy',
+    bed_x_mm: 256, bed_y_mm: 256, bed_z_mm: 256,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.2, 0.4, 0.6, 0.8],
+    enclosed: true, input_shaper: true, max_nozzle_c: 300, max_bed_c: 110,
+    hourly_rate_eur: 2.4, speed_factor: 1.45, setup_minutes: 4,
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'none', network_url: '', network_api_key_env: '',
+  },
+  bambu_a1_mini: {
+    name: 'Bambu Lab A1 Mini (180×180×180)',
+    manufacturer: 'Bambu Lab',
+    kinematics: 'bedslinger',
+    bed_x_mm: 180, bed_y_mm: 180, bed_z_mm: 180,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.2, 0.4, 0.6, 0.8],
+    enclosed: false, input_shaper: true, max_nozzle_c: 300, max_bed_c: 80,
+    hourly_rate_eur: 1.5, speed_factor: 1.3, setup_minutes: 4,
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'none', network_url: '', network_api_key_env: '',
+  },
+  prusa_core_one: {
+    name: 'Prusa CORE One (250×220×270)',
+    manufacturer: 'Prusa Research',
+    kinematics: 'corexy',
+    bed_x_mm: 250, bed_y_mm: 220, bed_z_mm: 270,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.25, 0.4, 0.6, 0.8],
+    enclosed: true, input_shaper: true, max_nozzle_c: 290, max_bed_c: 120,
+    hourly_rate_eur: 2.5, speed_factor: 1.35, setup_minutes: 5,
+    slicer_profile: '', gcode_flavor: 'bgcode', network_protocol: 'prusalink', network_url: '', network_api_key_env: '',
+  },
+  prusa_mk4s: {
+    name: 'Prusa MK4S (250×210×220)',
+    manufacturer: 'Prusa Research',
+    kinematics: 'bedslinger',
+    bed_x_mm: 250, bed_y_mm: 210, bed_z_mm: 220,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.25, 0.4, 0.6, 0.8],
+    enclosed: false, input_shaper: true, max_nozzle_c: 290, max_bed_c: 120,
+    hourly_rate_eur: 2.2, speed_factor: 1.25, setup_minutes: 5,
+    slicer_profile: '', gcode_flavor: 'bgcode', network_protocol: 'prusalink', network_url: '', network_api_key_env: '',
+  },
+  creality_k1_ender: {
+    name: 'Creality K1 / Ender-3 V3 (Klipper, 220×220×250)',
+    manufacturer: 'Creality',
+    kinematics: 'corexy',
+    bed_x_mm: 220, bed_y_mm: 220, bed_z_mm: 250,
+    nozzle_mm: 0.4, supported_nozzles_mm: [0.4, 0.6, 0.8],
+    enclosed: true, input_shaper: true, max_nozzle_c: 300, max_bed_c: 100,
+    hourly_rate_eur: 1.8, speed_factor: 1.35, setup_minutes: 5,
+    slicer_profile: '', gcode_flavor: 'gcode', network_protocol: 'moonraker', network_url: '', network_api_key_env: '',
+  },
+}
+
 function Machines() {
   const [profiles, setProfiles] = useState<MachineProfile[] | null>(null)
   const [lathes, setLathes] = useState<LatheProfile[]>([])
@@ -63,31 +234,16 @@ function Machines() {
     setProfiles(profiles.map((p, j) => (j === i ? { ...p, ...patch } : p)))
   }
 
-  const addMachine = () => {
+  const addMachine = (presetKey?: string) => {
     if (!profiles) return
-    setProfiles([
-      ...profiles,
-      {
-        id: `cnc_machine_${profiles.length + 1}`,
-        name: 'Nieuwe CNC Freesmachine',
-        dialect: 'heidenhain_klartext',
-        file_extension: '.h',
-        axes: 3,
-        supports_tilted_planes: false,
-        tilted_plane_syntax: null,
-        max_rpm: 12000,
-        max_feed_mm_min: 6000,
-        rapid_z_clearance_mm: 50,
-        setup_clearance_mm: 2,
-        default_preset_number: 1,
-        default_work_offset: 'G54',
-        travel_limits_mm: { x: 800, y: 500, z: 450 },
-        coolant_m_code: 'M8',
-        coolant_off_m_code: 'M9',
-        spindle_cw_m_code: 'M3',
-        program_end_m_code: 'M30',
-      },
-    ])
+    const preset = (presetKey && CNC_PRESETS[presetKey]) || CNC_PRESETS.generic_iso_3ax
+    const baseId = presetKey || `cnc_machine_${profiles.length + 1}`
+    let uid = baseId
+    let n = 2
+    while (profiles.some((p) => p.id === uid)) {
+      uid = `${baseId}_${n++}`
+    }
+    setProfiles([...profiles, { id: uid, ...preset, travel_limits_mm: { ...preset.travel_limits_mm } }])
   }
 
   const save = async () => {
@@ -111,14 +267,26 @@ function Machines() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">CNC Freesmachines (data/machine_profiles.json)</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Substractief · CNC Machines (data/machine_profiles.json)</h2>
           <p className="text-xs text-slate-400">
-            Gebruikt voor NC-skeletten (Tier 1), FreeCAD CAM (Tier 2), Fusion Bridge (Tier 3) en bereikcontroles.
+            Configureer je eigen freesmachine (GRBL/FluidNC, LinuxCNC, ISO/Fanuc/Haas of Heidenhain) voor NC-skeletten, FreeCAD (gratis) en optionele CAM-koppelingen.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={load}>Herladen</button>
-          <button className="btn" onClick={addMachine}>+ Freesmachine</button>
+          <select
+            className="sel-input text-xs"
+            value=""
+            aria-label="Voeg CNC machine-preset toe"
+            onChange={(e) => {
+              if (e.target.value) addMachine(e.target.value)
+            }}
+          >
+            <option value="">+ Voeg CNC-preset toe…</option>
+            {Object.entries(CNC_PRESETS).map(([k, v]) => (
+              <option key={k} value={k}>{v.name}</option>
+            ))}
+          </select>
           <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
             {busy ? 'Opslaan…' : 'Opslaan'}
           </button>
@@ -166,8 +334,19 @@ function Machines() {
                     })
                   }}
                 >
+                  <option value="iso_gcode">ISO G-code (GRBL / LinuxCNC / Fanuc / Haas)</option>
                   <option value="heidenhain_klartext">Heidenhain Klartext (.h)</option>
-                  <option value="iso_gcode">ISO G-code / Fanuc / Haas (.nc)</option>
+                </select>
+                <select
+                  className="sel-input w-24 font-mono text-xs"
+                  aria-label="Bestandsextensie"
+                  value={m.file_extension}
+                  onChange={(e) => upd(i, { file_extension: e.target.value as MachineProfile['file_extension'] })}
+                >
+                  <option value=".nc">.nc</option>
+                  <option value=".ngc">.ngc</option>
+                  <option value=".gcode">.gcode</option>
+                  <option value=".h">.h</option>
                 </select>
                 <button className="btn btn-danger" onClick={() => setProfiles(profiles.filter((_, j) => j !== i))}>
                   Verwijderen
@@ -393,6 +572,7 @@ function Rates() {
 
 function Printers() {
   const [profiles, setProfiles] = useState<PrinterProfile[] | null>(null)
+  const [filaments, setFilaments] = useState<FilamentProfile[]>([])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -405,6 +585,10 @@ function Printers() {
         setProfiles([])
         setMsg({ ok: false, text: `Kan /api/printers niet laden: ${e.message}` })
       })
+    api
+      .getFilaments()
+      .then((lib) => setFilaments(lib.filaments))
+      .catch(() => setFilaments([]))
   }
 
   useEffect(() => {
@@ -416,31 +600,37 @@ function Printers() {
     setProfiles(profiles.map((p, j) => (j === i ? { ...p, ...patch } : p)))
   }
 
-  const addPrinter = () => {
+  const updFil = (i: number, patch: Partial<FilamentProfile>) => {
+    setFilaments(filaments.map((f, j) => (j === i ? { ...f, ...patch } : f)))
+  }
+
+  const addPrinter = (presetKey?: string) => {
     if (!profiles) return
-    setProfiles([
-      ...profiles,
+    const preset = (presetKey && PRINTER_PRESETS[presetKey]) || PRINTER_PRESETS.generic_250
+    const baseId = presetKey || `fdm_printer_${profiles.length + 1}`
+    let uid = baseId
+    let n = 2
+    while (profiles.some((p) => p.id === uid)) {
+      uid = `${baseId}_${n++}`
+    }
+    setProfiles([...profiles, { id: uid, ...preset, supported_nozzles_mm: [...preset.supported_nozzles_mm] }])
+  }
+
+  const addFilament = () => {
+    setFilaments([
+      ...filaments,
       {
-        id: `fdm_printer_${profiles.length + 1}`,
-        name: 'Nieuwe FDM 3D-Printer',
-        manufacturer: 'Prusa Research',
-        kinematics: 'corexy',
-        bed_x_mm: 250,
-        bed_y_mm: 220,
-        bed_z_mm: 250,
-        nozzle_mm: 0.4,
-        supported_nozzles_mm: [0.25, 0.4, 0.6, 0.8],
-        enclosed: true,
-        input_shaper: true,
-        max_nozzle_c: 290,
-        max_bed_c: 120,
-        hourly_rate_eur: 2.2,
-        speed_factor: 1.2,
-        setup_minutes: 5,
-        prusaslicer_profile: '',
-        gcode_flavor: 'bgcode',
-        prusalink_url: '',
-        prusalink_api_key_env: '',
+        id: `filament_${filaments.length + 1}`,
+        name: 'Eigen Filament',
+        polymer: 'PETG',
+        density_g_cm3: 1.25,
+        cost_eur_kg: 25.0,
+        nozzle_temp_c: 235,
+        bed_temp_c: 80,
+        requires_enclosure: false,
+        shrinkage_pct: 0.3,
+        max_overhang_deg: 45,
+        note: '',
       },
     ])
   }
@@ -450,9 +640,16 @@ function Printers() {
     setBusy(true)
     setMsg(null)
     try {
-      const saved = await api.putPrinters({ schema_version: '1.0', profiles })
-      setProfiles(saved.profiles)
-      setMsg({ ok: true, text: `${saved.profiles.length} 3D-printerprofiel(en) opgeslagen in data/config/printers.json` })
+      const savedP = await api.putPrinters({ schema_version: '1.0', profiles })
+      setProfiles(savedP.profiles)
+      if (filaments.length > 0) {
+        const savedF = await api.putFilaments({ schema_version: '1.0', filaments })
+        setFilaments(savedF.filaments)
+      }
+      setMsg({
+        ok: true,
+        text: `${savedP.profiles.length} 3D-printer(s) en ${filaments.length} filament(en) opgeslagen.`,
+      })
     } catch (e) {
       setMsg({ ok: false, text: validationLines(e).join(' · ') })
     } finally {
@@ -463,19 +660,31 @@ function Printers() {
   if (profiles === null) return <p className="text-sm text-slate-500">3D-printers laden…</p>
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">FDM 3D-Printers (data/config/printers.json)</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Additief · 3D-Printers &amp; Filamenten</h2>
           <p className="text-xs text-slate-400">
-            Gebruikt voor bouwvolume-controle, auto-oriëntatie, PrusaSlicer CLI, PrusaLink-upload en 3D-print offertes.
+            Merkoafhankelijk: stel elke FDM-printer in (Generic, Voron/Klipper, Bambu, Prusa, Creality…) met optioneel Moonraker, OctoPrint of PrusaLink.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={load}>Herladen</button>
-          <button className="btn" onClick={addPrinter}>+ 3D-Printer</button>
+          <select
+            className="sel-input text-xs"
+            value=""
+            aria-label="Voeg 3D-printer preset toe"
+            onChange={(e) => {
+              if (e.target.value) addPrinter(e.target.value)
+            }}
+          >
+            <option value="">+ Voeg printer-preset toe…</option>
+            {Object.entries(PRINTER_PRESETS).map(([k, v]) => (
+              <option key={k} value={k}>{v.name}</option>
+            ))}
+          </select>
           <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-            {busy ? 'Opslaan…' : 'Opslaan'}
+            {busy ? 'Opslaan…' : 'Alles opslaan'}
           </button>
         </div>
       </div>
@@ -488,11 +697,11 @@ function Printers() {
 
       <div className="space-y-3">
         {profiles.map((p, i) => (
-          <section key={`${p.id}-${i}`} className="panel p-3 space-y-2.5">
+          <section key={`${p.id}-${i}`} className="panel space-y-2.5 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <input className="txt-input w-44 font-mono text-xs" value={p.id} onChange={(e) => upd(i, { id: e.target.value })} placeholder="id" />
-                <input className="txt-input w-56 font-semibold" value={p.name} onChange={(e) => upd(i, { name: e.target.value })} placeholder="Naam" />
+                <input className="txt-input w-64 font-semibold" value={p.name} onChange={(e) => upd(i, { name: e.target.value })} placeholder="Naam" />
               </div>
               <button className="btn btn-danger !px-2 text-xs" onClick={() => setProfiles(profiles.filter((_, j) => j !== i))}>
                 Verwijder
@@ -516,25 +725,73 @@ function Printers() {
                 <input type="number" className="num-input w-full" value={p.max_nozzle_c} onChange={(e) => upd(i, { max_nozzle_c: Number(e.target.value) || 280 })} /></label>
               <label className="block"><span className="field-label">Max bed (°C)</span>
                 <input type="number" className="num-input w-full" value={p.max_bed_c} onChange={(e) => upd(i, { max_bed_c: Number(e.target.value) || 100 })} /></label>
-              <label className="col-span-2 block"><span className="field-label">PrusaLink URL (optioneel, bv. http://192.168.1.50)</span>
-                <input className="txt-input w-full text-xs" value={p.prusalink_url} onChange={(e) => upd(i, { prusalink_url: e.target.value })} placeholder="http://192.168.1.x" /></label>
-              <label className="col-span-2 block"><span className="field-label">PrusaLink API-key env-var (optioneel)</span>
-                <input className="txt-input w-full font-mono text-xs" value={p.prusalink_api_key_env} onChange={(e) => upd(i, { prusalink_api_key_env: e.target.value })} placeholder="PRUSALINK_API_KEY" /></label>
+              <label className="block"><span className="field-label">Netwerkprotocol</span>
+                <select className="sel-input w-full text-xs" value={p.network_protocol || 'none'} onChange={(e) => upd(i, { network_protocol: e.target.value as PrinterNetworkProtocol })}>
+                  <option value="none">Geen (handmatig / SD / USB)</option>
+                  <option value="moonraker">Moonraker / Klipper</option>
+                  <option value="octoprint">OctoPrint</option>
+                  <option value="prusalink">PrusaLink</option>
+                </select></label>
+              <label className="col-span-2 block"><span className="field-label">Netwerk URL (bv. http://192.168.1.50)</span>
+                <input className="txt-input w-full text-xs" value={p.network_url || p.prusalink_url || ''} onChange={(e) => upd(i, { network_url: e.target.value })} placeholder="http://192.168.1.x" /></label>
+              <label className="block"><span className="field-label">API-key env-var</span>
+                <input className="txt-input w-full font-mono text-xs" value={p.network_api_key_env || p.prusalink_api_key_env || ''} onChange={(e) => upd(i, { network_api_key_env: e.target.value })} placeholder="PRINTER_API_KEY" /></label>
             </div>
 
             <div className="flex flex-wrap gap-4 text-xs text-slate-300">
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" className="accent-sky-500" checked={p.enclosed} onChange={(e) => upd(i, { enclosed: e.target.checked })} />
-                Gesloten behuizing (geschikt voor ASA / ABS / PC)
+                Gesloten behuizing (ASA / ABS / PC)
               </label>
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" className="accent-sky-500" checked={p.input_shaper} onChange={(e) => upd(i, { input_shaper: e.target.checked })} />
-                Input Shaper
+                Input Shaper / High-Speed
               </label>
             </div>
           </section>
         ))}
       </div>
+
+      {/* Editable Filaments Table */}
+      <section className="panel space-y-2.5 p-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">Filamenten (data/config/filaments.json)</h3>
+            <p className="text-xs text-slate-400">Pas spoelprijzen (€/kg), temperaturen en dichtheid aan naar je eigen voorraad.</p>
+          </div>
+          <button className="btn text-xs" onClick={addFilament}>+ Filament</button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400">
+                <th className="py-1 pr-2">Naam</th>
+                <th className="py-1 pr-2">Polymeer</th>
+                <th className="py-1 pr-2">€/kg</th>
+                <th className="py-1 pr-2">g/cm³</th>
+                <th className="py-1 pr-2">Nozzle °C</th>
+                <th className="py-1 pr-2">Bed °C</th>
+                <th className="py-1 pr-2">Behuizing</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60">
+              {filaments.map((f, i) => (
+                <tr key={`${f.id}-${i}`}>
+                  <td className="py-1 pr-2"><input className="txt-input w-40 text-xs" value={f.name} onChange={(e) => updFil(i, { name: e.target.value })} /></td>
+                  <td className="py-1 pr-2"><input className="txt-input w-20 font-mono text-xs" value={f.polymer} onChange={(e) => updFil(i, { polymer: e.target.value })} /></td>
+                  <td className="py-1 pr-2"><input type="number" step={0.5} className="num-input w-20" value={f.cost_eur_kg} onChange={(e) => updFil(i, { cost_eur_kg: Number(e.target.value) || 0 })} /></td>
+                  <td className="py-1 pr-2"><input type="number" step={0.01} className="num-input w-20" value={f.density_g_cm3} onChange={(e) => updFil(i, { density_g_cm3: Number(e.target.value) || 1.2 })} /></td>
+                  <td className="py-1 pr-2"><input type="number" className="num-input w-20" value={f.nozzle_temp_c} onChange={(e) => updFil(i, { nozzle_temp_c: Number(e.target.value) || 210 })} /></td>
+                  <td className="py-1 pr-2"><input type="number" className="num-input w-20" value={f.bed_temp_c} onChange={(e) => updFil(i, { bed_temp_c: Number(e.target.value) || 60 })} /></td>
+                  <td className="py-1 pr-2"><input type="checkbox" className="accent-sky-500" checked={f.requires_enclosure} onChange={(e) => updFil(i, { requires_enclosure: e.target.checked })} /></td>
+                  <td className="py-1 text-right"><button className="btn btn-danger !px-2 !py-0.5 text-[11px]" onClick={() => setFilaments(filaments.filter((_, j) => j !== i))}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   )
 }
