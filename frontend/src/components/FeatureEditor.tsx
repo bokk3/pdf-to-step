@@ -289,7 +289,8 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
   const narrow = useMediaQuery('(max-width: 639px)')
   const [preview, setPreview] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('pts.preview2d') !== '0'
+      const v = localStorage.getItem('chamfer.preview2d') ?? localStorage.getItem('pts.preview2d')
+      return v !== '0'
     } catch {
       return true
     }
@@ -297,14 +298,14 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
   const [sketch, setSketch] = useState<boolean>(() => {
     if (spec.input_source === 'manual' && spec.features.length === 0) return true
     try {
-      return localStorage.getItem('pts.sketchpad') === '1'
+      return (localStorage.getItem('chamfer.sketchpad') ?? localStorage.getItem('pts.sketchpad')) === '1'
     } catch {
       return false
     }
   })
   const [autoRebuild, setAutoRebuildState] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('pts.autoRebuild') === '1'
+      return (localStorage.getItem('chamfer.autoRebuild') ?? localStorage.getItem('pts.autoRebuild')) === '1'
     } catch {
       return false
     }
@@ -316,12 +317,12 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
       /* private mode */
     }
   }
-  const toggleSketch = () => setSketch((s) => { remember('pts.sketchpad', !s); return !s })
-  const setAutoRebuild = (v: boolean) => { remember('pts.autoRebuild', v); setAutoRebuildState(v) }
+  const toggleSketch = () => setSketch((s) => { remember('chamfer.sketchpad', !s); return !s })
+  const setAutoRebuild = (v: boolean) => { remember('chamfer.autoRebuild', v); setAutoRebuildState(v) }
   const togglePreview = () => {
     setPreview((p) => {
       try {
-        localStorage.setItem('pts.preview2d', p ? '0' : '1')
+        localStorage.setItem('chamfer.preview2d', p ? '0' : '1')
       } catch {
         /* private mode */
       }

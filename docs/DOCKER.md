@@ -1,20 +1,43 @@
 # Chamfer met Docker & Docker Compose
 
-Chamfer draait volledig gecontaineriseerd (FastAPI + build123d/OCCT + React/Three.js SPA in één multi-stage image) met behoud van de **loopback-only** beveiliging op de host en volledige compatibiliteit met de lokale **Fusion 360 Bridge Add-In**, **Tailscale Serve**, **Cloudflare Tunnel** en **LAN 3D-printers**.
+Chamfer is **Docker-first** opgezet: FastAPI + `build123d`/OCCT + React/Three.js SPA draaien samen in één multi-stage container (`ghcr.io/bokk3/chamfer:latest`) met behoud van **loopback-only** beveiliging op de host (`127.0.0.1:8620`) en volledige compatibiliteit met de lokale **Fusion 360 Bridge Add-In (`ChamferCamBridge`)**, **Tailscale Serve**, **Cloudflare Tunnel** en **LAN 3D-printers**.
+
+```mermaid
+flowchart LR
+    subgraph Host["Host (Windows / Linux / macOS)"]
+        Browser["Browser / Tablet\nhttp://127.0.0.1:8620"] --> Port["127.0.0.1:8620"]
+        Fusion["Autodesk Fusion\nChamferCamBridge"] <--> Port
+        TS["Tailscale Serve\n(optioneel)"] --> Port
+        subgraph Compose["Docker Compose Stack"]
+            Port --> App["chamfer container (:8000)\nFastAPI · OCCT · React SPA"]
+            CF["cloudflared sidecar\n(--profile tunnel)"] --> App
+            App <--> Data[("./data host volume\nSQLite · Jobs · Tools · SOPs")]
+        end
+    end
+    App -->|"LAN"| Printers["3D Printer Fleet\nKlipper · OctoPrint · PrusaLink · Bambu"]
+```
 
 ---
 
 ## 1. Snelstart
 
 ```bash
+git clone https://github.com/bokk3/Chamfer.git
+cd Chamfer
 cp .env.example .env
 # Vul in .env minimaal DEEPSEEK_API_KEY in (of zet DEEPSEEK_MOCK=true voor offline/test)
 docker compose up -d --build
 ```
 
+Of gebruik het voorgebouwde image vanuit GitHub Container Registry (GHCR):
+
+```bash
+docker compose pull && docker compose up -d
+```
+
 Open daarna in je browser: **http://127.0.0.1:8620** (volgt automatisch `PORT` uit `.env`, of overschrijf met `CHAMFER_PORT`).
 
-De container publiceert standaard uitsluitend op `127.0.0.1:8620` en slaat alle blijvende data op in `./data` op de host (`jobs.db`, STEP/GLB-artefacten, gereedschappen, bankschroeven, SOP-recepten, tarieven en 3D-printervloot).
+De container publiceert standaard uitsluitend op `127.0.0.1:8620` en slaat alle blijvende data op in `./data` op de host (`jobs.sqlite3`, STEP/GLB-artefacten, gereedschappen, bankschroeven, SOP-recepten, tarieven en 3D-printervloot).
 
 ---
 
@@ -36,12 +59,13 @@ INSTALL_FEM=1 INSTALL_SLICER=1 docker compose up -d --build
 
 ---
 
-## 3. Fusion 360 Bridge Add-In op Windows / macOS
+## 3. Fusion 360 Bridge Add-In (`ChamferCamBridge`) op Windows / macOS
 
-Autodesk Fusion draait op de host-machine. Omdat Docker Compose poort `127.0.0.1:8620` (uit `.env`) doorzet naar de host, werkt de bestaande **`PdfToStepCamBridge`** add-in zonder wijziging:
+Autodesk Fusion draait op de host-machine. Omdat Docker Compose poort `127.0.0.1:8620` doorzet naar de host, werkt **`ChamferCamBridge`** direct samen met de container:
 
-- `api_base_url` in `fusion_addin/PdfToStepCamBridge/config.json`: `http://127.0.0.1:8620`
-- De add-in haalt STEP-modellen, `fixture_vise.step` / `softjaws.step`, `Chamfer shop` gereedschap en 7-staps SOP / 3+2 taken gewoon via `127.0.0.1:8620` op en uploadt `.f3d` + `.h`/`.nc` terug naar `./data/jobs/...`.
+- Installeer op Windows in één commando: `.\fusion_addin\install_addin.ps1`
+- `api_base_url` in `config.json`: `http://127.0.0.1:8620`
+- De add-in haalt STEP-modellen, `fixture_vise.step` / `softjaws.step`, `Chamfer shop` gereedschap en 7-staps SOP / 3+2 taken via `127.0.0.1:8620` op en uploadt `.f3d` + `.h`/`.nc` terug naar `./data/jobs/...`.
 
 ---
 
@@ -82,6 +106,7 @@ Alle gegevens staan in `./data` op de host:
 # Back-up maken
 tar -czf chamfer-backup-$(date +%Y%m%d).tar.gz data/
 
-# Image opnieuw bouwen na git pull
+# Image updaten
+git pull
 docker compose up -d --build
 ```

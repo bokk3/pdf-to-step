@@ -656,7 +656,7 @@ def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
 
     # Headless FreeCAD 1.1.4 safeguard: `PathUtils.findToolController` raises UnboundLocalError
     # when `len(controllers) > 1` and `UserInput is None` (no GUI). Fall back to first controller.
-    if not getattr(_PathUtils.findToolController, "_pdf_to_step_patched", False):
+    if not getattr(_PathUtils.findToolController, "_chamfer_patched", False):
         _orig_find_tc = _PathUtils.findToolController
 
         def _headless_find_tc(obj: Any, proxy: Any = None, name: Any = None) -> Any:
@@ -666,7 +666,7 @@ def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
                 ctrls = _PathUtils.getToolControllers(obj, proxy)
                 return ctrls[0] if ctrls else None
 
-        _headless_find_tc._pdf_to_step_patched = True  # type: ignore[attr-defined]
+        _headless_find_tc._chamfer_patched = True  # type: ignore[attr-defined]
         _PathUtils.findToolController = _headless_find_tc
 
     warnings: list[str] = list(manifest.get("warnings") or [])
@@ -689,7 +689,7 @@ def execute_job(manifest: dict[str, Any]) -> dict[str, Any]:
     out_fcstd.parent.mkdir(parents=True, exist_ok=True)
     out_nc.parent.mkdir(parents=True, exist_ok=True)
 
-    doc = FreeCAD.newDocument("PdfToStepCam")
+    doc = FreeCAD.newDocument("ChamferCam")
     try:
         Part.insert(str(step_path), doc.Name)
         doc.recompute()

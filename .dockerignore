@@ -1,5 +1,6 @@
 # Git & editor metadata
 .git
+.github
 .gitignore
 .gitattributes
 .ruff_cache

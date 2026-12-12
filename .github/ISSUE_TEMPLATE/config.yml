@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Guides
+    url: https://github.com/bokk3/Chamfer/blob/main/docs/README.md
+    about: Browse setup, Docker, CAM SOP, 3D printing, and architecture guides.

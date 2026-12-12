@@ -8,9 +8,9 @@ geen poorten te openen.
 
 ## Installeren
 
-1. Kopieer of koppel de map `fusion_addin/PdfToStepCamBridge/` naar de add-inmap van Fusion:
-   - **Windows:** `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\PdfToStepCamBridge\`
-   - **macOS:** `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/PdfToStepCamBridge/`
+1. Installeer op Windows in één commando (`.\fusion_addin\install_addin.ps1`), of kopieer `fusion_addin/ChamferCamBridge/` handmatig naar de add-inmap van Fusion:
+   - **Windows:** `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\ChamferCamBridge\`
+   - **macOS:** `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/ChamferCamBridge/`
 
    Je kunt de add-in ook rechtstreeks vanuit de repository laden (*Scripts and Add-Ins → +*).
 2. Controleer `config.json`:
@@ -28,9 +28,8 @@ geen poorten te openen.
 3. In Fusion: `Shift + S` → tab **Add-Ins** → selecteer de add-in → vink **Run on Startup** aan → **Run**.
 4. Binnen tien seconden staat **Fusion** op *online* in de werkplek (met het versienummer).
 
-:::note[Naam]
-De map en het manifest-ID heten nog `PdfToStepCamBridge` (de vroegere naam van Chamfer). Dat blijft zo, zodat een
-bestaande installatie niet opnieuw ingesteld hoeft te worden.
+:::note[Upgrade vanaf een oudere installatie]
+Het installatiescript `.\fusion_addin\install_addin.ps1` kopieert automatisch je bestaande `config.json` mee en ruimt een eventuele oude `PdfToStepCamBridge`-map op zodat er nooit twee pollers tegelijk draaien.
 :::
 
 ## Wat de add-in doet

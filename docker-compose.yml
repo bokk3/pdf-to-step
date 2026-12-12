@@ -8,7 +8,8 @@ services:
         INSTALL_FEM: ${INSTALL_FEM:-0}
         INSTALL_SLICER: ${INSTALL_SLICER:-0}
         INSTALL_FREECAD: ${INSTALL_FREECAD:-0}
-    image: chamfer:local
+    # Pull prebuilt image with `docker compose pull` or build locally with `docker compose up -d --build`
+    image: ${CHAMFER_IMAGE:-ghcr.io/bokk3/chamfer:latest}
     container_name: chamfer
     restart: unless-stopped
     init: true

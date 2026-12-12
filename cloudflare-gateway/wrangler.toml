@@ -1,6 +1,6 @@
 # Template met placeholders. Echte waarden (domein, e-mail) staan in wrangler.local.toml (niet in git);
 # npm run deploy / npm run dev gebruiken die lokale kopie.
-name = "pdf-to-step-gateway"
+name = "chamfer-gateway"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 

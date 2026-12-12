@@ -46,7 +46,7 @@ from app.services.pipeline import Pipeline
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # not in the Windows registry by default
 mimetypes.add_type("image/svg+xml", ".svg")
-log = logging.getLogger("pdf_to_step")
+log = logging.getLogger("chamfer")
 
 
 def create_app(settings: Settings | None = None, llm: LLMClient | None = None, use_process_pool: bool = True) -> FastAPI:

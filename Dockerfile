@@ -37,6 +37,12 @@ RUN uv venv /app/backend/.venv \
 # =============================================================================
 FROM python:3.12-slim-bookworm AS runtime
 
+LABEL org.opencontainers.image.title="Chamfer" \
+      org.opencontainers.image.description="Local-first CAD, CAM, 3D-Print & Shopfloor QC platform — from drawing to first chip" \
+      org.opencontainers.image.source="https://github.com/bokk3/Chamfer" \
+      org.opencontainers.image.url="https://github.com/bokk3/Chamfer" \
+      org.opencontainers.image.vendor="Chamfer"
+
 # Optional open-source workshop CLI toolchains (set =1 at build time to bundle)
 ARG INSTALL_FEM=0
 ARG INSTALL_SLICER=0

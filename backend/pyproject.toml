@@ -1,7 +1,7 @@
 [project]
-name = "pdf-to-step-backend"
-version = "1.0.0"
-description = "Local-first PDF drawing -> CNC-ready B-Rep STEP generator (FastAPI + build123d + DeepSeek)"
+name = "chamfer-backend"
+version = "7.0.0"
+description = "Chamfer — Local-first CAD, CAM, 3D-Print & Shopfloor QC platform (FastAPI + build123d + DeepSeek)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",

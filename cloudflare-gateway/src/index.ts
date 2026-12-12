@@ -341,7 +341,7 @@ export default {
       return Response.json(
         {
           ok: true,
-          service: 'pdf-to-step-gateway',
+          service: 'chamfer-gateway',
           configured: isConfigReady(env),
           totp_enabled: Boolean(env.AUTH_TOTP_SECRET?.trim()),
         },

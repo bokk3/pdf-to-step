@@ -72,7 +72,7 @@ function printTotpQr(otpUri) {
     console.log('  (Tip: installeer Python `qrcode` of plak de Base32-sleutel handmatig in Proton Authenticator.)\n')
     return
   }
-  const pngOut = path.join(os.tmpdir(), 'pdf-to-step-totp-qr.png')
+  const pngOut = path.join(os.tmpdir(), 'chamfer-totp-qr.png')
   const pyCode = [
     'import sys, qrcode',
     'uri, out = sys.argv[1], sys.argv[2]',
@@ -145,7 +145,7 @@ async function main() {
     console.log('--- 2) Voeg dit toe aan je lokale .env in de project-root ---\n')
     console.log(`BRIDGE_SHARED_SECRET=${bridgeSecret}`)
     console.log('PUBLIC_BRIDGE_URL=https://cad.example.com')
-    console.log('CLOUDFLARE_TUNNEL_NAME=pdf-to-step\n')
+    console.log('CLOUDFLARE_TUNNEL_NAME=chamfer\n')
   } finally {
     rl.close()
   }

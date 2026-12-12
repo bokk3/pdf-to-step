@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a bug in CAD compilation, Vision extraction, CAM/NC verification, 3D printing, or UI.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Docker / Deployment
+        - Drawing / Photo / Sketch Intake
+        - PartSpec / build123d B-Rep Compiler
+        - 7-Step CAM SOP / Fusion Bridge / FreeCAD
+        - NC Verification & Browser Simulator
+        - 3D Printing & Printer Fleet Manager
+        - EN ISO 286 QC / Quoting / Calibration
+        - Frontend UI / Mobile Shell
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and expected behaviour. Include job stage, DFM code, or error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `docker compose up -d`
+        2. Upload drawing / template ...
+        3. Observe error ...
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime Environment
+      placeholder: "e.g. Docker Compose on Windows 11, Fusion 2.0.x, Chrome Mobile"

@@ -143,7 +143,7 @@ export default function UploadDropzone({ onUploaded, showBlank = true, defaultMo
     try {
       const r = await api.blankJob()
       try {
-        localStorage.setItem('pts.sketchpad', '1')
+        localStorage.setItem('chamfer.sketchpad', '1')
       } catch {
         /* private mode */
       }

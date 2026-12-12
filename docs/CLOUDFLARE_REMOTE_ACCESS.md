@@ -24,7 +24,7 @@ Zie het als een beveiligd wachthuisje met een privé-tunnel naar je slaapkamer/w
 
 1. Open **`https://cad.example.com`** in Chrome, Edge, Firefox of Safari.
 2. Vul je **wachtwoord** in.
-3. Open **Proton Authenticator** (of Proton Pass / 1Password) op je telefoon en typ de **6-cijferige code** voor `PDF-to-STEP` in.
+3. Open **Proton Authenticator** (of Proton Pass / 1Password) op je telefoon en typ de **6-cijferige code** voor `Chamfer` in.
 4. Klaar! Je zit direct in je volledige PDF → STEP werkstation. Je sessie blijft **12 uur** geldig.
 5. **Belangrijk op een gedeelde schoolcomputer:** Klik als je klaar bent rechtsboven in de balk altijd even op **Uitloggen**. Die knop verschijnt automatisch zodra je via `cad.example.com` bent ingelogd.
 
@@ -32,13 +32,13 @@ Zie het als een beveiligd wachthuisje met een privé-tunnel naar je slaapkamer/w
 
 ## 3. Je laptop thuis klaarzetten vóór je naar school gaat
 
-Er draait al een **automatische Windows-bewaker (watchdog)** op je laptop (`PDF-to-STEP service`). Die controleert **elke 5 minuten** (en bij het aanzetten van Windows) of de server, Tailscale én de Cloudflare-tunnel nog draaien — en start ze zelf opnieuw op als er iets wegvalt.
+Er draait al een **automatische Windows-bewaker (watchdog)** op je laptop (`Chamfer service`). Die controleert **elke 5 minuten** (en bij het aanzetten van Windows) of de server, Tailscale én de Cloudflare-tunnel nog draaien — en start ze zelf opnieuw op als er iets wegvalt.
 
 Check vóór je weggaat alleen deze 2 dingen:
 1. **Laptop aan de lader** en in Windows Instellingen → *Energie en accu* → *Scherm en slaapstand* op netstroom op **Nooit in slaapstand** zetten (anders gaat de wifi/tunnel slapen!).
 2. Wil je ook **Fusion 360 (Tier 3)** vanaf school kunnen aansturen? Laat Autodesk Fusion dan openstaan op je laptop thuis. (Tier 1 en **Tier 2 FreeCAD** werken altijd, ook zonder dat je een venster open hebt staan.)
 
-Snel controleren of alles thuis groen is (in PowerShell vanuit `C:\path\to\pdf-to-step`):
+Snel controleren of alles thuis groen is (in PowerShell vanuit `C:\path\to\Chamfer`):
 
 ```powershell
 .\scripts\service.ps1 status
@@ -57,14 +57,14 @@ Wil je later je 2FA-QR-code opnieuw op het scherm toveren (bijvoorbeeld voor een
 
 ### Optie A — Alleen opnieuw de QR-code tonen voor een bestaande sleutel
 ```powershell
-cd C:\path\to\pdf-to-step\cloudflare-gateway
+cd C:\path\to\Chamfer\cloudflare-gateway
 node scripts/gen-secrets.mjs --qr <JOUW_BASE32_SLEUTEL>
 ```
-Er verschijnt direct een scanbare QR-code in PowerShell én er wordt tijdelijk een scherpe afbeelding (`pdf-to-step-totp-qr.png`) in je Windows temp-map opgeslagen die je met **Proton Authenticator** kunt scannen (verwijder dat tijdelijke plaatje daarna weer).
+Er verschijnt direct een scanbare QR-code in PowerShell én er wordt tijdelijk een scherpe afbeelding (`chamfer-totp-qr.png`) in je Windows temp-map opgeslagen die je met **Proton Authenticator** kunt scannen (verwijder dat tijdelijke plaatje daarna weer).
 
 ### Optie B — Nieuw wachtwoord of nieuwe 2FA-sleutel instellen
 ```powershell
-cd C:\path\to\pdf-to-step\cloudflare-gateway
+cd C:\path\to\Chamfer\cloudflare-gateway
 npm run gen-secrets
 ```
 Volg de vragen in PowerShell (je krijgt direct een nieuwe QR-code!), en upload daarna alleen de gewijzigde secrets naar Cloudflare:

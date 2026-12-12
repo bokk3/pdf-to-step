@@ -10,7 +10,7 @@ Deze gids beschrijft de volledige CNC- en CAM-keten van het platform: van snelle
 |---|---|---|---|---|
 | **Tier 1** | `cycle_template` | Eenvoudige 2.5D platen, gatenpatronen, schroefdraad, directe prijsschatting / basis-NC | Geen (ingebouwd) | `.h` (Heidenhain Klartext) of `.nc` (ISO G-code) |
 | **Tier 2** | `freecad_headless` | Volautomatische 2.5D/3D gereedschapspaden & 7-staps SOP zonder handmatige CAM-actie | Lokale **FreeCAD 1.1+** (`FreeCADCmd.exe`) | `model_cam.FCStd`, `.h`/`.nc`, gereedschapspad-preview |
-| **Tier 3** | `fusion_bridge` | Complexe multi-setup, 3+2/5-assen, eigen `.f3dhsm-template` sjablonen en bewerkbare `.f3d` handoff | Lokale **Autodesk Fusion 360** + `PdfToStepCamBridge` Add-In | `.f3d` project, `.h`/`.nc`, Fusion simulatie-/setup-metadata |
+| **Tier 3** | `fusion_bridge` | Complexe multi-setup, 3+2/5-assen, eigen `.f3dhsm-template` sjablonen en bewerkbare `.f3d` handoff | Lokale **Autodesk Fusion 360** + `ChamferCamBridge` Add-In | `.f3d` project, `.h`/`.nc`, Fusion simulatie-/setup-metadata |
 
 De backend bepaalt via `GET /api/jobs/{job_id}/cam/recommend` automatisch de beste beschikbare Tier op basis van de geometrie en welke engines op dat moment online zijn (`GET /api/cam/health`).
 
@@ -99,12 +99,12 @@ De worker (`backend/app/services/cam/freecad_cam_worker.py` en `freecad_runner.p
 
 ## 5. Autodesk Fusion 360 Bridge Setup (Tier 3)
 
-De lokale Fusion Add-In (`fusion_addin/PdfToStepCamBridge/`) werkt via een **pull-wachtrij**: Fusion pollt de lokale FastAPI-backend (nooit andersom, dus geen inkomende poorten nodig in Fusion).
+De lokale Fusion Add-In (`fusion_addin/ChamferCamBridge/`) werkt via een **pull-wachtrij**: Fusion pollt de lokale FastAPI-backend (nooit andersom, dus geen inkomende poorten nodig in Fusion).
 
 ### Stappenplan
-1. **Installeer de Add-In:** Kopieer (of symlink) `fusion_addin/PdfToStepCamBridge/` naar:
-   - **Windows:** `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\PdfToStepCamBridge\`
-   - **macOS:** `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/PdfToStepCamBridge/`
+1. **Installeer de Add-In:** Draai op Windows `.\fusion_addin\install_addin.ps1`, of kopieer `fusion_addin/ChamferCamBridge/` handmatig naar:
+   - **Windows:** `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\ChamferCamBridge\`
+   - **macOS:** `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/ChamferCamBridge/`
 2. **Configureer `config.json`:** Controleer dat `api_base_url` overeenkomt met de poort waarop je lokale backend draait (standaard `http://127.0.0.1:8620` wanneer gestart via `scripts/service.ps1`, of `http://127.0.0.1:8000` bij directe `uvicorn` defaults):
    ```json
    {
@@ -116,7 +116,7 @@ De lokale Fusion Add-In (`fusion_addin/PdfToStepCamBridge/`) werkt via een **pul
    ```
 3. **Activeer in Fusion:**
    - Open Autodesk Fusion → druk op `Shift + S` (**Scripts and Add-Ins**).
-   - Tab **Add-Ins** → selecteer `PdfToStepCamBridge` → vink **Run on Startup** aan → klik **Run**.
+   - Tab **Add-Ins** → selecteer `ChamferCamBridge` → vink **Run on Startup** aan → klik **Run**.
 4. **Verifieer:** Binnen 10 seconden springt **Tier 3 · Fusion Bridge** op **Online** (incl. Fusion-versienummer) in de web-UI en in `GET /api/cam/health`.
 
 ### Ondersteunde Fusion-workflows

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Chamfer (PDF-to-STEP) as its own self-healing background service on Windows (separate from other autostarts).
+    Chamfer as its own self-healing background service on Windows (separate from other autostarts).
 
 .DESCRIPTION
     ensure     (default) Start the API if it is not healthy, verify the `tailscale serve` mapping and
@@ -9,7 +9,7 @@
     status     Show API, ports, tailnet mapping, end-to-end check and the scheduled task.
     stop       Stop the API (and its CAD worker processes). The tailnet mapping is kept.
     restart    stop + ensure.
-    install    Register the scheduled task "PDF-to-STEP service" (current user, no admin needed):
+    install    Register the scheduled task "Chamfer service" (current user, no admin needed):
                at sign-in (+45 s) and every 5 minutes as a watchdog, both running `ensure`. Then runs ensure.
     uninstall  Remove the task, stop the API and remove this service's tailnet mapping.
 
@@ -31,7 +31,8 @@ param(
 
 $ErrorActionPreference = 'Continue'  # native tools (tailscale) write warnings to stderr; errors are checked explicitly
 $Root = Split-Path -Parent $PSScriptRoot
-$TaskName = 'PDF-to-STEP service'
+$TaskName = 'Chamfer service'
+$LegacyTaskName = 'PDF-to-STEP service'
 $LogDir = Join-Path $Root 'logs'
 $LogFile = Join-Path $LogDir 'service.log'
 $PidFile = Join-Path $LogDir 'api.pid'
@@ -400,8 +401,12 @@ function Install-Task {
         -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     try {
+        if (Get-ScheduledTask -TaskName $LegacyTaskName -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $LegacyTaskName -Confirm:$false -ErrorAction SilentlyContinue
+            Write-Log "migrated legacy scheduled task '$LegacyTaskName' -> '$TaskName'" 'INFO'
+        }
         Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atLogon, $watchdog) -Settings $settings `
-            -Principal $principal -Description "PDF-to-STEP: API on $Target + tailscale serve :$TsPort, watchdog every 5 min ($PSCommandPath)" `
+            -Principal $principal -Description "Chamfer: API on $Target + tailscale serve :$TsPort, watchdog every 5 min ($PSCommandPath)" `
             -Force -ErrorAction Stop | Out-Null
     } catch {
         Write-Log "could not register scheduled task: $($_.Exception.Message)" 'ERROR'

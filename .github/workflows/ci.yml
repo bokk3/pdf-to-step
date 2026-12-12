@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Python 3.12 · pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OCCT / OpenCV system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglu1-mesa libgomp1 libsm6 libspatialindex6 libx11-6 libxext6 libxrender1
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          uv venv .venv
+          python3 -c "import tomllib; d=tomllib.load(open('pyproject.toml','rb'))['project']; print('\n'.join(d['dependencies'] + d['optional-dependencies']['dev']))" > /tmp/req.txt
+          uv pip install --python .venv/bin/python -r /tmp/req.txt
+
+      - name: Run pytest suite
+        working-directory: backend
+        env:
+          DEEPSEEK_MOCK: "true"
+        run: .venv/bin/pytest -q
+
+  frontend:
+    name: Frontend (React 19 · TypeScript · Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+
+  website:
+    name: Docs Website (Astro · Starlight)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  docker:
+    name: Docker Image Build & Health Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build Chamfer container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: chamfer:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test container /api/health
+        run: |
+          docker run -d --name chamfer-ci -p 127.0.0.1:8620:8000 -e DEEPSEEK_MOCK=true chamfer:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8620/api/health; then
+              echo ""
+              echo "Container healthy!"
+              docker rm -f chamfer-ci
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs chamfer-ci
+          docker rm -f chamfer-ci
+          exit 1

@@ -57,7 +57,7 @@ export default function TemplatesPage({ templateId }: { templateId: string | nul
     setBusy(true)
     try {
       const r = await api.blankJob()
-      try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
+      try { localStorage.setItem('chamfer.sketchpad', '1') } catch { /* private mode */ }
       window.location.assign(`/#job=${r.job_id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

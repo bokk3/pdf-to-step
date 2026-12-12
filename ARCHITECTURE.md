@@ -1,14 +1,14 @@
-# PDF-to-STEP CNC Generator — Architecture & Agent Specification
+# Chamfer — System Architecture & Engineering Contract (v7.0)
 
 ## 1. Mission & Non-Negotiable Principles
-Build a local-first web application behind a **Tailscale VPN** that converts 2D technical PDF drawings into CNC-ready **B-Rep STEP files** (`.step`, ISO 10303 AP214/AP242) with minimal human rework.
+Build a local-first, **Docker-first** CAD/CAM/3D-Print/QC platform (accessible remotely only via **Tailscale Serve** or the fail-closed **Cloudflare Worker + Tunnel** gateway) that converts 2D technical drawings, workshop photos, sketches, DXF, and STEP/STL inputs into CNC-ready **B-Rep STEP files** (`.step`, ISO 10303 AP214/AP242), verified NC programs, and shopfloor QC plans with minimal human rework.
 
 ### Hard Rules for All Agents
-1. **No Mesh-to-STEP Shortcuts:** All 3D geometry MUST be native B-Rep built with `build123d` (Open CASCADE / OCCT). Never use mesh-based libraries (OpenSCAD, JSCAD, Three.js geometry) to export STEP files; CAM software requires exact analytical surfaces (arcs, cylinders, planes).
+1. **No Mesh-to-STEP Shortcuts:** All subtractive 3D geometry MUST be native B-Rep built with `build123d` (Open CASCADE / OCCT). Never use mesh-based libraries (OpenSCAD, JSCAD, Three.js geometry) to export STEP files; CAM software requires exact analytical surfaces (arcs, cylinders, planes).
 2. **Schema-First Architecture:** Never pass raw LLM text directly between modules. All extraction, UI editing, and CAD compilation steps communicate strictly via the versioned Pydantic v2 schema `PartSpec` (`backend/app/schemas/part_spec.py`).
 3. **Deterministic First, LLM Second:** Standard 2.5D prismatic milling features (~90% of CNC shop parts) MUST be compiled by deterministic Python code to eliminate code hallucinations. LLM-generated `build123d` code is strictly a fallback for `complex_3d` features and MUST execute inside an isolated subprocess sandbox with a 15-second timeout.
-4. **Local-Only Binding:** Bind the Python server exclusively to `127.0.0.1:8000`. All remote access happens solely through `tailscale serve`. Never expose `DEEPSEEK_API_KEY` to the browser.
-5. **Full Job Traceability:** Every job stores its original PDF, extracted vector/text dump, high-res image tiles, `PartSpec` revisions, generated `.step`, preview `.glb`, 4-view orthographic verification PNGs, and DFM report under `data/jobs/<job_id>/`.
+4. **Loopback-Only Host Binding:** Bare-metal binds strictly to `127.0.0.1` (`PORT`, default `8620`). Inside Docker (`CHAMFER_IN_CONTAINER=1`), Uvicorn binds to `0.0.0.0:8000` while Docker Compose publishes strictly to `127.0.0.1:8620:8000`. Never expose `DEEPSEEK_API_KEY` to the browser.
+5. **Full Job Traceability:** Every job stores its original PDF/photo, extracted vector/text dump, high-res image tiles, `PartSpec` revisions, generated `.step`, preview `.glb`, 4-view orthographic verification PNGs, ISO drawing, setup sheet, and DFM report under `data/jobs/<job_id>/`.
 
 ---
 
@@ -44,35 +44,27 @@ To maximize accuracy on real CNC drawings, AI never blindly guesses CAD code dir
 
 ---
 
-## 3. Network Architecture Behind Tailscale VPN
+## 3. Docker-First & Zero-Trust Network Architecture
 
-Run both backend and frontend on the local workstation using a **single-origin reverse proxy via `tailscale serve`**:
+Run Chamfer via **Docker Compose** (recommended) or bare-metal on `127.0.0.1:8620`, with remote access through **Tailscale Serve** or the optional **Cloudflare Tunnel** sidecar (`--profile tunnel`):
 
-```text
-[Authorized Workshop PC / Tablet on Tailnet]
-                    │
-         HTTPS (Automatic Tailscale TLS)
-   https://<workstation>.<tailnet>.ts.net
-                    │
-            tailscale serve --bg 8000
-                    │
-        [FastAPI Server — 127.0.0.1:8000]
-         ├── /api/*        -> REST & SSE Pipeline Endpoints
-         └── /*            -> Built React Frontend (/frontend/dist)
-                    │
-         [Local Processing + Outbound HTTPS]
-         ├── build123d / OCCT (Local CPU)
-         ├── SQLite + data/jobs/ (Local Disk)
-         └── DeepSeek API (Key stored strictly in server .env)
+```mermaid
+flowchart LR
+    Client["Workshop PC / Tablet / Phone"] --> Edge["Tailscale Serve (:8445)\nor Cloudflare Worker + Tunnel"]
+    Edge -->|"127.0.0.1:8620"| App["Chamfer Container / FastAPI (:8000)\n/api/* REST+SSE + /* React SPA"]
+    App <--> OCCT["build123d / OCCT Workers\n+ SQLite & ./data Volume"]
+    App --> LLM["DeepSeek API\n(Server-side .env key only)"]
+    Fusion["Host Autodesk Fusion\nChamferCamBridge Add-In"] <-->|"127.0.0.1:8620"| App
 ```
 
-* **Zero open router ports & zero CORS friction:** FastAPI serves both the API and the compiled static frontend on `127.0.0.1:8000`.
-* **One-command HTTPS exposure:**
+* **Zero open router ports & zero CORS friction:** FastAPI serves both the API and the compiled static frontend from a single origin on `127.0.0.1:8620`.
+* **One-command Docker start:** `docker compose up -d --build` (see [docs/DOCKER.md](docs/DOCKER.md)).
+* **One-command Tailscale HTTPS exposure:**
   ```bash
-  tailscale serve --bg 8000
+  tailscale serve --bg 8620
   ```
-* **Access control:** Restrict access via Tailscale ACLs (e.g., `tag:cnc-workstation` accessible only to `group:werkplaats`).
-* **Local development workflow:** Run Vite on port `5173` with a dev proxy forwarding `/api` requests to `http://127.0.0.1:8000` for hot module replacement. In production, serve `/frontend/dist` directly from FastAPI.
+* **Access control:** Restrict access via Tailscale ACLs (e.g., `tag:cnc-workstation` accessible only to `group:werkplaats`) or the fail-closed Cloudflare Worker + TOTP gateway (`cloudflare-gateway/`).
+* **Local development workflow:** Use `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` or Vite dev proxy on port `5620` forwarding `/api` to `http://127.0.0.1:8620`.
 
 ---
 
@@ -107,16 +99,22 @@ Run both backend and frontend on the local workstation using a **single-origin r
 ## 5. Repository Structure
 
 ```text
-pdf-to-step/
-├── ARCHITECTURE.md                  # Source of truth for all agents
-├── .env.example                     # DEEPSEEK_API_KEY, model names, data dir
-├── scripts/
-│   ├── dev.sh                       # Starts FastAPI + Vite concurrently
-│   └── start_tailscale.sh           # Runs uvicorn on 127.0.0.1:8000 + tailscale serve
+Chamfer/
+├── .github/workflows/               # CI (pytest, frontend, website, Docker) + GHCR publish
+├── ARCHITECTURE.md                  # Core system contract
+├── Dockerfile                       # Multi-stage Node 22 + Python 3.12 / OCCT runtime
+├── docker-compose.yml               # Loopback-only :8620 stack + optional cloudflared profile
+├── docker-compose.dev.yml           # Live-reload backend override
+├── .env.example                     # DEEPSEEK_API_KEY, ports, optional Docker toolchains
+├── brand/                           # Generated Chamfer logos, icons & OG images
+├── fusion_addin/ChamferCamBridge/   # Resident Autodesk Fusion 360 CAM Bridge + install_addin.ps1
+├── cloudflare-gateway/              # Optional Cloudflare Worker + TOTP 2FA gateway
+├── website/                         # Bilingual NL/EN Astro + Starlight docs site
+├── scripts/                         # Windows service watchdog & dev helpers
 ├── backend/
-│   ├── pyproject.toml
+│   ├── pyproject.toml               # chamfer-backend
 │   ├── app/
-│   │   ├── main.py                  # FastAPI app, static file serving, lifespan
+│   │   ├── main.py                  # FastAPI app, static SPA serving, lifespan
 │   │   ├── config.py                # Pydantic Settings (.env loader)
 │   │   ├── db.py                    # SQLite job store (aiosqlite)
 │   │   ├── api/

@@ -34,7 +34,7 @@ from .cam_executor import post_json
 ADDIN_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = ADDIN_DIR / "config.json"
 LOG_PATH = ADDIN_DIR / "bridge.log"
-CUSTOM_EVENT_ID = "PdfToStepCamBridgeExecuteTaskEvent"
+CUSTOM_EVENT_ID = "ChamferCamBridgeExecuteTaskEvent"
 
 _app: Optional[adsk.core.Application] = None
 _ui: Optional[adsk.core.UserInterface] = None
@@ -46,7 +46,7 @@ _busy_flag = threading.Event()
 
 
 def _setup_logger() -> logging.Logger:
-    logger = logging.getLogger("PdfToStepCamBridge")
+    logger = logging.getLogger("ChamferCamBridge")
     logger.setLevel(logging.INFO)
     if not logger.handlers:
         fh = logging.FileHandler(str(LOG_PATH), encoding="utf-8")
@@ -110,7 +110,7 @@ class _BridgePollerThread(threading.Thread):
         logger: logging.Logger,
         fusion_version: str,
     ) -> None:
-        super().__init__(name="PdfToStepBridgePoller", daemon=True)
+        super().__init__(name="ChamferBridgePoller", daemon=True)
         self._app = app
         self._config = config
         self._logger = logger
@@ -210,7 +210,7 @@ def run(context: dict[str, Any]) -> None:
         fusion_version = getattr(_app, "version", "unknown")
         _poller = _BridgePollerThread(_app, config, logger, fusion_version)
         _poller.start()
-        logger.info("PdfToStepCamBridge Add-In started (Fusion %s)", fusion_version)
+        logger.info("ChamferCamBridge Add-In started (Fusion %s)", fusion_version)
     except Exception:
         logger.error("Add-In startup failed:\n%s", traceback.format_exc())
 
@@ -235,6 +235,6 @@ def stop(context: dict[str, Any]) -> None:
         _poller = None
         _event_handler = None
         _custom_event = None
-        logger.info("PdfToStepCamBridge Add-In stopped cleanly.")
+        logger.info("ChamferCamBridge Add-In stopped cleanly.")
     except Exception:
         logger.error("Add-In shutdown error:\n%s", traceback.format_exc())

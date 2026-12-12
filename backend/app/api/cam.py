@@ -457,7 +457,7 @@ async def export_tools_fusion(request: Request) -> Response:
     return Response(
         content=json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         media_type="application/json; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="pdf_to_step_fusion_tools.json"'},
+        headers={"Content-Disposition": 'attachment; filename="chamfer_fusion_tools.json"'},
     )
 
 

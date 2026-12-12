@@ -1,0 +1,30 @@
+name: Feature Request
+description: Propose a new workshop feature, standard preset, CAM strategy, or integration.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: layer
+    attributes:
+      label: 5-Layer Architecture Fit (see docs/ARCHITECTUUR_FILOSOFIE_V6.md)
+      options:
+        - Layer 0 — Process / PMI Attribute (grinding, heat treat, Ra, GD&T)
+        - Layer 1 — Canonical 2.5D / Turn-Mill Primitive or UI Dimension Translator
+        - Layer 2 — Generic ProfileGroove / DIN Preset
+        - Layer 3 — Parametric Product Family (Zero-AI-CAD)
+        - Layer 4 — STEP+PDF Dual-Input / 5-Axis / 3D Printing
+        - Infrastructure / Docker / Shopfloor UX
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Shopfloor problem or workflow
+      description: What real drawing, part, or workshop workflow does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the expected UX, CAD/CAM output, and safety invariants.

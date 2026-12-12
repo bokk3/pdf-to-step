@@ -51,7 +51,7 @@ def build_multipart_body(
     files: dict[str, Path],
 ) -> tuple[bytes, str]:
     """Encode multipart/form-data using Python stdlib only (no `requests`)."""
-    boundary = f"----PdfToStepBridge{uuid.uuid4().hex}"
+    boundary = f"----ChamferBridge{uuid.uuid4().hex}"
     chunks: list[bytes] = []
 
     for name, value in fields.items():
@@ -353,7 +353,7 @@ _REPORTER: Optional[_Reporter] = None
 
 GENERATION_TIMEOUT_S = 600.0  # without any operation finishing (one 3D op on a finned block took > 2 min)
 GENERATION_HARD_LIMIT_S = 7200.0  # a free-form part with ~50 3+2 operations takes well over 30 min
-_LOG = logging.getLogger("PdfToStepCamBridge")  # the add-in's logger (bridge.log)
+_LOG = logging.getLogger("ChamferCamBridge")  # the add-in's logger (bridge.log)
 
 
 def wait_for_generation(future: Any, stall_s: float) -> bool:

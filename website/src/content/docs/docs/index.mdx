@@ -50,7 +50,6 @@ tekening ─► PartSpec ─► STEP + ISO-tekening ─► Fusion CAM ─► Hei
 | **Werkvoorbereiding & calculatie** | [Tekening & PartSpec](/docs/tekening-en-partspec/), [Offerte & materialen](/docs/offerte-en-materialen/) |
 | **Beheer** | [Installatie](/docs/installatie/), [Configuratie](/docs/configuratie/), [Integraties](/docs/integraties/), [Veiligheid](/docs/veiligheid/) |
 
-:::note[Naam]
-Chamfer heette eerder *PDF → STEP*. Technische namen bleven ongewijzigd: de add-inmap heet nog
-`PdfToStepCamBridge` en API-paden en configuratiebestanden zijn dezelfde.
+:::tip[Docker-first]
+Start Chamfer lokaal in één commando via `docker compose up -d --build` (of pull `ghcr.io/bokk3/chamfer:latest`). De Fusion-add-in heet `ChamferCamBridge`.
 :::
