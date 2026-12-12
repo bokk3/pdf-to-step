@@ -9,6 +9,10 @@ Each version has its own contract document; this file tracks what is built. Stat
 | v1.5 | [SPEC_V1_5_CAM_SHOPFLOOR.md](docs/specs/SPEC_V1_5_CAM_SHOPFLOOR.md) | CAM-ready packages: tool library DFM, XCAF colours, stock + setup sheet, QR shopfloor view, batch intake, telemetry | ✅ |
 | v2.0 | [SPEC_V2_0_MULTISIDE_FIXTURING.md](docs/specs/SPEC_V2_0_MULTISIDE_FIXTURING.md) | multi-sided & 3+2 machining, setup planner, softjaws, 3D revision diff, quoting | ✅ |
 | v2.5 | [SPEC_V2_5_SELFLEARNING_TEMPLATES.md](docs/specs/SPEC_V2_5_SELFLEARNING_TEMPLATES.md) | self-learning feedback loop, parametric workshop templates, interactive 2D sketchpad | ✅ |
+| v3.0–v5.5 | [docs/specs/](docs/specs/) | NC skeletons, EN ISO 286 QC, 3-Tier CAM (FreeCAD + Fusion), Dual-Input, Turn-Mill, 5-axis Handoff, Families + FEM, 7-Step CAM SOP | ✅ |
+| v6.0a–c | [ARCHITECTUUR_FILOSOFIE_V6.md](docs/ARCHITECTUUR_FILOSOFIE_V6.md) | Laag-0 PMI-procesattributen, generieke `ProfileGroove` + DIN-presets, `involute_gear_spline` + Lewis-FEM + `M_dk`/`W_k` QC | ✅ |
+| v6.1–v6.3 | [README.md](README.md) · [DOCKER.md](docs/DOCKER.md) | Chamfer rebrand, vector-first, 3D-print + `/printers` Fleet Manager, balfrees + 3D vise fixture, 3+2/5-as Voxel NC & live browser-sim (Heidenhain + ISO), Docker | ✅ |
+| v6.5 | [ARCHITECTUUR_FILOSOFIE_V6.md](docs/ARCHITECTUUR_FILOSOFIE_V6.md) | Closed-loop werkplaats-kalibratie: QC-drift/Cpk & echte machinetijden → SOP-recepten & Calculatie v2 | ✅ |
 
 Versions are built in order: v1.1 is finished (all phases) before v1.5 starts, because v1.5 lists v1.1 as its
 prerequisite. `SPEC_V1_5_CAM_SHOPFLOOR.md` and the v2.0 spec refer to the v1.1 contract as `DRAWING_ENGINE_SPEC.md`;
@@ -155,3 +159,10 @@ before activating a new prompt version; tune the built-in templates to the works
 - ✅ **Werkelijke cyclustijd- & omsteltijd-logging (`shopfloor_cycle_logs`):** operators loggen echte machinetijden en omsteltijden direct op het QC-tablet (`/jobs/:id/qc`) of op `/accuracy`, gegroepeerd per machineklasse × materiaalgroep.
 - ✅ **Statistische kalibratie-engine (`shopfloor_calibration.py`):** berekent gedempte kalibratievoorstellen voor **Calculatie v2** (`cam_verified_shopfloor_buffer`, `machinability_time_factor` per materiaal, `setup_minutes` per machine) én analyseert **EN ISO 286 QC-metingen** op systematische maatafwijking (µm), spreiding (`σ`) en **procescapabiliteit (`Cpk`)** met concrete voorstellen voor **7-staps SOP-recepten** (`spring_pass`, nafreesvoeding, ruimtoeslag).
 - ✅ **1-klik goedkeuring + auditlog (`/api/calibration/*` & `/accuracy`):** werkvoorbereiders keuren voorstellen per stuk goed met harde veiligheidsgrenzen, Pydantic-validatie en volledig `calibration_audit_log` spoor.
+
+## 3D-Printen, Fleet Manager & Docker (december 2026)
+
+- ✅ **Dual-process Subtractive / Additive workflow:** eigen 3D-print route (`STL`/`3MF`, overhang- & wanddikte-DFM, automatische print-oriëntatie, vendor-agnostische slicers OrcaSlicer / PrusaSlicer / CuraEngine).
+- ✅ **Ingebouwde 3D-Printer Fleet Manager (`/printers`):** live polling & bediening voor **Moonraker/Klipper**, **OctoPrint**, **PrusaLink** en **Bambu Lab LAN-mode** (FTPS 990 + MQTT 8883), geproxiede webcam-snapshots en printwachtrij met verplichte *"Bed leeg?"*-veiligheidsgate (`HTTP 409`).
+- ✅ **Docker-stack ([docs/DOCKER.md](docs/DOCKER.md)):** 3-stage `Dockerfile` + `docker-compose.yml` (loopback-only op `127.0.0.1:8620`, persistent `./data`, optionele `INSTALL_FEM`/`INSTALL_SLICER`/`INSTALL_FREECAD` en `cloudflared` tunnel-profiel).
+- ✅ **Praktijkvalidatie op 3 echte productiefoto's (`1621 0593 00`, `1830 0912 14`, `1621 6331 00`):** circulaire `profile_groove` afdichtgroeven, NL-werkplaatstaal (`Brandplaat Xmm`, `STC Ø..`), en grote-boring DFM-interpolatie (`mill_reach`) geverifieerd.
