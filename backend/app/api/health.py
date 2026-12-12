@@ -300,12 +300,22 @@ async def health(request: Request, deep: bool = False) -> dict[str, Any]:
     }
 
     # --- Optional services ---------------------------------------------------
+    thinking_meta = (
+        pipeline.llm.thinking_status()
+        if hasattr(pipeline.llm, "thinking_status")
+        else {
+            "thinking": s.deepseek_thinking,
+            "thinking_effective": s.deepseek_thinking,
+            "thinking_dropped": False,
+            "thinking_dropped_reason": None,
+        }
+    )
     deepseek_block: dict[str, Any] = {
         "configured": bool(s.deepseek_api_key),
         "mock": not pipeline.llm_is_real,
         "vision_model": s.deepseek_vision_model,
         "code_model": s.deepseek_code_model,
-        "thinking": s.deepseek_thinking,
+        **thinking_meta,
         "files_api": s.deepseek_use_files_api,
     }
     if deep and pipeline.llm_is_real:
@@ -313,7 +323,7 @@ async def health(request: Request, deep: bool = False) -> dict[str, Any]:
 
     if not pipeline.llm_is_real:
         ai_status = "mock"
-    elif deep and deepseek_block.get("reachable") is False:
+    elif (deep and deepseek_block.get("reachable") is False) or deepseek_block.get("thinking_dropped"):
         ai_status = "degraded"
     else:
         ai_status = "ok"

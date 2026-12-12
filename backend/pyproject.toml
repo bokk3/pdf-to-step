@@ -1,6 +1,6 @@
 [project]
 name = "chamfer-backend"
-version = "0.7.0"
+version = "0.8.0"
 description = "Chamfer — Local-first CAD, CAM, 3D-Print & Shopfloor QC platform (FastAPI + build123d + DeepSeek)"
 requires-python = ">=3.12,<3.13"
 dependencies = [

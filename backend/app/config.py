@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     )
     bridge_max_skew_s: int = Field(120, ge=10, le=600, description="Max clock skew (seconds) for X-Bridge-Ts")
     public_bridge_url: str = Field("", description="Public HTTPS URL served by the Cloudflare Worker gateway")
+    # Internal reverse proxy opt-in (Caddy / Traefik on private LAN/tailnet; empty by default)
+    chamfer_trusted_hosts: str = Field(
+        "",
+        description="Comma-separated exact hostnames trusted behind an internal reverse proxy (Cloudflare/X-Bridge headers still require HMAC)",
+    )
 
     @field_validator("host")
     @classmethod
@@ -138,6 +143,22 @@ class Settings(BaseSettings):
     @property
     def llm_enabled(self) -> bool:
         return bool(self.deepseek_api_key) and not self.deepseek_mock
+
+    @property
+    def trusted_hosts_set(self) -> frozenset[str]:
+        out: set[str] = set()
+        for raw in (self.chamfer_trusted_hosts or "").split(","):
+            h = raw.strip().lower()
+            if not h:
+                continue
+            if h.startswith("["):
+                end = h.find("]")
+                h = h[1:end] if end > 0 else h
+            else:
+                h = h.split(":", 1)[0]
+            if h:
+                out.add(h)
+        return frozenset(out)
 
 
 @lru_cache

@@ -55,6 +55,7 @@ interface Props {
   onSelectJob: (id: string) => void
   onUploaded: (id: string) => void
   onDelete: () => void
+  onCancel: () => void
   onRebuilt: (d: JobDetail) => void
   onReextract: () => void
   onReload: () => void
@@ -217,6 +218,15 @@ export default function MobileShell(p: Props) {
 
             <PipelineProgress job={job} events={p.events} live={p.live} iterations={job.iteration_logs} compact />
 
+            {p.running && (
+              <button
+                type="button"
+                className="btn w-full border-amber-700/70 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                onClick={p.onCancel}
+              >
+                ■ Job annuleren
+              </button>
+            )}
             <button className="btn btn-danger w-full" disabled={p.running} onClick={p.onDelete}>Job verwijderen</button>
           </div>
         )}
@@ -399,12 +409,14 @@ function Tile({ label, sub, value, tone, onClick }: { label: string; sub?: strin
 
 function StatusDot({ status, running }: { status: string; running: boolean }) {
   const cls = running ? 'animate-pulse bg-sky-400' : status === 'ready' ? 'bg-emerald-400' : status === 'failed' ? 'bg-rose-500'
+    : status === 'cancelled' ? 'bg-slate-500'
     : (status === 'awaiting_dimensions' || status === 'awaiting_step') ? 'bg-amber-400' : 'bg-slate-500'
   return <span className={`h-2 w-2 shrink-0 rounded-full ${cls}`} />
 }
 
 function StatusBadge({ status, running }: { status: string; running: boolean }) {
   const cls = running ? 'bg-sky-500/15 text-sky-200' : status === 'ready' ? 'bg-emerald-500/15 text-emerald-300'
+    : status === 'cancelled' ? 'bg-slate-700/60 text-slate-300'
     : (status === 'awaiting_dimensions' || status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'
   return <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-medium ${cls}`}>{STATUS_LABEL[status] ?? status}</span>
 }

@@ -22,6 +22,7 @@ export const STATUS_LABEL: Record<string, string> = {
   retrying: 'Zelfherstel',
   ready: 'Klaar',
   failed: 'Mislukt',
+  cancelled: 'Geannuleerd',
 }
 
 const LEVEL_CLS: Record<string, string> = { info: 'text-slate-300', warning: 'text-amber-300', error: 'text-rose-400' }
@@ -29,11 +30,16 @@ const LEVEL_CLS: Record<string, string> = { info: 'text-slate-300', warning: 'te
 type StepState = 'active' | 'complete' | 'done' | 'failed' | 'skipped' | 'pending'
 
 function stepStates(job: JobSummary, events: PipelineEvent[]): StepState[] {
-  const finished = job.status === 'ready' || job.status === 'failed'
+  const finished = job.status === 'ready' || job.status === 'failed' || job.status === 'cancelled'
   const activeIdx = STEPS.findIndex((s) => s.stage === job.status)
   const visited = new Set(events.map((e) => e.stage))
   return STEPS.map((s, i) => {
-    if (i === STEPS.length - 1) return job.status === 'ready' ? 'done' : job.status === 'failed' ? 'failed' : 'pending'
+    if (i === STEPS.length - 1) {
+      if (job.status === 'ready') return 'done'
+      if (job.status === 'failed') return 'failed'
+      if (job.status === 'cancelled') return 'skipped'
+      return 'pending'
+    }
     if (finished) return visited.has(s.stage) ? 'complete' : 'skipped'
     return i === activeIdx ? 'active' : visited.has(s.stage) ? 'complete' : 'pending'
   })
@@ -46,16 +52,21 @@ interface Props {
   iterations: IterationLog[]
   /** compact = vertical stepper + collapsible log (mobile) */
   compact?: boolean
+  /** collapsed = 1-line compact header bar on desktop (#15) */
+  collapsed?: boolean
+  onToggleCollapsed?: () => void
 }
 
-export default function PipelineProgress({ job, events, live, iterations, compact }: Props) {
+export default function PipelineProgress({ job, events, live, iterations, compact, collapsed = false, onToggleCollapsed }: Props) {
   const logRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
   }, [events.length])
 
   const states = stepStates(job, events)
-  const bar = job.status === 'failed' ? 'bg-rose-500' : job.status === 'ready' ? 'bg-emerald-500'
+  const bar = job.status === 'failed' ? 'bg-rose-500'
+    : job.status === 'cancelled' ? 'bg-slate-500'
+    : job.status === 'ready' ? 'bg-emerald-500'
     : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500' : 'bg-sky-500'
   const aiIterations = iterations.filter((i) => i.iteration !== 'operator')
 
@@ -105,6 +116,34 @@ export default function PipelineProgress({ job, events, live, iterations, compac
     )
   }
 
+  if (collapsed) {
+    return (
+      <section className="panel">
+        <div className="flex items-center gap-2.5 px-3 py-1.5 text-xs">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${live ? 'animate-pulse bg-emerald-400' : job.status === 'failed' ? 'bg-rose-500' : job.status === 'cancelled' ? 'bg-slate-500' : 'bg-emerald-400'}`} />
+          <span className="shrink-0 font-semibold uppercase tracking-wide text-slate-400">Pipeline</span>
+          <span className="shrink-0 text-slate-200">{STATUS_LABEL[job.status] ?? job.status}</span>
+          <div className="h-1.5 w-24 shrink-0 overflow-hidden rounded bg-slate-800">
+            <div className={`h-full transition-all duration-500 ${bar}`} style={{ width: `${Math.round(job.progress * 100)}%` }} />
+          </div>
+          {job.message && <span className="min-w-0 flex-1 truncate text-slate-400" title={job.message}>{job.message}</span>}
+          <span className="shrink-0 font-mono text-[11px] text-slate-500">{events.length} events</span>
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              title="Pipeline & logboek uitklappen"
+              aria-expanded={false}
+            >
+              ▾ Uitklappen
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className="panel">
       <div className="panel-title">
@@ -119,6 +158,17 @@ export default function PipelineProgress({ job, events, live, iterations, compac
             <span className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-emerald-400' : 'bg-slate-600'}`} />
             <span className="text-xs font-normal text-slate-500">{live ? 'live' : 'idle'}</span>
           </span>
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              className="rounded px-1.5 py-0.5 text-[11px] font-normal text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              title="Pipeline inklappen voor meer schermruimte"
+              aria-expanded={true}
+            >
+              ▴ Inklappen
+            </button>
+          )}
         </span>
       </div>
       <div className="space-y-2 p-3">
@@ -133,7 +183,9 @@ export default function PipelineProgress({ job, events, live, iterations, compac
               skipped: 'border-slate-800 text-slate-600 line-through',
               pending: 'border-slate-800 text-slate-500',
             }[state]
-            const label = i === STEPS.length - 1 && job.status === 'failed' ? 'Mislukt' : s.label
+            const label = i === STEPS.length - 1
+              ? (job.status === 'failed' ? 'Mislukt' : job.status === 'cancelled' ? 'Geannuleerd' : s.label)
+              : s.label
             return (
               <li key={s.stage} className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${cls}`}>
                 {state === 'active' && <span className="mr-1 inline-block animate-spin">◌</span>}

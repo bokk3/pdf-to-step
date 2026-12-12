@@ -16,6 +16,24 @@ While Chamfer is below `1.0.0`, **`0.MINOR.PATCH`** is used strictly:
 
 ---
 
+## [0.8.0] - 2026-12-12
+
+### Added
+- **Trusted Internal Reverse-Proxy Allowlist (`CHAMFER_TRUSTED_HOSTS`, #14):** Allow self-hosted Tailscale or LAN reverse proxies (Caddy, nginx, Traefik) to bypass Cloudflare HMAC without disabling fail-closed protection — Cloudflare (`CF-*`) and `X-Bridge-*` headers still always enforce HMAC.
+- **Cancel Running Pipeline Jobs (`POST /api/jobs/{id}/cancel`, #16):** Cleanly cancels in-flight AI extraction / CAD compilation tasks without deleting the job, introduces a distinct `cancelled` terminal state across backend & UI, and adds **Annuleren** / **■ Stop** controls in the desktop header, sidebar `JobList`, and mobile view.
+- **Collapsible Job Page Headers (`#15`):** Independent `localStorage`-persisted collapse toggles (`chamfer.ui.collapseStepper`, `chamfer.ui.collapsePipeline`, `chamfer.ui.collapseUpload`) shrink `ProcessFlow` into a 1-line breadcrumb bar, `PipelineProgress` into a compact 1-line status bar, and the sidebar upload dropzone so the 3D viewer, Spec Editor, and logs get maximum vertical height.
+- **LiteLLM `thinking` Passthrough & Degraded Health Visibility (`#18`):** Automatically retries `extra_body.thinking` with LiteLLM's `allowed_openai_params: ["thinking"]` before falling back; when a gateway still rejects `thinking`, logs a single warning, emits a warning event into the job's pipeline log, and marks `services.optional.deepseek_ai` as `degraded` with `thinking_effective` and `thinking_dropped_reason` in `/api/health` and `/health`.
+- **Platform Architecture Documentation (`#17`):** Documented `linux/amd64` vs experimental `linux/arm64` (`aarch64` OCCT/OCP wheel) support in `README.md` and `docs/DOCKER.md`.
+
+### Security
+- **Loopback-Only `Tailscale-User-*` Header Trust (`#14`):** `get_current_user` now honors `Tailscale-User-Login` / `Tailscale-User-Name` identity headers only when requests arrive from loopback (`127.0.0.1` / `::1`, e.g. `tailscale serve`), preventing identity spoofing from direct tailnet peers.
+
+### Fixed
+- **Fail-Fast Native CAD Worker Crashes (`BrokenProcessPool`, #17):** Captures dead worker exit codes / POSIX signals (e.g. `SIGSEGV`) and host architecture before recreating the process pool, retries the compile once on a fresh pool, and aborts cleanly with `native_crash=True` instead of wasting multi-minute LLM self-heal (`correct_spec`) retries on an OCCT native crash.
+- **Dynamic Health Version Test:** `test_health_api.py` now reads `get_version()` from `VERSION` instead of hardcoding a release string.
+
+---
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

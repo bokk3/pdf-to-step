@@ -15,6 +15,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+function Write-Utf8NoBom([string]$Path, [string]$Content) {
+    [System.IO.File]::WriteAllText($Path, $Content, $Utf8NoBom)
+}
 $VersionFile = Join-Path $Root "VERSION"
 $Current = (Get-Content -Raw -Encoding UTF8 $VersionFile).Trim()
 
@@ -38,12 +42,11 @@ switch ($Target.ToLowerInvariant()) {
 Write-Host "Bumping Chamfer: $Current -> $Next" -ForegroundColor Cyan
 
 # 1. Root VERSION
-Set-Content -Path $VersionFile -Value $Next -Encoding UTF8
+Write-Utf8NoBom $VersionFile "$Next`n"
 
 # 2. backend/pyproject.toml
 $pyproj = Join-Path $Root "backend\pyproject.toml"
-(Get-Content -Raw -Encoding UTF8 $pyproj) -replace '(?m)^version = "[^"]+"', "version = `"$Next`"" |
-    Set-Content -NoNewline -Path $pyproj -Encoding UTF8
+Write-Utf8NoBom $pyproj ((Get-Content -Raw -Encoding UTF8 $pyproj) -replace '(?m)^version = "[^"]+"', "version = `"$Next`"")
 
 # 3. JSON manifests
 foreach ($rel in @(
@@ -54,29 +57,27 @@ foreach ($rel in @(
 )) {
     $p = Join-Path $Root $rel
     if (Test-Path $p) {
-        (Get-Content -Raw -Encoding UTF8 $p) -replace '(?m)^(\s*"version"\s*:\s*)"[^"]+"', "`$1`"$Next`"" |
-            Set-Content -NoNewline -Path $p -Encoding UTF8
+        Write-Utf8NoBom $p ((Get-Content -Raw -Encoding UTF8 $p) -replace '(?m)^(\s*"version"\s*:\s*)"[^"]+"', "`$1`"$Next`"")
     }
 }
 
 # 4. Dockerfile default build-arg
 $df = Join-Path $Root "Dockerfile"
-(Get-Content -Raw -Encoding UTF8 $df) -replace '(?m)^ARG CHAMFER_VERSION=.*$', "ARG CHAMFER_VERSION=$Next" |
-    Set-Content -NoNewline -Path $df -Encoding UTF8
+Write-Utf8NoBom $df ((Get-Content -Raw -Encoding UTF8 $df) -replace '(?m)^ARG CHAMFER_VERSION=.*$', "ARG CHAMFER_VERSION=$Next")
 
 # 5. README release badge
 $readme = Join-Path $Root "README.md"
-(Get-Content -Raw -Encoding UTF8 $readme) -replace 'release-v\d+\.\d+\.\d+-1d2024', "release-v$Next-1d2024" `
-    -replace 'alt="Release v\d+\.\d+\.\d+"', "alt=`"Release v$Next`"" |
-    Set-Content -NoNewline -Path $readme -Encoding UTF8
+$readmeText = (Get-Content -Raw -Encoding UTF8 $readme) -replace 'release-v\d+\.\d+\.\d+-1d2024', "release-v$Next-1d2024" `
+    -replace 'alt="Release v\d+\.\d+\.\d+"', "alt=`"Release v$Next`""
+Write-Utf8NoBom $readme $readmeText
 
 # 6. Stamp CHANGELOG.md [Unreleased] -> [Next] - YYYY-MM-DD (if not already present)
 $cl = Join-Path $Root "CHANGELOG.md"
 $clText = Get-Content -Raw -Encoding UTF8 $cl
 $today = Get-Date -Format "yyyy-MM-dd"
 if ($clText -notmatch [regex]::Escape("## [$Next]")) {
-    $clText = $clText -replace "## \[Unreleased\]\r?\n", "## [Unreleased]`r`n`r`n---`r`n`r`n## [$Next] - $today`r`n"
-    Set-Content -NoNewline -Path $cl -Encoding UTF8 -Value $clText
+    $clText = $clText -replace "## \[Unreleased\]\r?\n", "## [Unreleased]`n`n---`n`n## [$Next] - $today`n"
+    Write-Utf8NoBom $cl $clText
 }
 
 Write-Host "Updated all manifests to v$Next." -ForegroundColor Green

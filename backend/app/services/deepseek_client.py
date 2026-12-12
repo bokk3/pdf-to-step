@@ -188,11 +188,20 @@ class LLMTrace:
     """Raw exchanges, persisted per job under llm/ for traceability."""
 
     calls: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    on_warning: Any = None  # optional callable(msg: str) -> None | Awaitable[None]
 
     def add(self, kind: str, model: str, request_summary: str, response_text: str, error: str | None = None,
             meta: dict[str, Any] | None = None):
         self.calls.append({"kind": kind, "model": model, "request": request_summary[:4000],
                            "response": response_text[:30000], "error": error, "meta": meta})
+
+    async def warn(self, msg: str) -> None:
+        self.warnings.append(msg)
+        if self.on_warning is not None:
+            res = self.on_warning(msg)
+            if asyncio.iscoroutine(res):
+                await res
 
 
 class EmptyResponse(RuntimeError):
@@ -319,8 +328,26 @@ class DeepSeekClient:
         self.client = AsyncOpenAI(api_key=settings.deepseek_api_key, base_url=settings.deepseek_base_url,
                                   timeout=settings.deepseek_timeout_s, max_retries=2)
         self._thinking_ok = True
+        self._thinking_litellm_passthrough = False
+        self._thinking_dropped_reason: str | None = None
+        self._thinking_warned = False
         self._max_tokens = settings.deepseek_max_tokens
         self._files_ok = settings.deepseek_use_files_api
+
+    def thinking_status(self) -> dict[str, Any]:
+        req = self.s.deepseek_thinking
+        if not self._thinking_ok:
+            eff = "dropped (provider rejected)"
+        elif self._thinking_litellm_passthrough and req != "default":
+            eff = f"{req} (via allowed_openai_params)"
+        else:
+            eff = req
+        return {
+            "thinking": req,
+            "thinking_effective": eff,
+            "thinking_dropped": not self._thinking_ok,
+            "thinking_dropped_reason": self._thinking_dropped_reason,
+        }
 
     # -- images: Files API with base64 fallback ---------------------------------
     @staticmethod
@@ -406,18 +433,43 @@ class DeepSeekClient:
         kwargs: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": self._max_tokens,
                                   "response_format": {"type": "json_object"}}
         if thinking != "default" and self._thinking_ok:
-            kwargs["extra_body"] = {"thinking": {"type": thinking}}
+            eb: dict[str, Any] = {"thinking": {"type": thinking}}
+            if self._thinking_litellm_passthrough:
+                eb["allowed_openai_params"] = ["thinking"]
+            kwargs["extra_body"] = eb
         summary = _summarise(messages)
         resp = None
-        for _ in range(6):  # degrade gracefully on unsupported parameters
+        tried_litellm_passthrough = self._thinking_litellm_passthrough
+        for _ in range(7):  # degrade gracefully on unsupported parameters
             try:
                 resp = await self.client.chat.completions.create(**kwargs)
+                if tried_litellm_passthrough and "extra_body" in kwargs and not self._thinking_litellm_passthrough:
+                    self._thinking_litellm_passthrough = True
+                    log.info("Gateway accepted `thinking` via LiteLLM allowed_openai_params passthrough.")
                 break
             except BadRequestError as exc:
                 msg = str(exc).lower()
                 if "extra_body" in kwargs and "think" in msg:
+                    if not tried_litellm_passthrough:
+                        tried_litellm_passthrough = True
+                        kwargs["extra_body"] = {
+                            "thinking": {"type": thinking},
+                            "allowed_openai_params": ["thinking"],
+                        }
+                        continue
                     self._thinking_ok = False
+                    self._thinking_litellm_passthrough = False
+                    reason = str(exc).strip()[:300]
+                    self._thinking_dropped_reason = reason
                     kwargs.pop("extra_body")
+                    warn_msg = (
+                        f"Thinking-parameter ('{thinking}') geweigerd door LLM-gateway en uitgeschakeld "
+                        f"voor deze sessie (model valt terug op standaardgedrag): {reason}"
+                    )
+                    if not self._thinking_warned:
+                        self._thinking_warned = True
+                        log.warning("%s", warn_msg)
+                    await trace.warn(warn_msg)
                 elif "max_tokens" in msg and kwargs["max_tokens"] > 4096:
                     self._max_tokens = kwargs["max_tokens"] = kwargs["max_tokens"] // 2
                 elif "response_format" in kwargs and "response_format" in msg:

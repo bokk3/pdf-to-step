@@ -24,7 +24,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import platform
 import shutil
+import signal
 import time
 import traceback
 import uuid
@@ -41,11 +43,41 @@ from app.services.deepseek_client import ExtractionImage, LLMClient, LLMTrace, M
 log = logging.getLogger(__name__)
 
 STAGES = ("queued", "parsing_pdf", "extracting_features", "awaiting_dimensions", "awaiting_step",
-          "compiling_cad", "verifying", "retrying", "ready", "failed")
-TERMINAL = ("ready", "failed", "awaiting_dimensions", "awaiting_step")  # paused states: await PATCH /spec or attach-step
+          "compiling_cad", "verifying", "retrying", "ready", "failed", "cancelled")
+TERMINAL = ("ready", "failed", "cancelled", "awaiting_dimensions", "awaiting_step")  # paused states: await PATCH /spec or attach-step
 DRAWING_FILES = ("drawing.pdf", "drawing.svg", "drawing.dxf", "drawing.json")
 SHOP_FILES = ("setup_sheet.pdf", "cam_colors.json")  # v1.5
 CURRENT_FILES = ("model.step", "preview.glb", "ortho_check.png", "dfm_report.json") + DRAWING_FILES + SHOP_FILES
+
+
+class CADWorkerCrashError(RuntimeError):
+    """Raised when the isolated OCCT/build123d ProcessPool worker dies natively (e.g. SIGSEGV on aarch64)."""
+
+    def __init__(self, message: str, *, arch: str = "", exit_codes: list[str] | None = None):
+        super().__init__(message)
+        self.arch = arch or platform.machine()
+        self.exit_codes = exit_codes or []
+
+
+def _inspect_broken_pool(pool: Any) -> list[str]:
+    """Best-effort extraction of dead worker exit codes / POSIX signals before recreating a broken pool."""
+    procs = getattr(pool, "_processes", None)
+    if not isinstance(procs, dict):
+        return []
+    out: list[str] = []
+    for pid, proc in list(procs.items()):
+        code = getattr(proc, "exitcode", None)
+        if code is None or code == 0:
+            continue
+        if code < 0:
+            try:
+                sig_name = signal.Signals(-code).name
+            except ValueError:
+                sig_name = f"SIG{-code}"
+            out.append(f"pid={pid} {sig_name} (exitcode {code})")
+        else:
+            out.append(f"pid={pid} exitcode={code}")
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -322,6 +354,7 @@ class Pipeline:
         self.render_executor = executor_factory(1) if executor_factory else None
         self._tasks: dict[str, asyncio.Task] = {}
         self._bg: set[asyncio.Task] = set()
+        self._cancelled: set[str] = set()
         # v1.5 batches: at most MAX_CONCURRENT_JOBS child pipelines at once (RAM/CPU of OCCT + DeepSeek)
         self.batch_slots = asyncio.Semaphore(settings.max_concurrent_jobs)
         self.batch_active = 0
@@ -389,6 +422,8 @@ class Pipeline:
     # -- events ----------------------------------------------------------------
     async def emit(self, job_id: str, stage: str, message: str, progress: float | None = None,
                    level: str = "info", data: dict | None = None, set_status: bool = True) -> None:
+        if stage != "cancelled" and job_id in self._cancelled:
+            raise asyncio.CancelledError()
         log.info("[%s] %s: %s", job_id, stage, message)
         await self.store.add_event(job_id, stage, message, level=level, progress=progress, data=data)
         if set_status:
@@ -405,14 +440,21 @@ class Pipeline:
         loop = asyncio.get_running_loop()
         try:
             return await loop.run_in_executor(pool, fn, *args)
-        except BrokenProcessPool:
-            log.error("CAD worker pool broke (native crash?); recreating it")
+        except BrokenProcessPool as exc:
+            arch = platform.machine()
+            exit_codes = _inspect_broken_pool(pool)
+            detail = ", ".join(exit_codes) if exit_codes else "onbekende exitcode"
+            log.error("CAD worker pool broke on %s (%s); recreating it: %s", arch, detail, exc)
             if self._executor_factory:
                 if render:
                     self.render_executor = self._executor_factory(1)
                 else:
                     self.executor = self._executor_factory()
-            raise
+            raise CADWorkerCrashError(
+                f"CAD-worker gecrasht op {arch} ({detail}): {exc}",
+                arch=arch,
+                exit_codes=exit_codes,
+            ) from exc
 
     def warmup(self) -> None:
         if self.executor is None:
@@ -438,14 +480,32 @@ class Pipeline:
     async def _cad(self, job_id: str, version: int, spec: PartSpec, render: bool,
                    from_upload: bool = False) -> dict[str, Any]:
         src = str(self.job_dir(job_id) / "original.step") if from_upload else self.step_source(job_id)
-        try:
-            return await self._run_pool(cad_build, str(self.job_dir(job_id)), version, spec.model_dump_json(),
-                                        self.s.model_dump(mode="json"), render, src)
-        except Exception as exc:  # noqa: BLE001
-            return {"fatal": f"CAD-worker gecrasht: {type(exc).__name__}: {exc}"}
+        args = (str(self.job_dir(job_id)), version, spec.model_dump_json(),
+                self.s.model_dump(mode="json"), render, src)
+        for attempt in range(2):
+            try:
+                return await self._run_pool(cad_build, *args)
+            except CADWorkerCrashError as exc:
+                if attempt == 0:
+                    log.warning("[%s] Native CAD-worker crash op poging 1 (%s); eenmalige herpoging op nieuwe pool",
+                                job_id, exc)
+                    continue
+                return {
+                    "fatal": (
+                        f"{exc} — native OCCT/build123d-kernel crashte tweemaal op {exc.arch} "
+                        f"(geen AI-herpoging; zie docs/DOCKER.md voor platformondersteuning)"
+                    ),
+                    "native_crash": True,
+                    "arch": exc.arch,
+                    "exit_codes": exc.exit_codes,
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {"fatal": f"CAD-worker gecrasht: {type(exc).__name__}: {exc}"}
+        return {"fatal": "CAD-worker gecrasht", "native_crash": True}
 
     # -- task management -------------------------------------------------------------
     def _spawn(self, job_id: str, coro) -> asyncio.Task:
+        self._cancelled.discard(job_id)
         task = asyncio.create_task(coro, name=f"job-{job_id}")
         self._tasks[job_id] = task
         task.add_done_callback(lambda t: self._tasks.pop(job_id, None) if self._tasks.get(job_id) is t else None)
@@ -458,6 +518,23 @@ class Pipeline:
 
     def has_background(self, job_id: str) -> bool:
         return any(t.get_name() == f"bg-{job_id}" and not t.done() for t in self._bg)
+
+    async def cancel_job(self, job_id: str, reason: str = "Geannuleerd door gebruiker") -> dict[str, Any]:
+        """Cancel an active or queued job cleanly and mark it ``cancelled`` (distinct from ``failed``)."""
+        self._cancelled.add(job_id)
+        task = self._tasks.get(job_id)
+        if task is not None and not task.done():
+            task.cancel()
+        for bg in list(self._bg):
+            if bg.get_name() == f"bg-{job_id}" and not bg.done():
+                bg.cancel()
+        await self._cancel(job_id, reason)
+        if task is not None and not task.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=1.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):  # noqa: BLE001
+                pass
+        return {"job_id": job_id, "status": "cancelled"}
 
     async def shutdown(self) -> None:
         for t in list(self._tasks.values()) + list(self._bg):
@@ -522,17 +599,22 @@ class Pipeline:
     # ================================================================================
 
     async def _guard(self, job_id: str, make_flow: Callable[[LLMTrace], Any]) -> None:
-        trace = LLMTrace()
+        async def _on_warn(msg: str) -> None:
+            if job_id not in self._cancelled:
+                await self.emit(job_id, "extracting_features", msg, None, level="warning", set_status=False)
+
+        trace = LLMTrace(on_warning=_on_warn)
         try:
             await make_flow(trace)
         except asyncio.CancelledError:
-            await self._fail(job_id, "geannuleerd")
+            await self._cancel(job_id, "Geannuleerd door gebruiker")
             raise
         except Exception as exc:  # noqa: BLE001
             log.exception("job %s failed", job_id)
             await self._fail(job_id, f"{type(exc).__name__}: {exc}", traceback.format_exc(limit=10))
         finally:
             self._save_trace(job_id, trace)
+            self._cancelled.discard(job_id)
 
     async def _upload_flow(self, job_id: str, filename: str, trace: LLMTrace, force_2_5d: bool = False) -> None:
         from app.schemas.dual_input import ComplexityVerdict
@@ -784,6 +866,8 @@ class Pipeline:
         critic_report = None
 
         for it in range(1, attempts + 1):
+            if job_id in self._cancelled:
+                raise asyncio.CancelledError()
             t0 = time.monotonic()
             base = 0.35 + 0.55 * (it - 1) / attempts
             entry: dict[str, Any] = {"iteration": it, "version": version}
@@ -804,6 +888,19 @@ class Pipeline:
             entry.update(gate_passed=not errors, errors=errors, timings=result.get("timings"))
             if not errors:
                 best = (version, result)
+
+            if result.get("native_crash"):
+                entry["action"] = "native_crash_abort"
+                entry["native_crash"] = True
+                entry["duration_s"] = round(time.monotonic() - t0, 2)
+                self._log_iteration(job_id, entry)
+                await self.emit(
+                    job_id, "verifying",
+                    "Afgebroken na herhaalde native CAD-kernelcrash (AI-correctielus overgeslagen om kosten/tijd te besparen).",
+                    base + 0.1, level="error", set_status=False,
+                    data={"native_crash": True, "arch": result.get("arch"), "exit_codes": result.get("exit_codes")},
+                )
+                break
 
             action = None
             if errors:
@@ -1072,6 +1169,13 @@ class Pipeline:
     async def _fail(self, job_id: str, message: str, tb: str | None = None) -> None:
         await self.store.update_job(job_id, error=message[:4000])
         await self.emit(job_id, "failed", message[:1000], 1.0, level="error", data={"traceback": tb} if tb else None)
+
+    async def _cancel(self, job_id: str, message: str = "Geannuleerd door gebruiker") -> None:
+        existing = await self.store.get_job(job_id)
+        if existing and existing.get("status") == "cancelled":
+            return
+        await self.store.update_job(job_id, error=None)
+        await self.emit(job_id, "cancelled", message[:1000], 1.0, level="warning")
 
     def _save_trace(self, job_id: str, trace: LLMTrace) -> None:
         if not trace.calls:

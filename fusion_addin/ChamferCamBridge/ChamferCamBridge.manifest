@@ -6,7 +6,7 @@
   "description": {
     "": "Chamfer CAM bridge: pulls CAM tasks from the local Chamfer server, builds setups and operations, generates toolpaths, saves .f3d and posts Heidenhain / ISO NC."
   },
-  "version": "0.7.0",
+  "version": "0.8.0",
   "runOnStartup": false,
   "supportedOS": "windows|mac",
   "editEnabled": true

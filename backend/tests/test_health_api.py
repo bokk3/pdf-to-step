@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.version import get_version
+
 
 def test_health_reports_required_and_optional_services(client_factory):
     with client_factory() as client:
@@ -10,7 +12,7 @@ def test_health_reports_required_and_optional_services(client_factory):
         body = r.json()
 
         assert body["status"] == "ok"
-        assert body["version"] == "0.7.0"
+        assert body["version"] == get_version()
         assert body["deep"] is False
         assert body["runtime"]["environment"] in ("native", "docker")
         assert body["runtime"]["uptime_s"] >= 0

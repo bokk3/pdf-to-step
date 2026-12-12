@@ -76,6 +76,9 @@ export interface Health {
     vision_model: string
     code_model: string
     thinking: string
+    thinking_effective?: string
+    thinking_dropped?: boolean
+    thinking_dropped_reason?: string | null
     files_api: boolean
     reachable?: boolean
     error?: string
@@ -122,6 +125,8 @@ export const api = {
   listJobs: () => request<JobSummary[]>('/api/jobs'),
   getJob: (id: string, version?: number | null) =>
     request<JobDetail>(`/api/jobs/${id}${version ? `?version=${version}` : ''}`),
+  cancelJob: (id: string) =>
+    request<{ job_id: string; status: string; already_cancelled?: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   deleteJob: (id: string) => request<void>(`/api/jobs/${id}`, { method: 'DELETE' }),
   /** PDF -> vision pipeline; DXF / STEP -> deterministic intake; STL/3MF -> mesh intake; image -> smart intake. */
   upload: (file: File, kind: UploadKind = 'pdf', manufacturingMode: 'cnc' | 'fdm_print' = 'cnc') => {

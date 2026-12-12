@@ -120,6 +120,31 @@ export default function App() {
     try { localStorage.setItem('pts.jobTab', t) } catch { /* private mode */ }
   }
   const [showLog, setShowLog] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [collapseStepper, setCollapseStepperState] = useState<boolean>(() => {
+    try { return localStorage.getItem('chamfer.ui.collapseStepper') === '1' } catch { return false }
+  })
+  const [collapsePipeline, setCollapsePipelineState] = useState<boolean>(() => {
+    try { return localStorage.getItem('chamfer.ui.collapsePipeline') === '1' } catch { return false }
+  })
+  const [collapseUpload, setCollapseUploadState] = useState<boolean>(() => {
+    try { return localStorage.getItem('chamfer.ui.collapseUpload') === '1' } catch { return false }
+  })
+  const toggleCollapseStepper = () => setCollapseStepperState((prev) => {
+    const next = !prev
+    try { localStorage.setItem('chamfer.ui.collapseStepper', next ? '1' : '0') } catch { /* ignore */ }
+    return next
+  })
+  const toggleCollapsePipeline = () => setCollapsePipelineState((prev) => {
+    const next = !prev
+    try { localStorage.setItem('chamfer.ui.collapsePipeline', next ? '1' : '0') } catch { /* ignore */ }
+    return next
+  })
+  const toggleCollapseUpload = () => setCollapseUploadState((prev) => {
+    const next = !prev
+    try { localStorage.setItem('chamfer.ui.collapseUpload', next ? '1' : '0') } catch { /* ignore */ }
+    return next
+  })
   const [newModal, setNewModal] = useState<'dual' | 'turn' | null>(null)
 
   const loadJobs = useCallback(() => api.listJobs().then(setJobs).catch(() => undefined), [])
@@ -260,6 +285,19 @@ export default function App() {
     setJobId(null)
     void loadJobs()
   }
+  const onCancel = async (targetId?: string) => {
+    const id = targetId ?? job?.job_id
+    if (!id) return
+    setCancelling(true)
+    try {
+      await api.cancelJob(id)
+      await Promise.all([loadJob(), loadJobs()])
+    } catch {
+      /* ignore if already finished */
+    } finally {
+      setCancelling(false)
+    }
+  }
 
   if (mobile) {
     return (
@@ -269,6 +307,7 @@ export default function App() {
         selectedFeature={selectedFeature} setSelectedFeature={setSelectedFeature}
         orthoUrl={bust(art['ortho_check.png'])} bboxMax={bboxMax} floorZ={g?.bbox_min_mm[2] ?? 0}
         onSelectJob={selectJob} onUploaded={onUploaded} onDelete={() => void onDelete()}
+        onCancel={() => void onCancel()}
         onRebuilt={onRebuilt} onReextract={onReextract} onReload={() => void loadJob()}
         renderTick={renderTick} pdfUrl={pdfUrl} sourceToggle={sourceToggle} onDrawing={onDrawing}
       />
@@ -363,25 +402,38 @@ export default function App() {
                 3D-Printen
               </button>
             </div>
+            <button
+              type="button"
+              onClick={toggleCollapseUpload}
+              className="rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              title={collapseUpload ? 'Uploadvak tonen' : 'Uploadvak inklappen voor langere projectlijst'}
+              aria-expanded={!collapseUpload}
+            >
+              {collapseUpload ? '▾ Upload' : '▴'}
+            </button>
           </div>
-          <UploadDropzone onUploaded={onUploaded} showBlank={false} defaultMode={defaultMode} />
-          <Menu label="+ Nieuw onderdeel" align="left" title="Zonder tekening beginnen, of een STEP / draaiwerk inlezen">
-            <MenuLabel>Zonder AI</MenuLabel>
-            <button className="btn" onClick={() => {
-              void api.blankJob({ manufacturing_mode: defaultMode } as Parameters<typeof api.blankJob>[0]).then((r) => {
-                try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
-                setTab('spec')
-                onUploaded(r.job_id)
-              })
-            }}>Leeg onderdeel (2D-schetsbord)</button>
-            <a className="btn" href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates') }}>Uit een sjabloon</a>
-            <a className="btn" href="/families" onClick={(e) => { e.preventDefault(); navigate('/families') }}>Productfamilie</a>
-            <MenuLabel>Andere invoer</MenuLabel>
-            <button className="btn" onClick={() => setNewModal('dual')}>STEP + PDF (klant-3D)</button>
-            <button className="btn" onClick={() => setNewModal('turn')}>Draaiwerk / turn-mill</button>
-          </Menu>
+          {!collapseUpload && (
+            <>
+              <UploadDropzone onUploaded={onUploaded} showBlank={false} defaultMode={defaultMode} />
+              <Menu label="+ Nieuw onderdeel" align="left" title="Zonder tekening beginnen, of een STEP / draaiwerk inlezen">
+                <MenuLabel>Zonder AI</MenuLabel>
+                <button className="btn" onClick={() => {
+                  void api.blankJob({ manufacturing_mode: defaultMode } as Parameters<typeof api.blankJob>[0]).then((r) => {
+                    try { localStorage.setItem('pts.sketchpad', '1') } catch { /* private mode */ }
+                    setTab('spec')
+                    onUploaded(r.job_id)
+                  })
+                }}>Leeg onderdeel (2D-schetsbord)</button>
+                <a className="btn" href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates') }}>Uit een sjabloon</a>
+                <a className="btn" href="/families" onClick={(e) => { e.preventDefault(); navigate('/families') }}>Productfamilie</a>
+                <MenuLabel>Andere invoer</MenuLabel>
+                <button className="btn" onClick={() => setNewModal('dual')}>STEP + PDF (klant-3D)</button>
+                <button className="btn" onClick={() => setNewModal('turn')}>Draaiwerk / turn-mill</button>
+              </Menu>
+            </>
+          )}
           <div className="mt-1 min-h-0 flex-1">
-            <JobList jobs={jobs} selectedId={jobId} onSelect={selectJob} />
+            <JobList jobs={jobs} selectedId={jobId} onSelect={selectJob} onCancel={(id) => void onCancel(id)} />
           </div>
         </aside>
 
@@ -399,7 +451,7 @@ export default function App() {
               {/* job header: identity, version, the 3 everyday actions; everything else under "Acties" */}
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
                 <h2 className="max-w-[40ch] truncate text-base font-semibold text-slate-100" title={job.filename}>{job.filename}</h2>
-                <span className={`rounded px-1.5 py-0.5 text-xs ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
+                <span className={`rounded px-1.5 py-0.5 text-xs ${running ? 'bg-sky-500/15 text-sky-200' : job.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : job.status === 'cancelled' ? 'bg-slate-700/60 text-slate-300' : (job.status === 'awaiting_dimensions' || job.status === 'awaiting_step') ? 'bg-amber-500/15 text-amber-200' : 'bg-rose-500/15 text-rose-300'}`}>
                   {STATUS_LABEL[job.status] ?? job.status}
                 </span>
                 {mode === 'dual_input' && <span className="rounded border border-indigo-700/70 bg-indigo-500/15 px-1.5 py-0.5 text-xs text-indigo-200">STEP+PDF</span>}
@@ -427,6 +479,17 @@ export default function App() {
                   </button>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                  {running && (
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => void onCancel()}
+                      className="btn border-amber-700/70 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                      title="Lopende pipeline-job annuleren zonder te verwijderen"
+                    >
+                      {cancelling ? 'Annuleren…' : '■ Annuleren'}
+                    </button>
+                  )}
                   {classic && job.versions.length > 0 && (
                     <select className="sel-input" aria-label="Versie" value={viewVersion ?? ''} onChange={(e) => setViewVersion(e.target.value === '' ? null : Number(e.target.value))}>
                       <option value="">actueel (v{job.current_version})</option>
@@ -479,14 +542,27 @@ export default function App() {
                 <ComplexityGatekeeperBanner job={job} onReload={() => { setEpoch((e) => e + 1); void loadJob(); void loadJobs() }} />
                 <MissingDimensionsModal job={job} onRebuilt={onRebuilt} onReextract={onReextract} />
                 {job.step_import && <StepImportNote complete={job.step_import.complete} />}
-                <ProcessFlow job={job} events={events} onNavigate={(t) => {
-                  if (tabs.find((x) => x.key === t && x.enabled)) setTab(t)
-                }} />
-                {running || failed || showLog ? (
-                  <PipelineProgress job={job} events={events} live={live} iterations={job.iteration_logs} />
+                <ProcessFlow
+                  job={job}
+                  events={events}
+                  collapsed={collapseStepper}
+                  onToggleCollapsed={toggleCollapseStepper}
+                  onNavigate={(t) => {
+                    if (tabs.find((x) => x.key === t && x.enabled)) setTab(t)
+                  }}
+                />
+                {running || failed || job.status === 'cancelled' || showLog ? (
+                  <PipelineProgress
+                    job={job}
+                    events={events}
+                    live={live}
+                    iterations={job.iteration_logs}
+                    collapsed={collapsePipeline}
+                    onToggleCollapsed={toggleCollapsePipeline}
+                  />
                 ) : (
                   <button className="flex w-full items-center gap-2 rounded-md border border-slate-800 bg-slate-900/60 px-3 py-1.5 text-left text-xs text-slate-400 hover:bg-slate-800/60"
-                    onClick={() => setShowLog(true)} title="Pipeline-log tonen">
+                    onClick={() => { setShowLog(true); if (collapsePipeline) toggleCollapsePipeline() }} title="Pipeline-log tonen">
                     <span className="h-2 w-2 rounded-full bg-emerald-400" />
                     {job.message ?? 'Klaar'}
                     <span className="ml-auto text-slate-500">log ▸</span>

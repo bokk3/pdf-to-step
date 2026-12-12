@@ -87,6 +87,9 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
             app.state.webhook_dispatcher.start()
         log.info("DeepSeek: %s | data dir: %s", "enabled" if settings.llm_enabled else "MOCK (no API key)",
                  settings.data_dir)
+        if settings.trusted_hosts_set:
+            log.info("Trusted internal proxy hosts (CHAMFER_TRUSTED_HOSTS): %s",
+                     ", ".join(sorted(settings.trusted_hosts_set)))
         try:
             yield
         finally:

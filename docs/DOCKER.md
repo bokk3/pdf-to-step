@@ -81,6 +81,11 @@ Vanuit een standaard Docker bridge-netwerk bereikt de container direct alle LAN-
   ```bash
   tailscale serve --bg 8620
   ```
+  Draai je Chamfer achter een eigen Tailscale-domein of interne reverse proxy (Caddy/nginx/Traefik) zonder Cloudflare Tunnel? Voeg je hostnaam toe aan `CHAMFER_TRUSTED_HOSTS` in `.env`, bijvoorbeeld:
+  ```dotenv
+  CHAMFER_TRUSTED_HOSTS=chamfer.tail1234.ts.net,chamfer.lan
+  ```
+  Cloudflare-headers (`CF-*`) en `X-Bridge-*` forceren altijd fail-closed HMAC-authenticatie, ook als een host in `CHAMFER_TRUSTED_HOSTS` staat. `Tailscale-User-*` identity headers worden uitsluitend geaccepteerd vanaf loopback (`127.0.0.1` / `::1`, zoals `tailscale serve`).
 - **Cloudflare Tunnel sidecar (optioneel Compose-profiel):**
   Zet `CLOUDFLARE_TUNNEL_TOKEN` en `BRIDGE_SHARED_SECRET` in `.env` en start met:
   ```bash
@@ -110,3 +115,10 @@ tar -czf chamfer-backup-$(date +%Y%m%d).tar.gz data/
 git pull
 docker compose up -d --build
 ```
+
+---
+
+## 8. Platform- en architectuurondersteuning (`amd64` vs `arm64`)
+
+- **`linux/amd64` (x86_64) & Windows x64:** volledig getest en aanbevolen voor productie (inclusief `ghcr.io/bokk3/chamfer:latest`).
+- **`linux/arm64` (`aarch64`):** experimenteel. Upstream `cadquery-ocp` (OpenCASCADE / OCCT) Python-wheels kunnen op sommige `aarch64`-omgevingen crashen met een native segfault (`BrokenProcessPool`). Chamfer vangt dit vanaf `v0.8.0` veilig af (eenmalige herpoging op een nieuwe worker-pool, daarna directe foutmelding met exitcode/signaal zonder herhaalde AI-calls), maar voor betrouwbare CAD-compilatie raden we een **`linux/amd64`** host aan (of Docker `platform: linux/amd64` met Rosetta/binfmt op Apple Silicon).

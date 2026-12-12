@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/bokk3/Chamfer/actions/workflows/ci.yml"><img src="https://github.com/bokk3/Chamfer/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/bokk3/Chamfer/pkgs/container/chamfer"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fbokk3%2Fchamfer-13767c?logo=docker&logoColor=white" alt="GHCR Docker Image"></a>
-  <a href="https://github.com/bokk3/Chamfer/releases"><img src="https://img.shields.io/badge/release-v0.7.0-1d2024" alt="Release v0.7.0"></a>
+  <a href="https://github.com/bokk3/Chamfer/releases"><img src="https://img.shields.io/badge/release-v0.8.0-1d2024" alt="Release v0.8.0"></a>
   <img src="https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/react-19-61dafb?logo=react&logoColor=1d2024" alt="React 19">
 </p>
@@ -44,6 +44,8 @@ Open **http://127.0.0.1:8620** in your browser.
 | **Live-Reload Development** | `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` | Mounts `./backend/app` with `uvicorn --reload` |
 
 > **Full Docker & Remote Access Guide:** [docs/DOCKER.md](docs/DOCKER.md) · **Fusion 360 Add-In (`ChamferCamBridge`):** run `.\fusion_addin\install_addin.ps1` on Windows ([README](fusion_addin/ChamferCamBridge/README.md)).
+>
+> **Platform note:** Prebuilt container images (`ghcr.io/bokk3/chamfer`) and the native OCCT/`build123d` kernel are tested on **`linux/amd64`** (and native Windows x64). **`linux/arm64` (`aarch64`)** is currently experimental due to upstream `cadquery-ocp` / OCCT wheel stability (see [#17](https://github.com/bokk3/Chamfer/issues/17)).
 
 ---
 

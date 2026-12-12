@@ -10,6 +10,7 @@ For local development (without Tailscale headers), falls back to
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 from pathlib import Path
@@ -72,9 +73,21 @@ def _load_roles(settings: Settings) -> tuple[dict[str, Role], Role] | None:
     return mapping, default_role
 
 
-def resolve_user(headers, settings: Settings | None = None) -> TailscaleUser:
+def _is_loopback_client(client_host: str | None) -> bool:
+    """Only trust Tailscale-User-* headers when arriving from loopback (Tailscale Serve) or Starlette TestClient."""
+    if not client_host or client_host in ("testclient", "localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(client_host).is_loopback
+    except ValueError:
+        return False
+
+
+def resolve_user(headers, settings: Settings | None = None, *, trust_tailscale_headers: bool = True) -> TailscaleUser:
     """Resolve the current user from request headers + optional ``data/roles.json``."""
     settings = settings or get_settings()
+    if not trust_tailscale_headers:
+        return TailscaleUser(login="local-user", name="local-user", role="engineer", via_tailscale=False)
     login = (headers.get("Tailscale-User-Login") or headers.get("tailscale-user-login") or "").strip()
     name = (headers.get("Tailscale-User-Name") or headers.get("tailscale-user-name") or "").strip()
 
@@ -96,7 +109,8 @@ async def get_current_user(request: Request) -> TailscaleUser:
     if isinstance(bridge_user, TailscaleUser):
         return bridge_user
     settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
-    return resolve_user(request.headers, settings)
+    client_host = request.client.host if request.client else None
+    return resolve_user(request.headers, settings, trust_tailscale_headers=_is_loopback_client(client_host))
 
 
 def require_roles(*allowed: Role):

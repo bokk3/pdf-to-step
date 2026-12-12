@@ -65,7 +65,16 @@ function summarizeItem(key: string, item: ServiceHealthItem): string {
     const ms = typeof item.ms === 'number' ? ` · compile ${item.ms} ms` : ''
     return `build123d ${item.build123d ?? '?'} · OCP ${item.ocp ?? '?'} · ${item.workers ?? 1} workers${ms}`
   }
-  if (key === 'deepseek_ai') return item.mock ? 'Offline mock-modus' : `${item.vision_model} / ${item.code_model}`
+  if (key === 'deepseek_ai') {
+    if (item.mock) return 'Offline mock-modus'
+    const base = `${item.vision_model} / ${item.code_model}`
+    const eff = item.thinking_effective ? ` · thinking: ${item.thinking_effective}` : ''
+    if (item.thinking_dropped) {
+      const why = item.thinking_dropped_reason ? ` (${item.thinking_dropped_reason})` : ''
+      return `${base}${eff}${why}`
+    }
+    return `${base}${eff}`
+  }
   if (key === 'fusion_bridge') {
     return item.online
       ? `Online (${item.version ?? 'Fusion'} op ${item.hostname ?? '?'})`

@@ -175,6 +175,18 @@ async def get_job(request: Request, job_id: str, version: int | None = None) -> 
     return _detail(pipeline, job, version)
 
 
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_job(request: Request, job_id: str) -> dict[str, Any]:
+    """Cancel a running or queued pipeline job cleanly without deleting it."""
+    job = await _require_job(request, job_id)
+    pipeline = _pipeline(request)
+    if job["status"] == "cancelled":
+        return {"job_id": job_id, "status": "cancelled", "already_cancelled": True}
+    if not pipeline.is_running(job_id) and job["status"] in TERMINAL:
+        raise HTTPException(409, f"Job is al afgerond (status: {job['status']})")
+    return await pipeline.cancel_job(job_id)
+
+
 @router.delete("/jobs/{job_id}", status_code=204)
 async def delete_job(request: Request, job_id: str) -> None:
     await _require_job(request, job_id)

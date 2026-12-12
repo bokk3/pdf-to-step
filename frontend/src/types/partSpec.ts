@@ -387,7 +387,8 @@ export type JobStatus =
   | 'retrying'
   | 'ready'
   | 'failed'
-export const TERMINAL: JobStatus[] = ['ready', 'failed', 'awaiting_dimensions', 'awaiting_step']
+  | 'cancelled'
+export const TERMINAL: JobStatus[] = ['ready', 'failed', 'cancelled', 'awaiting_dimensions', 'awaiting_step']
 
 export type ComplexityVerdict = 'PRISMATIC_OK' | 'WARN_COMPLEX' | 'BLOCK_REQUIRES_STEP'
 export interface ComplexityReport {

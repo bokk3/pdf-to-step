@@ -37,7 +37,7 @@ RUN uv venv /app/backend/.venv \
 # =============================================================================
 FROM python:3.12-slim-bookworm AS runtime
 
-ARG CHAMFER_VERSION=0.7.0
+ARG CHAMFER_VERSION=0.8.0
 
 LABEL org.opencontainers.image.title="Chamfer" \
       org.opencontainers.image.version="${CHAMFER_VERSION}" \

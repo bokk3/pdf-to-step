@@ -36,10 +36,12 @@ function lastTask(tasks: CAMTaskRecord[]): CAMTaskRecord | null {
 
 const iso = (s?: string | null) => (s ? Date.parse(s) / 1000 : undefined)
 
-export default function ProcessFlow({ job, events, onNavigate }: {
+export default function ProcessFlow({ job, events, onNavigate, collapsed = false, onToggleCollapsed }: {
   job: JobSummary
   events: PipelineEvent[]
   onNavigate?: (tab: Tab) => void
+  collapsed?: boolean
+  onToggleCollapsed?: () => void
 }) {
   const [tasks, setTasks] = useState<CAMTaskRecord[]>([])
   const [printRuns, setPrintRuns] = useState<PrintRunRecord[]>([])
@@ -79,6 +81,7 @@ export default function ProcessFlow({ job, events, onNavigate }: {
   const nodes = useMemo<FlowNode[]>(() => {
     const st = job.status
     const failed = st === 'failed'
+    const cancelled = st === 'cancelled'
     const lastStage = events.length ? events[events.length - 1].stage : ''
 
     if (isPrint) {
@@ -90,8 +93,8 @@ export default function ProcessFlow({ job, events, onNavigate }: {
           key: 'in',
           label: isMesh ? 'Mesh inlezen' : 'Model inlezen',
           icon: '📦',
-          state: failed ? 'failed' : ready ? 'done' : 'active',
-          sub: isMesh ? 'STL / 3MF (geen AI)' : 'PDF / STEP → 3D',
+          state: failed ? 'failed' : cancelled ? 'skipped' : ready ? 'done' : 'active',
+          sub: cancelled ? 'geannuleerd' : isMesh ? 'STL / 3MF (geen AI)' : 'PDF / STEP → 3D',
           tab: 'drawing',
         },
         {
@@ -129,8 +132,8 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     }
 
     const order = [READ_STAGES, SPEC_STAGES, CAD_STAGES, CHECK_STAGES]
-    const curIdx = st === 'ready' ? 4 : order.findIndex((g) => g.includes(failed ? lastStage : st))
-    const failIdx = failed ? Math.max(0, order.findIndex((g) => g.includes(lastStage))) : -1
+    const curIdx = st === 'ready' ? 4 : order.findIndex((g) => g.includes(failed || cancelled ? lastStage : st))
+    const stopIdx = (failed || cancelled) ? Math.max(0, order.findIndex((g) => g.includes(lastStage))) : -1
     const isStep = (job.input_mode ?? '').includes('step') || /\.ste?p$/i.test(job.filename)
     const pre = [
       { key: 'read', label: isStep ? 'STEP inlezen' : 'Tekening lezen', icon: '📄', stages: READ_STAGES, tab: 'drawing' as Tab,
@@ -141,13 +144,15 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     ]
     const out: FlowNode[] = pre.map((p, i) => {
       let state: NodeState = 'pending'
-      if (failed) state = i < failIdx ? 'done' : i === failIdx ? 'failed' : 'pending'
+      if (failed) state = i < stopIdx ? 'done' : i === stopIdx ? 'failed' : 'pending'
+      else if (cancelled) state = i < stopIdx ? 'done' : i === stopIdx ? 'skipped' : 'pending'
       else if (curIdx > i || curIdx === -1 && st === 'ready') state = 'done'
       else if (curIdx === i) state = st === 'awaiting_dimensions' || st === 'awaiting_step' ? 'waiting' : 'active'
       const started = firstTs(events, p.stages)
       const next = pre[i + 1] ? firstTs(events, pre[i + 1].stages) : firstTs(events, ['ready'])
       let sub = p.sub
-      if (state === 'waiting') sub = st === 'awaiting_step' ? 'wacht op STEP' : 'wacht op maten'
+      if (cancelled && i === stopIdx) sub = 'geannuleerd'
+      else if (state === 'waiting') sub = st === 'awaiting_step' ? 'wacht op STEP' : 'wacht op maten'
       if (p.key === 'check' && state === 'done' && job.dfm) sub = `${job.dfm.errors} fout · ${job.dfm.warnings} waarsch.`
       return { key: p.key, label: p.label, icon: p.icon, state, sub, started, ended: state === 'done' ? next : undefined, tab: p.tab }
     })
@@ -200,8 +205,61 @@ export default function ProcessFlow({ job, events, onNavigate }: {
     return out
   }, [job, events, task, progress, isPrint, printRuns])
 
+  const activeNode =
+    nodes.find((n) => n.state === 'active' || n.state === 'failed' || n.state === 'waiting' || n.state === 'warn')
+    ?? [...nodes].reverse().find((n) => n.state === 'done')
+    ?? nodes[0]
+
+  if (collapsed) {
+    return (
+      <section className="panel overflow-hidden" aria-label="Procesflow (ingeklapt)">
+        <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
+          <span className="shrink-0 font-semibold uppercase tracking-wide text-slate-400">Procesflow</span>
+          <ol className="scroll-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {nodes.map((n, i) => (
+              <li key={n.key} className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => n.tab && onNavigate?.(n.tab)}
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition hover:bg-slate-800/70 ${LABEL[n.state]}`}
+                  title={`${n.label}: ${n.sub}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${MINI_DOT[n.state]}`} />
+                  <span className={n.key === activeNode?.key ? 'font-semibold' : ''}>{n.label}</span>
+                </button>
+                {i < nodes.length - 1 && <span className="text-slate-600" aria-hidden>›</span>}
+              </li>
+            ))}
+          </ol>
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              title="Procesflow uitklappen"
+              aria-expanded={false}
+            >
+              ▾ Uitklappen
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
-    <section className="panel overflow-hidden" aria-label="Procesflow">
+    <section className="panel relative overflow-hidden" aria-label="Procesflow">
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          className="absolute top-1.5 right-2 z-10 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+          title="Procesflow inklappen voor meer schermruimte"
+          aria-expanded={true}
+        >
+          ▴ Inklappen
+        </button>
+      )}
       <ol className="scroll-thin flex items-stretch gap-0 overflow-x-auto px-3 py-3">
         {nodes.map((n, i) => (
           <li key={n.key} className="flex min-w-[118px] flex-1 items-start">
@@ -232,6 +290,11 @@ export default function ProcessFlow({ job, events, onNavigate }: {
 const LABEL: Record<NodeState, string> = {
   pending: 'text-slate-500', active: 'text-sky-200', waiting: 'text-amber-200', done: 'text-emerald-200',
   warn: 'text-amber-200', failed: 'text-rose-200', skipped: 'text-slate-400',
+}
+
+const MINI_DOT: Record<NodeState, string> = {
+  pending: 'bg-slate-600', active: 'bg-sky-400 animate-pulse', waiting: 'bg-amber-400', done: 'bg-emerald-400',
+  warn: 'bg-amber-400', failed: 'bg-rose-500', skipped: 'bg-slate-500',
 }
 
 function Dot({ state, icon, progress }: { state: NodeState; icon: string; progress?: number }) {

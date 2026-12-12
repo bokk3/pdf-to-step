@@ -52,13 +52,19 @@ def _extract_hostname(host_header: str) -> str:
     return h.split(":", 1)[0]
 
 
-def is_external_bridge_request(headers: Headers) -> bool:
-    """Return True when a request came through Cloudflare / public bridge (not direct local or Tailscale)."""
+def is_external_bridge_request(
+    headers: Headers,
+    trusted_hosts: frozenset[str] = frozenset(),
+) -> bool:
+    """Return True when a request came through Cloudflare / public bridge (not direct local, Tailscale, or trusted host).
+
+    Cloudflare (``CF-*``) or ``X-Bridge-*`` headers ALWAYS force HMAC verification, even for listed trusted hosts.
+    """
     for key in _BRIDGE_TRIGGER_HEADERS:
         if headers.get(key):
             return True
     hostname = _extract_hostname(headers.get("host") or "")
-    if hostname in _LOCAL_HOSTS or hostname.endswith(".ts.net"):
+    if hostname in _LOCAL_HOSTS or hostname.endswith(".ts.net") or (hostname and hostname in trusted_hosts):
         return False
     return True
 
@@ -131,17 +137,17 @@ class BridgeAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = Headers(scope=scope)
-        if not is_external_bridge_request(headers):
-            await self.app(scope, receive, send)
-            return
-
         app_obj = scope.get("app")
         settings: Settings = (
             getattr(getattr(app_obj, "state", None), "settings", None)
             or self._fallback_settings
             or get_settings()
         )
+
+        headers = Headers(scope=scope)
+        if not is_external_bridge_request(headers, settings.trusted_hosts_set):
+            await self.app(scope, receive, send)
+            return
 
         raw_path = scope.get("raw_path")
         path = raw_path.decode("latin-1") if isinstance(raw_path, (bytes, bytearray)) and raw_path else scope.get("path", "/")
