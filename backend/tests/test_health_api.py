@@ -42,6 +42,7 @@ def test_health_reports_required_and_optional_services(client_factory):
         assert opt["deepseek_ai"]["status"] == "mock"
         assert opt["fusion_bridge"]["status"] == "offline"
         assert opt["fem_solver"]["status"] in ("ok", "fallback")
+        assert opt["printer_fleet"]["status"] != "error"
 
         # Never leak secrets in health payload
         raw_text = r.text.lower()

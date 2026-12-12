@@ -207,7 +207,7 @@ async def _check_printer_fleet(s: Settings, store: JobStore, deep: bool) -> dict
 
         lib = load_printers(s)
         total = len(lib.profiles)
-        networked = [p for p in lib.profiles if p.control_protocol != "none" and p.control_host]
+        networked = [p for p in lib.profiles if p.network_protocol != "none" and p.network_url]
         res: dict[str, Any] = {
             "status": "ok" if networked else ("unconfigured" if total == 0 else "manual_only"),
             "required": False,
