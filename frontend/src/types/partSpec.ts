@@ -103,6 +103,8 @@ interface FeatureBase {
   source_note?: string | null
   top_edge?: FeatureEdgeBreak | null
   ui_dimension_mode?: string | null
+  /** v7.0: feature already exists in incoming pre-cut blank (keep in CAD, skip in CAM/DFM/QC) */
+  existing_in_blank?: boolean
 }
 
 interface Positioned extends FeatureBase {
@@ -177,7 +179,7 @@ export interface Slot extends FeatureBase, Cut {
   width: number
 }
 
-export type GrooveSectionType = 'rectangular' | 't_slot' | 'dovetail' | 'semicircle' | 'v_groove'
+export type GrooveSectionType = 'rectangular' | 't_slot' | 'dovetail' | 'trapezoid' | 'semicircle' | 'v_groove'
 export type GroovePathType = 'line' | 'circle' | 'polyline'
 
 export interface ProfileGroove extends FeatureBase {
@@ -190,6 +192,8 @@ export interface ProfileGroove extends FeatureBase {
   base_width?: number | null
   neck_depth?: number | null
   dovetail_angle_deg?: number
+  /** v7.0: downward-narrowing wall draft angle from vertical for 'trapezoid' seal grooves (e.g. 24°) */
+  wall_angle_deg?: number
   start_x?: number | null
   start_y?: number | null
   end_x?: number | null
@@ -322,6 +326,8 @@ export interface PartSpec {
   features: Feature[]
   edge_treatments: EdgeTreatment[]
   process_attributes?: ProcessAttribute[]
+  /** v7.0: part is machined from a pre-cut standard blank (e.g. DIN flange); CAM skips facing & outer contour */
+  rework_blank_mode?: boolean
   requires_complex_3d_fallback: boolean
   ambiguities: string[]
 }

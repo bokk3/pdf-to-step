@@ -13,6 +13,7 @@ Each version has its own contract document; this file tracks what is built. Stat
 | v6.0a–c | [ARCHITECTUUR_FILOSOFIE_V6.md](docs/ARCHITECTUUR_FILOSOFIE_V6.md) | Laag-0 PMI-procesattributen, generieke `ProfileGroove` + DIN-presets, `involute_gear_spline` + Lewis-FEM + `M_dk`/`W_k` QC | ✅ |
 | v6.1–v6.3 | [README.md](README.md) · [DOCKER.md](docs/DOCKER.md) | Chamfer rebrand, vector-first, 3D-print + `/printers` Fleet Manager, balfrees + 3D vise fixture, 3+2/5-as Voxel NC & live browser-sim (Heidenhain + ISO), Docker | ✅ |
 | v6.5 | [ARCHITECTUUR_FILOSOFIE_V6.md](docs/ARCHITECTUUR_FILOSOFIE_V6.md) | Closed-loop werkplaats-kalibratie: QC-drift/Cpk & echte machinetijden → SOP-recepten & Calculatie v2 | ✅ |
+| v7.0 | [ROADMAP.md](ROADMAP.md) | Praktijk-productie: automatische foto-deskew & belichting, bestaand halffabricaat (rework), `24°` trapezium-groef, M14/M16/M20 gereedschap & DIN EN 1092-1 flenssjabloon | ✅ |
 
 Versions are built in order: v1.1 is finished (all phases) before v1.5 starts, because v1.5 lists v1.1 as its
 prerequisite. `SPEC_V1_5_CAM_SHOPFLOOR.md` and the v2.0 spec refer to the v1.1 contract as `DRAWING_ENGINE_SPEC.md`;
@@ -166,3 +167,13 @@ before activating a new prompt version; tune the built-in templates to the works
 - ✅ **Ingebouwde 3D-Printer Fleet Manager (`/printers`):** live polling & bediening voor **Moonraker/Klipper**, **OctoPrint**, **PrusaLink** en **Bambu Lab LAN-mode** (FTPS 990 + MQTT 8883), geproxiede webcam-snapshots en printwachtrij met verplichte *"Bed leeg?"*-veiligheidsgate (`HTTP 409`).
 - ✅ **Docker-stack ([docs/DOCKER.md](docs/DOCKER.md)):** 3-stage `Dockerfile` + `docker-compose.yml` (loopback-only op `127.0.0.1:8620`, persistent `./data`, optionele `INSTALL_FEM`/`INSTALL_SLICER`/`INSTALL_FREECAD` en `cloudflared` tunnel-profiel).
 - ✅ **Praktijkvalidatie op 3 echte productiefoto's (`1621 0593 00`, `1830 0912 14`, `1621 6331 00`):** circulaire `profile_groove` afdichtgroeven, NL-werkplaatstaal (`Brandplaat Xmm`, `STC Ø..`), en grote-boring DFM-interpolatie (`mill_reach`) geverifieerd.
+
+## v7.0 — Praktijk-productie werkplaatsverbeteringen (december 2026)
+
+- ✅ **Automatische foto-preprocessing (CamScanner-stijl, `photo_preprocess.py`):** detecteert automatisch telefoonfoto's t.o.v. digitale CAD-screenshots (digitale screenshots blijven onaangeroerd), voert EXIF-rotatie, vel-perspectiefcorrectie (met `2,5%` veiligheidsmarge) en kleurbehoudende schaduw-/belichtingsnormalisatie uit vóór Vision-extractie in `POST /api/jobs/from-image` (bewaart ruwe foto als `original_image_raw.*`).
+- ✅ **Bestaand halffabricaat / bijbewerken-modus (`rework_blank_mode` + `existing_in_blank`):** `PartSpec` en Spec Editor ondersteunen bestaande halffabricaten (bv. standaard DIN-flenzen of voorgebrande platen): 3D CAD behoudt de volledige geometrie, terwijl de **7-staps CAM SOP**, **DFM gereedschapscheck** en **EN ISO 286 QC** het vlakfrezen, de buitencontour en alle `REF`-features overslaan en enkel de nieuwe bijbewerkingen (zoals `2× M16`) programmeren en meten.
+- ✅ **`24°` Trapezium-afdichtgroef, zwaar metrisch gereedschap & DIN EN 1092-1 sjabloon:**
+  - `ProfileGroove` ondersteunt `section_type="trapezoid"` + `wall_angle_deg` (naar beneden versmallende O-ring/afdichtgroef zonder ondersnijding, met `SEAL_TRAP_24` preset in Spec Editor en `SEAL GROOVE` callout op 2D-tekening).
+  - `tools.json` uitgebreid met `M14` (`T18`/`T44`), `M16` (`T19`/`T45`), `M20` (`T38`/`T46`) spiraaltappen & kernboren + `VHM 4-Flute Staal Ø16` (`T47`).
+  - Nieuw ingebouwd parametrisch sjabloon `din_flange_en1092` (`DN50–DN200`, `PN10/PN16`) met optionele halffabricaat-modus en extra draadgaten op de steekcirkel.
+- ⏳ **ERP / Werkbon-koppeling** (bewust uitgesteld naar later).

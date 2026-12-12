@@ -1,0 +1,104 @@
+{
+  "schema_version": "1.0",
+  "template_id": "din_flange_en1092",
+  "name": "DIN / EN 1092-1 Flat Flange (PN10/PN16)",
+  "name_nl": "Vlakke flens EN 1092-1 (DN50–DN200)",
+  "category": "flanges",
+  "description": "Standard EN 1092-1 Type 01 flat plate flange (DN50 to DN200, PN10/PN16) with optional rework-blank mode and extra tapped holes on the bolt circle.",
+  "parameters": [
+    { "key": "dn", "label": "Nominal Size (DN)", "label_nl": "Nominale maat (DN)", "type": "enum", "options": ["DN50", "DN65", "DN80", "DN100", "DN125", "DN150", "DN200"], "default": "DN150" },
+    { "key": "pn", "label": "Pressure Rating", "label_nl": "Drukklasse (PN)", "type": "enum", "options": ["PN10", "PN16"], "default": "PN10" },
+    { "key": "thickness_override", "label": "Thickness Override (0 = EN std)", "label_nl": "Dikte aanpassen (0 = norm)", "type": "number", "default": 0.0, "min": 0.0, "max": 60.0, "step": 1.0, "unit": "mm" },
+    { "key": "bore_override", "label": "Center Bore Override (0 = EN std)", "label_nl": "Doorlaat aanpassen (0 = norm)", "type": "number", "default": 0.0, "min": 0.0, "max": 260.0, "step": 0.5, "unit": "mm" },
+    { "key": "rework_blank_mode", "label": "Existing Blank (Rework Only)", "label_nl": "Bestaand halffabricaat (alleen bijbewerken)", "type": "boolean", "default": true },
+    { "key": "rework_tap_count", "label": "Extra Rework Tapped Holes", "label_nl": "Aantal extra draadgaten op STC", "type": "integer", "default": 2, "min": 0, "max": 8, "step": 1 },
+    { "key": "rework_tap_thread", "label": "Rework Thread Size", "label_nl": "Schroefdraad bijbewerking", "type": "enum", "options": ["M8", "M10", "M12", "M14", "M16", "M20"], "default": "M16" },
+    { "key": "rework_start_angle_deg", "label": "Rework Hole Start Angle (°)", "label_nl": "Starthoek extra gaten (°)", "type": "number", "default": 67.5, "min": 0.0, "max": 360.0, "step": 0.5, "unit": "°" },
+    { "key": "material", "label": "Material", "label_nl": "Materiaal", "type": "enum", "options": ["S235JR", "S355J2", "RVS 304", "RVS 316L"], "default": "S235JR" }
+  ],
+  "constraints": [
+    {
+      "expr": "thickness_override == 0 or thickness_override >= 6.0",
+      "error_en": "Custom flange thickness must be at least 6 mm (or 0 for EN 1092-1 standard).",
+      "error_nl": "Aangepaste flensdikte moet minimaal 6 mm zijn (of 0 voor EN 1092-1 standaard)."
+    },
+    {
+      "expr": "bore_override == 0 or bore_override < (125.0 if dn == 'DN50' else 145.0 if dn == 'DN65' else 160.0 if dn == 'DN80' else 180.0 if dn == 'DN100' else 210.0 if dn == 'DN125' else 240.0 if dn == 'DN150' else 295.0) - 28.0",
+      "error_en": "Custom center bore is too large for the selected DN bolt circle.",
+      "error_nl": "Aangepaste doorlaat is te groot voor de boutcirkel van deze DN-maat."
+    }
+  ],
+  "part_spec_blueprint": {
+    "schema_version": "2.0",
+    "part_name": "{{ 'Vlakke_Flens_' + dn + '_' + pn }}",
+    "material": "{{ material }}",
+    "general_tolerance": "ISO 2768-mK",
+    "rework_blank_mode": "{{ rework_blank_mode }}",
+    "stock": {
+      "length_x": "{{ 165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0 }}",
+      "width_y": "{{ 165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0 }}",
+      "thickness_z": "{{ thickness_override if thickness_override > 0 else (18.0 if dn in ('DN50', 'DN65') else 20.0 if dn in ('DN80', 'DN100') else 22.0 if dn in ('DN125', 'DN150') else 24.0) }}",
+      "confidence": 1.0
+    },
+    "outer_profile": {
+      "type": "rounded_rectangle",
+      "corner_radius": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 - 0.01 }}",
+      "confidence": 1.0
+    },
+    "features": [
+      {
+        "id": "center_bore",
+        "type": "hole",
+        "face": "top",
+        "center_x": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "center_y": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "diameter": "{{ bore_override if bore_override > 0 else (61.5 if dn == 'DN50' else 77.5 if dn == 'DN65' else 90.5 if dn == 'DN80' else 116.0 if dn == 'DN100' else 141.5 if dn == 'DN125' else 170.5 if dn == 'DN150' else 221.5) }}",
+        "through_all": true,
+        "existing_in_blank": "{{ rework_blank_mode }}",
+        "source_note": "{{ 'EN 1092-1 ' + dn + ' ' + pn + ' center bore' }}",
+        "confidence": 1.0
+      }
+    ],
+    "edge_treatments": [],
+    "patterns": [
+      {
+        "kind": "polar_pattern",
+        "id_prefix": "din_bolt",
+        "count": "{{ 4 if dn in ('DN50', 'DN65') else (12 if dn == 'DN200' and pn == 'PN16' else 8) }}",
+        "center_x": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "center_y": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "radius": "{{ (125.0 if dn == 'DN50' else 145.0 if dn == 'DN65' else 160.0 if dn == 'DN80' else 180.0 if dn == 'DN100' else 210.0 if dn == 'DN125' else 240.0 if dn == 'DN150' else 295.0) / 2.0 }}",
+        "start_angle_deg": 0.0,
+        "feature_template": {
+          "type": "hole",
+          "face": "top",
+          "diameter": "{{ 22.0 if dn in ('DN150', 'DN200') else 18.0 }}",
+          "through_all": true,
+          "existing_in_blank": "{{ rework_blank_mode }}",
+          "source_note": "{{ 'EN 1092-1 ' + dn + ' ' + pn + ' bolt circle' }}",
+          "confidence": 1.0
+        }
+      },
+      {
+        "when": "{{ rework_tap_count > 0 }}",
+        "kind": "polar_pattern",
+        "id_prefix": "rework_tap",
+        "count": "{{ rework_tap_count }}",
+        "center_x": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "center_y": "{{ (165.0 if dn == 'DN50' else 185.0 if dn == 'DN65' else 200.0 if dn == 'DN80' else 220.0 if dn == 'DN100' else 250.0 if dn == 'DN125' else 285.0 if dn == 'DN150' else 340.0) / 2.0 }}",
+        "radius": "{{ (125.0 if dn == 'DN50' else 145.0 if dn == 'DN65' else 160.0 if dn == 'DN80' else 180.0 if dn == 'DN100' else 210.0 if dn == 'DN125' else 240.0 if dn == 'DN150' else 295.0) / 2.0 }}",
+        "start_angle_deg": "{{ rework_start_angle_deg }}",
+        "feature_template": {
+          "type": "hole",
+          "face": "top",
+          "diameter": "{{ 8.0 if rework_tap_thread == 'M8' else 10.0 if rework_tap_thread == 'M10' else 12.0 if rework_tap_thread == 'M12' else 14.0 if rework_tap_thread == 'M14' else 16.0 if rework_tap_thread == 'M16' else 20.0 }}",
+          "thread": "{{ rework_tap_thread }}",
+          "through_all": true,
+          "existing_in_blank": false,
+          "source_note": "{{ 'Bijbewerking ' + rework_tap_thread + ' op STC' }}",
+          "confidence": 1.0
+        }
+      }
+    ]
+  }
+}

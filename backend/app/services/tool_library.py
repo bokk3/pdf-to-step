@@ -560,18 +560,21 @@ class _Checker:
         (x0, y0, z0), (x1, y1, z1) = spec.stock_bbox()
         thick = z1 - z0
         faces = self.of({"face_mill"})
-        if faces:
-            self.ok("stock", "face", max(faces, key=lambda t: t.diameter_mm), "Bovenvlak (datum Z0) vlakfrezen.")
         mills = self.of(ENDMILLS)
-        contour = [t for t in mills if t.flute_length_mm >= thick + 0.5]
-        if contour:
-            t = max(contour, key=lambda t: t.diameter_mm)
-            self.ok("outer_profile", "contour", t, f"Buitencontour (hoogte {_fmt(thick)} mm) met Ø{_fmt(t.diameter_mm)}.")
-        elif mills:
-            t = max(mills, key=lambda t: t.flute_length_mm)
-            self.ok("outer_profile", "contour", t, f"Buitencontour {_fmt(thick)} mm hoger dan de snijlengte "
-                                                   f"({_fmt(t.flute_length_mm)} mm): in twee opspanningen.", status="info")
+        if not spec.rework_blank_mode:
+            if faces:
+                self.ok("stock", "face", max(faces, key=lambda t: t.diameter_mm), "Bovenvlak (datum Z0) vlakfrezen.")
+            contour = [t for t in mills if t.flute_length_mm >= thick + 0.5]
+            if contour:
+                t = max(contour, key=lambda t: t.diameter_mm)
+                self.ok("outer_profile", "contour", t, f"Buitencontour (hoogte {_fmt(thick)} mm) met Ø{_fmt(t.diameter_mm)}.")
+            elif mills:
+                t = max(mills, key=lambda t: t.flute_length_mm)
+                self.ok("outer_profile", "contour", t, f"Buitencontour {_fmt(thick)} mm hoger dan de snijlengte "
+                                                       f"({_fmt(t.flute_length_mm)} mm): in twee opspanningen.", status="info")
         for f in spec.features:
+            if getattr(f, "existing_in_blank", False):
+                continue
             if isinstance(f, Hole):
                 self.hole(f)
             elif isinstance(f, PocketRect):

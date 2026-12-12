@@ -221,6 +221,10 @@ class _FeatureBase(_Model):
         max_length=48,
         description="v6.0a: non-geometric drawing/editor dimensioning preference (ignored by CAD compiler)",
     )
+    existing_in_blank: bool = Field(
+        default=False,
+        description="v7.0: feature already exists in the pre-cut blank/flange (skip in CAM SOP, DFM tool checks & rework QC)",
+    )
 
 
 class _Positioned(_FeatureBase):
@@ -494,15 +498,15 @@ class Slot(_FeatureBase, _Cut):
         return math.hypot(self.end_x - self.start_x, self.end_y - self.start_y)
 
 
-GrooveSectionType = Literal["rectangular", "t_slot", "dovetail", "semicircle", "v_groove"]
+GrooveSectionType = Literal["rectangular", "t_slot", "dovetail", "trapezoid", "semicircle", "v_groove"]
 GroovePathType = Literal["line", "circle", "polyline"]
 
 
 class ProfileGroove(_FeatureBase):
-    """v6.0b Layer-2 generic groove primitive (Principle 4): 2D cross-section swept/revolved along a path.
+    """v6.0b / v7.0 Layer-2 generic groove primitive (Principle 4): 2D cross-section swept/revolved along a path.
 
-    Covers DIN 6885 keyways, DIN 650 T-slots, 45°/60° dovetails, O-ring face grooves, DIN 471/472 retaining
-    ring grooves, lubrication grooves, and DIN 509/76 undercuts without feature explosion.
+    Covers DIN 6885 keyways, DIN 650 T-slots, 45°/60° dovetails, 24° trapezoidal O-ring/seal face grooves,
+    DIN 471/472 retaining ring grooves, lubrication grooves, and DIN 509/76 undercuts without feature explosion.
     """
 
     type: Literal["profile_groove"] = "profile_groove"
@@ -511,10 +515,11 @@ class ProfileGroove(_FeatureBase):
     standard_preset: str | None = Field(default=None, max_length=64, description="e.g. 'DIN650_M10', 'DIN6885_D25'")
     width: Pos = Field(description="top/neck opening width (mm)")
     depth: Pos = Field(description="total groove depth from face (mm)")
-    # Undercut section parameters (t_slot / dovetail)
+    # Undercut / tapered section parameters (t_slot / dovetail / trapezoid)
     base_width: float | None = Field(default=None, gt=0, description="t_slot: wider bottom cavity width (mm)")
     neck_depth: float | None = Field(default=None, gt=0, description="t_slot: top narrow neck height (mm)")
     dovetail_angle_deg: float = Field(default=60.0, ge=25.0, le=85.0, description="dovetail included flank angle (°)")
+    wall_angle_deg: float = Field(default=24.0, ge=1.0, le=60.0, description="trapezoid: inward draft angle from vertical (°)")
     # Path geometry (face local coordinates)
     start_x: float | None = None
     start_y: float | None = None
@@ -729,6 +734,10 @@ class PartSpec(_Model):
     process_attributes: list[ProcessAttribute] = Field(
         default_factory=list,
         description="v6.0a Layer-0 PMI / process attributes (grinding, heat treatment, EDM, anodizing, engraving)",
+    )
+    rework_blank_mode: bool = Field(
+        default=False,
+        description="v7.0: pre-cut standard blank/flange rework mode (skip facing, outer perimeter & existing_in_blank features)",
     )
     requires_complex_3d_fallback: bool = False
     ambiguities: list[str] = Field(default_factory=list)

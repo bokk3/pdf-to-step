@@ -144,6 +144,8 @@ def build_qc_plan(spec: PartSpec, *, job_id: str, version: int) -> QCInspectionP
 
     # 1. Critical fits & threads first (most important on the shopfloor)
     for feat in spec.features:
+        if getattr(feat, "existing_in_blank", False):
+            continue
         if isinstance(feat, Hole):
             qty = len(feat.positions())
             if feat.thread:
@@ -231,6 +233,8 @@ def build_qc_plan(spec: PartSpec, *, job_id: str, version: int) -> QCInspectionP
 
     # 3. Pockets, slots & bosses (key widths / diameters / depths)
     for feat in spec.features:
+        if getattr(feat, "existing_in_blank", False):
+            continue
         if isinstance(feat, PocketRect):
             qty = len(feat.positions())
             for lbl, val, kind in (

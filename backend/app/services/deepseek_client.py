@@ -92,21 +92,26 @@ PARTSPEC CONVENTIONS (mandatory):
 - boss_rect / boss_circle: raised extrusion of height out of the face.
   step_cut: open edge cut-out / shoulder = box x_min..x_max, y_min..y_max (face coords, may extend past the
   stock edge) removed to depth.
-- profile_groove (v6.0b — O-ring grooves, seal grooves, T-slots, dovetails, oil grooves, keyways):
+- profile_groove (v6.0b / v7.0 — O-ring grooves, seal grooves, T-slots, dovetails, oil grooves, keyways):
   {type "profile_groove", face "top"|"bottom"|..., path_type "circle"|"line"|"polyline",
-   section_type "rectangular"|"t_slot"|"dovetail"|"semicircle"|"v_groove",
+   section_type "rectangular"|"t_slot"|"dovetail"|"trapezoid"|"semicircle"|"v_groove",
    width (top opening width mm), depth (cut depth INTO the face mm),
    center_x + center_y + radius (mean radius = (OD+ID)/4 for circular O-ring/seal grooves),
    OR start_x + start_y + end_x + end_y (for line), OR points_2d [[x,y],...] (for polyline);
-   optional dovetail_angle_deg (e.g. 60 or 66 deg from floor),
+   optional dovetail_angle_deg (undercut widening downward, e.g. 60 deg from floor),
+   wall_angle_deg (trapezoid narrowing downward from vertical, e.g. 24 deg for angled O-ring seal grooves),
    base_width + neck_depth (for t_slot)}.
   CRITICAL for circular O-ring / seal grooves (e.g. Detail B showing hatching on BOTH sides of a recessed groove
   between Ø_inner and Ø_outer): model them as a recessed `profile_groove` cut INTO the flat plate face
   (keeping `stock.thickness_z` equal to the plate thickness, e.g. "Brandplaat 12mm" -> thickness_z = 12.0),
   NOT as a raised boss sticking above the plate!
-- Dutch / European workshop drawing terms: "Brandplaat Xmm" = flame-cut plate blank of total thickness X mm;
-  "STC ØD" = steekcirkel (bolt circle diameter D -> radius D/2); dimensions in parentheses "(Ø285)" / "(R32,5)"
-  are reference blank dimensions (include them in stock/outer_profile so the 3D solid is complete).
+- Dutch / European workshop drawing terms & rework blanks:
+  "Brandplaat Xmm" = flame-cut plate blank of total thickness X mm;
+  "STC ØD" = steekcirkel (bolt circle diameter D -> radius D/2);
+  Dimensions in parentheses "(Ø285)", "(22)", "(Ø22)" denote EXISTING reference geometry on a pre-cut standard blank
+  (such as "Vlakke Flens DN150 PN10"): still include them in the 3D model for accurate CAD, AND set
+  `rework_blank_mode: true` on PartSpec and `existing_in_blank: true` on those pre-existing reference features
+  (leaving only the NEW unparenthesized machining callouts, e.g. `M16 (2x)`, with `existing_in_blank: false`)!
 - edge_treatments: chamfer/fillet of size on target top_outer_edges | bottom_outer_edges |
   vertical_outer_edges | all_outer_edges ("break all sharp edges 0.2" is a note, not a treatment).
 - Only use a "complex_3d" feature for geometry that is NOT 2.5D prismatic (lofts, freeform, compound angles):

@@ -233,6 +233,9 @@ def callout_lines(f, font: DrawingFont, dec: str) -> list[str]:
             return [f"T-SLOT{preset} {d(f.width)}/{d(f.base_width or f.width)} {deep}{d(f.depth)}"]
         if f.section_type == "dovetail":
             return [f"DOVETAIL{preset} {d(f.dovetail_angle_deg)}° W{d(f.width)} {deep}{d(f.depth)}"]
+        if f.section_type == "trapezoid":
+            dia_lbl = f" Ø{d(2 * float(f.radius or 0))}" if f.path_type == "circle" else ""
+            return [f"SEAL GROOVE{preset}{dia_lbl} {d(f.wall_angle_deg)}° W{d(f.width)} {deep}{d(f.depth)}"]
         if f.path_type == "circle":
             return [f"GROOVE{preset} Ø{d(2 * float(f.radius or 0))} W{d(f.width)} {deep}{d(f.depth)}"]
         return [f"GROOVE{preset} {f.section_type.upper()} W{d(f.width)} {deep}{d(f.depth)}"]

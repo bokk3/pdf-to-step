@@ -171,7 +171,15 @@ def compile_sop_execution_plan(
     part_y = float(stock.get("width_y") or stock.get("outer_diameter_mm") or 100.0)
     part_name = str(part_spec.get("part_name", "Part"))
     material = str(part_spec.get("material", "AlMgSi1 (6082-T6)"))
-    features = list(part_spec.get("features", []))
+    rework_blank = bool(part_spec.get("rework_blank_mode", False))
+    all_features = list(part_spec.get("features", []))
+    skipped_existing = [str(f.get("id", "?")) for f in all_features if f.get("existing_in_blank")]
+    features = [f for f in all_features if not f.get("existing_in_blank")]
+    if skipped_existing:
+        skipped.append(
+            f"Bestaand halffabricaat: {len(skipped_existing)} bestaande feature(s) overgeslagen "
+            f"({', '.join(skipped_existing[:6])})."
+        )
     process_attrs = list(part_spec.get("process_attributes") or [])
     mat_grp = recipe.material_group
 
@@ -216,7 +224,9 @@ def compile_sop_execution_plan(
             f"Stap 1 (Vlakken): Laag-0 overmaat +{top_allow:g} mm ({', '.join(top_procs)}) "
             f"aangehouden op top_face → eindhoogte Z+{s1_z_end:g} mm."
         )
-    if s1.enabled and s1_z_start > s1_z_end:
+    if rework_blank:
+        skipped.append("Stap 1 (Vlakken): Overgeslagen (bestaand halffabricaat / alleen bijbewerken).")
+    elif s1.enabled and s1_z_start > s1_z_end:
         t_face, ph = _pick_tool(tools, ("facemill", "endmill"), fallback_d=50.0, fallback_num=91)
         if ph:
             warnings.append("Stap 1 (Vlakken): Geen vlakfrees in tools.json — placeholder T91 gebruikt.")
@@ -255,7 +265,9 @@ def compile_sop_execution_plan(
     # =========================================================================
     s2 = recipe.steps.outer_perimeter_rough
     s3 = recipe.steps.outer_perimeter_finish
-    if safe_depth_abs <= 0.5:
+    if rework_blank:
+        skipped.append("Stap 2 & 3 (Omtrek): Overgeslagen (bestaand halffabricaat / alleen bijbewerken).")
+    elif safe_depth_abs <= 0.5:
         warnings.append(
             f"Stap 2 & 3 (Omtrek): Veilige klem-diepte ({safe_depth_abs:.2f} mm) te klein bij "
             f"klemhoogte {active_clamp} mm + marge {clamp_margin} mm — omtrek overgeslagen op Op {setup_index}."
@@ -729,7 +741,9 @@ def compile_sop_execution_plan(
     # STEP 7 — Alles chamferen (verplichte puntvrijloop & wandbotsingscheck)
     # =========================================================================
     s7 = recipe.steps.chamfer_all
-    if s7.enabled:
+    if rework_blank:
+        skipped.append("Stap 7 (Chamferen): Overgeslagen (bestaand halffabricaat — afbramen op bijbewerkte features).")
+    elif s7.enabled:
         # Resolve chamfer size from explicit PartSpec edge_treatments if present, else SOP default
         chamfer_mm = s7.default_chamfer_mm
         for et in part_spec.get("edge_treatments", []):

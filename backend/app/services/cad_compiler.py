@@ -460,6 +460,11 @@ def _groove_section_face_in_plane(g: ProfileGroove, plane: Plane) -> BFace:
         flare = d / math.tan(math.radians(g.dovetail_angle_deg))
         bw2 = w2 + flare
         pts = [(-w2, proud), (w2, proud), (w2, 0.0), (bw2, -d), (-bw2, -d), (-w2, 0.0)]
+    elif g.section_type == "trapezoid":
+        # v7.0: downward-narrowing seal / O-ring groove (e.g. 24° draft from vertical), zero undercut
+        taper = d * math.tan(math.radians(g.wall_angle_deg))
+        bw2 = max(0.15, w2 - taper)
+        pts = [(-w2, proud), (w2, proud), (w2, 0.0), (bw2, -d), (-bw2, -d), (-w2, 0.0)]
     elif g.section_type == "v_groove":
         pts = [(-w2, proud), (w2, proud), (w2, 0.0), (0.0, -d), (-w2, 0.0)]
     else:  # rectangular (keyway / O-ring / retaining ring / undercut)

@@ -51,6 +51,7 @@ async def from_dxf(
     request: Request,
     file: UploadFile = File(...),
     manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+    preprocess: bool = Query(True, description="Auto-deskew & lighting cleanup for handheld camera photos"),
 ) -> dict:
     """Layered DXF -> PartSpec -> STEP + drawing, zero AI calls."""
     from app.services.dxf_parser import DxfError, parse_dxf, render_dxf_pdf
@@ -79,6 +80,7 @@ async def from_step(
     request: Request,
     file: UploadFile = File(...),
     manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+    preprocess: bool = Query(True, description="Auto-deskew & lighting cleanup for handheld camera photos"),
 ) -> dict:
     """Existing 3D STEP: no vision, DFM + drawing on the uploaded B-Rep."""
     name = Path(file.filename or "part.step").name
@@ -236,6 +238,7 @@ async def from_sketch(
     request: Request,
     file: UploadFile = File(...),
     manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+    preprocess: bool = Query(True, description="Auto-deskew & lighting cleanup for handheld camera photos"),
 ) -> dict:
     """Photo / scan of the A4 sketch template: ArUco rectification + sketch extraction, confidence <= 0.75."""
     name = Path(file.filename or "schets.jpg").name
@@ -269,6 +272,7 @@ async def from_image(
         description="auto = detect A4 ArUco sketch markers, else treat as PDF drawing; pdf = always treat as PDF; sketch = require A4 ArUco markers",
     ),
     manufacturing_mode: Literal["cnc", "fdm_print"] = Query("cnc"),
+    preprocess: bool = Query(True, description="Auto-deskew & lighting cleanup for handheld camera photos"),
 ) -> dict:
     """Smart image intake: screenshots/scans -> lossless 1-page PDF (full Vision pipeline), A4 ArUco photos -> sketch pipeline."""
     name = Path(file.filename or "screenshot.png").name
@@ -292,25 +296,53 @@ async def from_image(
         if mode == "sketch":  # soft fallback: still a usable job, the operator sees why
             note = (f"ArUco-merker(s) {sorted({0, 1, 2, 3} - set(found))} niet gevonden: verwerkt als gewone tekening "
                     "(foto → PDF). Fotografeer het hele schetssjabloon voor de schetsroute.")
-    out = await _start_image_as_pdf(request, name, ext, data, note=note, manufacturing_mode=manufacturing_mode)
+    out = await _start_image_as_pdf(
+        request, name, ext, data, note=note, manufacturing_mode=manufacturing_mode, preprocess=preprocess
+    )
     return {**out, **({"fallback": "image_as_pdf"} if note else {})}
 
 
 async def _start_image_as_pdf(
-    request: Request, name: str, ext: str, data: bytes, note: str = "", *, manufacturing_mode: str = "cnc"
+    request: Request,
+    name: str,
+    ext: str,
+    data: bytes,
+    note: str = "",
+    *,
+    manufacturing_mode: str = "cnc",
+    preprocess: bool = True,
 ) -> dict:
     """Treat an image (screenshot / scanned drawing / photo) as a 1-page PDF drawing (full vision pipeline)."""
-    pdf_bytes, w, h = await asyncio.to_thread(_image_bytes_to_pdf, data)
+    img_for_pdf = data
+    out_ext = ext
+    pre_note: str | None = None
+    extra_files: dict[str, bytes] = {}
+
+    if preprocess:
+        try:
+            from app.services.photo_preprocess import preprocess_drawing_photo
+
+            pre = await asyncio.to_thread(preprocess_drawing_photo, data, ext=ext)
+            if pre.perspective_warped or pre.lighting_normalized:
+                extra_files[f"original_image_raw{ext}"] = data
+                img_for_pdf = pre.image_bytes
+                out_ext = pre.ext
+                pre_note = pre.summary_nl()
+        except Exception:  # noqa: BLE001 - preprocessing must never block upload
+            pass
+
+    pdf_bytes, w, h = await asyncio.to_thread(_image_bytes_to_pdf, img_for_pdf)
     store, pipeline = _store(request), _pipeline(request)
-    job = await _new_job(
-        request, name, {"original.pdf": pdf_bytes, f"original_image{ext}": data}, manufacturing_mode=manufacturing_mode
-    )
+    files = {"original.pdf": pdf_bytes, f"original_image{out_ext}": img_for_pdf, **extra_files}
+    job = await _new_job(request, name, files, manufacturing_mode=manufacturing_mode)
     await store.add_event(
         job["id"],
         "queued",
         f"{name} ontvangen ({w}×{h} px afbeelding → PDF, {len(pdf_bytes) / 1024:.0f} KB)",
         progress=0.01,
     )
+    if pre_note:
+        await store.add_event(job["id"], "queued", pre_note, progress=0.02)
     if note:
         await store.add_event(job["id"], "queued", note, level="warning", progress=0.01)
     try:

@@ -14,7 +14,14 @@ from app.services.cad_compiler import compile_part
 from app.services.verifier import build_report
 from tests.test_api import wait_terminal
 
-BUILTINS = ["adapter_plate_rect", "bearing_pillow_block", "fixture_subplate", "flange_bolt_circle", "spacer_bushing"]
+BUILTINS = [
+    "adapter_plate_rect",
+    "bearing_pillow_block",
+    "din_flange_en1092",
+    "fixture_subplate",
+    "flange_bolt_circle",
+    "spacer_bushing",
+]
 
 
 def tpl(settings, tid):

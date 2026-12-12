@@ -98,13 +98,14 @@ const FIELDS: Record<FeatureType, FieldDef[]> = {
   ],
   profile_groove: [
     FACE,
-    { key: 'section_type', label: 'doorsnede', kind: 'enum', options: ['rectangular', 't_slot', 'dovetail', 'semicircle', 'v_groove'] },
+    { key: 'section_type', label: 'doorsnede', kind: 'enum', options: ['rectangular', 't_slot', 'dovetail', 'trapezoid', 'semicircle', 'v_groove'] },
     { key: 'path_type', label: 'pad', kind: 'enum', options: ['line', 'circle', 'polyline'] },
     { key: 'width', label: 'breedte (top)', kind: 'num' },
     { key: 'depth', label: 'diepte', kind: 'num' },
     { key: 'base_width', label: 'T-bodem breedte', kind: 'num', show: (f) => f.section_type === 't_slot' },
     { key: 'neck_depth', label: 'T-hals diepte', kind: 'num', show: (f) => f.section_type === 't_slot' },
     { key: 'dovetail_angle_deg', label: 'hoek ° (45/60)', kind: 'num', show: (f) => f.section_type === 'dovetail' },
+    { key: 'wall_angle_deg', label: 'flankhoek ° (bv. 24)', kind: 'num', show: (f) => f.section_type === 'trapezoid' },
     { key: 'start_x', key2: 'start_y', label: 'start x, y', kind: 'pair', show: (f) => f.path_type === 'line' },
     { key: 'end_x', key2: 'end_y', label: 'eind x, y', kind: 'pair', show: (f) => f.path_type === 'line' },
     { key: 'center_x', key2: 'center_y', label: 'centrum x, y', kind: 'pair', show: (f) => f.path_type === 'circle' },
@@ -201,6 +202,10 @@ const GROOVE_DIN_PRESETS: Record<string, { label: string; patch: Partial<Profile
   ORING_D40: {
     label: 'O-ring vlakgroef Ø40 (2.6 × 2.0)',
     patch: { standard_preset: 'ORING_D40', section_type: 'rectangular' as GrooveSectionType, path_type: 'circle' as GroovePathType, center_x: 40, center_y: 40, radius: 20, width: 2.6, depth: 2.0 },
+  },
+  SEAL_TRAP_24: {
+    label: 'Afdichtgroef 24° trapezium O-ring (W4.25 × 2.8)',
+    patch: { standard_preset: 'SEAL_TRAP_24', section_type: 'trapezoid' as GrooveSectionType, path_type: 'circle' as GroovePathType, center_x: 40, center_y: 40, radius: 27.875, width: 4.25, depth: 2.8, wall_angle_deg: 24 },
   },
   OIL_SEMI_R2: {
     label: 'Smeergroef halfrond (W4 × 2)',
@@ -569,6 +574,23 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                 </Field>
               ))}
             </div>
+            <label
+              className="mt-2.5 flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300"
+              title="Schakel in voor bestaande halffabricaten (bv. DIN-flens of voorgebrande plaat). 3D CAD behoudt het hele onderdeel, maar CAM SOP, DFM en QC slaan vlakfrezen, buitencontour en REF-features over."
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={!!draft.rework_blank_mode}
+                onChange={(e) => setDraft((d) => ({ ...d, rework_blank_mode: e.target.checked }))}
+              />
+              <span className="font-medium text-slate-200">Bestaand halffabricaat — alleen bijbewerken</span>
+              {draft.rework_blank_mode && (
+                <span className="ml-auto rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
+                  REWORK
+                </span>
+              )}
+            </label>
           </div>
 
           {/* outer profile */}
@@ -632,6 +654,14 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                 <input className="txt-input w-36 font-semibold sm:w-44" aria-label="feature-id" value={f.id}
                   onChange={(e) => updFeature(idx, 'id', e.target.value)} />
                 <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300" title={f.type}>{TYPE_LABEL[f.type]}</span>
+                {f.existing_in_blank && (
+                  <span
+                    className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-300"
+                    title="Reeds aanwezig in halffabricaat: wel in 3D CAD, overgeslagen in CAM/DFM/QC"
+                  >
+                    REF
+                  </span>
+                )}
                 <span className="ml-auto flex items-center gap-1.5">
                   <Conf value={f.confidence} onVerify={() => updFeature(idx, 'confidence', 1)} />
                   <button className="btn btn-danger !px-2" aria-label={`${f.id} verwijderen`}
@@ -707,6 +737,18 @@ export default function FeatureEditor({ jobId, spec, version, report, selectedId
                       />
                     </div>
                   )}
+                  <label
+                    className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-slate-300"
+                    title="Feature zit al in het aangeleverde halffabricaat (bv. bestaande boutcirkel of boring): blijft in 3D STEP maar wordt overgeslagen door CAM, DFM en QC."
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-amber-500"
+                      checked={!!f.existing_in_blank}
+                      onChange={(ev) => patchFeature(idx, { existing_in_blank: ev.target.checked }, 'existing_in_blank')}
+                    />
+                    <span>Al in halffabricaat (REF)</span>
+                  </label>
                 </div>
               )}
               {('extra_positions' in f && (f.extra_positions?.length ?? 0) > 0) || f.type === 'complex_3d' || f.source_note || failed.has(f.id) ? (
