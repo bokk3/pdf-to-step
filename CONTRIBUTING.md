@@ -46,7 +46,24 @@ Before adding a new CAD feature, CAM operation, or UI panel, read:
 
 ---
 
-## 3. Pull Request Workflow
+## 3. Versioning & Releases (Strict SemVer 2.0.0)
+
+Chamfer follows **Semantic Versioning 2.0.0** and is currently in pre-1.0 (`0.MINOR.PATCH`) while converging toward `1.0.0`:
+- **`PATCH` (`0.7.x`):** bug fixes, CI/docs fixes, minor non-breaking tweaks.
+- **`MINOR` (`0.x.0`):** new features, templates, CAM/3D-print capabilities, or schema additions.
+- **`MAJOR` (`1.0.0`):** reserved for the first frozen production API & schema milestone.
+
+The single source of truth is the root `VERSION` file. Use the bump helper so all manifests stay in sync:
+
+```powershell
+.\scripts\bump-version.ps1 patch    # or: minor | major | 0.7.1
+```
+
+Pushing a `v*.*.*` tag automatically publishes a **GitHub Release** (`.github/workflows/release.yml`) and versioned Docker images on **GHCR** (`ghcr.io/bokk3/chamfer:0.7.0`, `:0.7`, `:latest`).
+
+---
+
+## 4. Pull Request Workflow
 
 1. Create a topic branch from `main` (`feat/<topic>` or `fix/<topic>`).
 2. Add focused unit/integration tests under `backend/tests/`.

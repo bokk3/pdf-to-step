@@ -37,7 +37,10 @@ RUN uv venv /app/backend/.venv \
 # =============================================================================
 FROM python:3.12-slim-bookworm AS runtime
 
+ARG CHAMFER_VERSION=0.7.0
+
 LABEL org.opencontainers.image.title="Chamfer" \
+      org.opencontainers.image.version="${CHAMFER_VERSION}" \
       org.opencontainers.image.description="Local-first CAD, CAM, 3D-Print & Shopfloor QC platform — from drawing to first chip" \
       org.opencontainers.image.source="https://github.com/bokk3/Chamfer" \
       org.opencontainers.image.url="https://github.com/bokk3/Chamfer" \
@@ -79,6 +82,7 @@ WORKDIR /app
 
 # Copy isolated Python venv, backend source, and built SPA
 COPY --from=backend-builder /app/backend/.venv /app/backend/.venv
+COPY VERSION /app/VERSION
 COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY backend/app /app/backend/app
 COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist

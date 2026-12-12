@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/bokk3/Chamfer/actions/workflows/ci.yml"><img src="https://github.com/bokk3/Chamfer/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/bokk3/Chamfer/pkgs/container/chamfer"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fbokk3%2Fchamfer-13767c?logo=docker&logoColor=white" alt="GHCR Docker Image"></a>
-  <img src="https://img.shields.io/badge/release-v7.0-1d2024" alt="Release v7.0">
+  <a href="https://github.com/bokk3/Chamfer/releases"><img src="https://img.shields.io/badge/release-v0.7.0-1d2024" alt="Release v0.7.0"></a>
   <img src="https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/react-19-61dafb?logo=react&logoColor=1d2024" alt="React 19">
 </p>
@@ -155,7 +155,7 @@ flowchart LR
 
 ---
 
-## Key Capabilities (v1.0 – v7.0)
+## Key Capabilities (v0.1.0 – v0.7.0)
 
 | Domain | Highlights |
 |---|---|
@@ -176,6 +176,6 @@ flowchart LR
 | **[docs/ARCHITECTUUR_FILOSOFIE_V6.md](docs/ARCHITECTUUR_FILOSOFIE_V6.md)** | 8 engineering principles & 5-Layer decision tree (Geometry vs. Dimensioning vs. Manufacturing Intent) |
 | **[docs/README.md](docs/README.md)** | Complete index of workshop, CAM SOP, 3D printing, Turn-Mill, 5-axis, FEM & QC guides |
 | **[fusion_addin/ChamferCamBridge/README.md](fusion_addin/ChamferCamBridge/README.md)** | 1-script Windows/macOS install for the Autodesk Fusion 360 Bridge Add-In |
-| **[ROADMAP.md](ROADMAP.md)** | Shipped release history (`v1.0` → `v7.0`) and upcoming items |
+| **[CHANGELOG.md](CHANGELOG.md)** · **[ROADMAP.md](ROADMAP.md)** | Strict SemVer (`0.x.y`) release history & upcoming milestones |
 | **[CONTRIBUTING.md](CONTRIBUTING.md)** · **[SECURITY.md](SECURITY.md)** | Contributor workflow, test order rules, and security boundaries |
 | **[brand/README.md](brand/README.md)** · **[website/README.md](website/README.md)** | Brand kit (`make-brand.mjs`) and bilingual NL/EN Starlight docs site |

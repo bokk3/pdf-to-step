@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { api, validationLines, type FilamentProfile, type LatheProfile, type MachineProfile, type PrinterNetworkProtocol, type PrinterProfile, type ShopRates, type ViseSpec } from '../api/client'
 import { PageHeader } from '../components/BatchDashboard'
 import IntegrationsSettings from '../components/IntegrationsSettings'
+import SystemHealthPanel from '../components/SystemHealthPanel'
 import { navigate } from '../router'
 
-type Tab = 'machines' | 'printers' | 'vises' | 'rates' | 'integrations'
+type Tab = 'machines' | 'printers' | 'vises' | 'rates' | 'integrations' | 'system'
 
-/** v2.0–v6.x settings: CNC machine profiles, 3D printers, workshop vises, shop rates, and CNC/ERP integrations. */
+/** Settings: CNC machine profiles, 3D printers, workshop vises, shop rates, integrations, and live system health/version. */
 export default function SettingsPage({ tab }: { tab: Tab }) {
   return (
     <div className="flex h-full flex-col">
@@ -19,6 +20,7 @@ export default function SettingsPage({ tab }: { tab: Tab }) {
             ['vises', 'Bankschroeven'],
             ['rates', 'Tarieven'],
             ['integrations', 'Integraties & CAM'],
+            ['system', 'Systeem & Versie'],
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={`btn ${tab === k ? 'btn-primary' : ''}`}
@@ -27,7 +29,7 @@ export default function SettingsPage({ tab }: { tab: Tab }) {
         <button className="btn" onClick={() => navigate('/tools')}>Gereedschap</button>
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
-        {tab === 'machines' ? <Machines /> : tab === 'printers' ? <Printers /> : tab === 'vises' ? <Vises /> : tab === 'rates' ? <Rates /> : <IntegrationsSettings />}
+        {tab === 'machines' ? <Machines /> : tab === 'printers' ? <Printers /> : tab === 'vises' ? <Vises /> : tab === 'rates' ? <Rates /> : tab === 'system' ? <SystemHealthPanel /> : <IntegrationsSettings />}
       </div>
     </div>
   )

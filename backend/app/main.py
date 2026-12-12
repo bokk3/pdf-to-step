@@ -42,6 +42,7 @@ from app.config import PROJECT_ROOT, Settings, get_settings
 from app.db import JobStore
 from app.services.deepseek_client import LLMClient, make_client
 from app.services.pipeline import Pipeline
+from app.version import get_version
 
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # not in the Windows registry by default
@@ -93,7 +94,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, u
             await app.state.webhook_dispatcher.stop()
             await app.state.pipeline.shutdown()
 
-    app = FastAPI(title="Chamfer", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Chamfer", version=get_version(), lifespan=lifespan)
     app.add_middleware(BridgeAuthMiddleware, settings=settings)
     app.include_router(auth_bridge_router)
     app.include_router(health.router)

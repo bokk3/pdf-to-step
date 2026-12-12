@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 from app.config import PROJECT_ROOT, Settings
 from app.db import JobStore
 from app.services.pipeline import Pipeline
+from app.version import get_version
 
 router = APIRouter(prefix="/api", tags=["health"])
 
@@ -23,10 +24,7 @@ _PROCESS_STARTED_AT = time.monotonic()
 
 
 def _app_version() -> str:
-    try:
-        return pkg_version("chamfer-backend")
-    except PackageNotFoundError:
-        return "7.0.0"
+    return get_version()
 
 
 def _occt_metadata() -> dict[str, Any]:
