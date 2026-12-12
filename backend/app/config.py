@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -112,6 +113,8 @@ class Settings(BaseSettings):
     def _loopback_only(cls, v: str) -> str:
         if v == "localhost":
             return "127.0.0.1"
+        if v in ("0.0.0.0", "::") and os.environ.get("CHAMFER_IN_CONTAINER") == "1":
+            return v
         try:
             if ipaddress.ip_address(v).is_loopback:
                 return v

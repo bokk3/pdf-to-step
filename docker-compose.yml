@@ -1,0 +1,44 @@
+services:
+  chamfer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Set to 1 to bundle optional free open-source CLIs inside the image:
+        INSTALL_FEM: ${INSTALL_FEM:-0}
+        INSTALL_SLICER: ${INSTALL_SLICER:-0}
+        INSTALL_FREECAD: ${INSTALL_FREECAD:-0}
+    image: chamfer:local
+    container_name: chamfer
+    restart: unless-stopped
+    init: true
+    shm_size: "512m"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CHAMFER_IN_CONTAINER: "1"
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      DATA_DIR: "/app/data"
+    ports:
+      # Loopback-only on the host: matches .env PORT (default 8620) so Fusion 360 Add-In,
+      # local browser, Tailscale Serve & cloudflared keep working without config changes
+      - "127.0.0.1:${CHAMFER_PORT:-${PORT:-8620}}:8000"
+    volumes:
+      # Persistent SQLite DB, jobs, STEP/GLB artifacts, tools, vises, SOPs, quoting rates & printer fleet config
+      - ./data:/app/data
+    extra_hosts:
+      # Allows webhooks and printer fleet checks to reach host-local services when needed
+      - "host.docker.internal:host-gateway"
+
+  # Optional Cloudflare Tunnel sidecar (start with: docker compose --profile tunnel up -d)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: chamfer-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      chamfer:
+        condition: service_healthy

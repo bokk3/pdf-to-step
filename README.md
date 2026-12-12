@@ -173,6 +173,7 @@ Run it:
 | Windows (autostart) | `.\scripts\service.ps1 install` | Same + scheduled task (sign-in + every 5 min) keeping API & tailnet alive |
 | Linux / macOS | `scripts/start_tailscale.sh` | API + UI on `127.0.0.1:8620`, published on the tailnet |
 | Any (dev) | `scripts/dev.sh` / `.\scripts\dev.ps1` | FastAPI with reload + Vite on `127.0.0.1:5620` |
+| Docker | `docker compose up -d --build` | Multi-stage container on `127.0.0.1:8620`, persistent `./data` volume ([docs/DOCKER.md](docs/DOCKER.md)) |
 
 Open `http://127.0.0.1:8620` locally or `https://<machine>.<tailnet>.ts.net:8445` on your tailnet.
 Manage the Windows service with `.\scripts\service.ps1 status | stop | restart | uninstall` (logs in `logs/`).

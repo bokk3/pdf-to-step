@@ -1,0 +1,28 @@
+# Git & editor metadata
+.git
+.gitignore
+.gitattributes
+.ruff_cache
+.pytest_cache
+.vscode
+.idea
+
+# Secrets & personal runtime state (mounted at runtime via ./data and .env)
+.env
+.env.*
+!.env.example
+data/
+logs/
+docs/Examples/
+cloudflare-gateway/
+website/
+
+# Build & virtual environments (rebuilt cleanly inside multi-stage Dockerfile)
+backend/.venv
+backend/**/__pycache__
+backend/**/*.pyc
+backend/tests
+frontend/node_modules
+frontend/dist
+fusion_addin/
+scripts/
