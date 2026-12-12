@@ -17,7 +17,7 @@ RUN npm run build
 # =============================================================================
 # Stage 2 — Install Python 3.12 Backend Dependencies (build123d / OCCT / etc.)
 # =============================================================================
-FROM python:3.12-slim-bookworm AS backend-builder
+FROM python:3.15-slim-bookworm AS backend-builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /usr/local/bin/uv
 
@@ -35,7 +35,7 @@ RUN uv venv /app/backend/.venv \
 # =============================================================================
 # Stage 3 — Lean Production Runtime Image
 # =============================================================================
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 
 ARG CHAMFER_VERSION=0.8.0
 
