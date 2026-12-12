@@ -470,7 +470,7 @@ export default function App() {
                   <div className="rounded-md border border-rose-800 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{job.error}</div>
                 )}
                 <ComplexityGatekeeperBanner job={job} onReload={() => { setEpoch((e) => e + 1); void loadJob(); void loadJobs() }} />
-                <MissingDimensionsModal job={job} onRebuilt={onRebuilt} />
+                <MissingDimensionsModal job={job} onRebuilt={onRebuilt} onReextract={onReextract} />
                 {job.step_import && <StepImportNote complete={job.step_import.complete} />}
                 <ProcessFlow job={job} events={events} onNavigate={(t) => {
                   if (tabs.find((x) => x.key === t && x.enabled)) setTab(t)

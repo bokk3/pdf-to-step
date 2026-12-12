@@ -195,7 +195,7 @@ export default function MobileShell(p: Props) {
               <div className="rounded-lg border border-rose-800 bg-rose-500/10 p-3 text-sm text-rose-200">{job.error}</div>
             )}
             <ComplexityGatekeeperBanner job={job} onReload={p.onReload} />
-            <MissingDimensionsModal job={job} onRebuilt={p.onRebuilt} touch />
+            <MissingDimensionsModal job={job} onRebuilt={p.onRebuilt} onReextract={() => { setTab('status'); p.onReextract() }} touch />
             {job.step_import && <StepImportNote complete={job.step_import.complete} />}
 
             {job.input_mode !== 'dual_input' && (art['model.step'] || art['drawing.pdf']) && (
