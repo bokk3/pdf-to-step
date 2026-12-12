@@ -30,6 +30,7 @@ def test_family_registry_lists_all_three_families():
         FamilyId.PRECISION_FLANGE_HUB.value,
         FamilyId.MONOBLOCK_WHEEL.value,
         FamilyId.OPEN_IMPELLER.value,
+        FamilyId.INVOLUTE_GEAR_SPLINE.value,
     }
     for m in meta:
         assert "properties" in m["json_schema"]

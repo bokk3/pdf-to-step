@@ -536,7 +536,16 @@ class Tier3FusionAdapter(CAMBackend):
             saved_nc = safe_nc_name
 
         done_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-        if saved_nc and dialect == "heidenhain_klartext" and getattr(self.settings, "nc_verify_enabled", True):
+        _verifiable_dialects = {
+            "heidenhain_klartext",
+            "fanuc_iso",
+            "haas_ngc",
+            "iso_gcode",
+            "generic_iso",
+            "linuxcnc",
+            "siemens_840d",
+        }
+        if saved_nc and dialect in _verifiable_dialects and getattr(self.settings, "nc_verify_enabled", True):
             model = self._model_step(job_id, job)
             if model is not None:
                 fixture = self._fixture_step(job_id, job, row["setup_index"])

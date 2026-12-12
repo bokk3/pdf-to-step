@@ -176,7 +176,7 @@ def test_families_rest_api_end_to_end(tmp_path: Path):
         r_list = client.get("/api/families")
         assert r_list.status_code == 200
         data_list = r_list.json()
-        assert len(data_list["families"]) == 3
+        assert len(data_list["families"]) == 4
         assert data_list["fem_disclaimer"] == FEM_MANDATORY_DISCLAIMER
         assert "common_bolt_presets" in data_list["etrto_profiles"]
 

@@ -154,8 +154,9 @@ export default function NcBackplot({ jobId, taskId, glbUrl, onClose }: {
   const blockIndex = useMemo(() => {
     const m = new Map<number, number>()
     bp?.blocks.forEach((ln, i) => {
-      const r = /^\s*(\d+)\s/.exec(ln)
-      if (r && !m.has(Number(r[1]))) m.set(Number(r[1]), i)
+      const r = /^\s*(?:N(\d+)|(\d+))\b/i.exec(ln)
+      const num = r ? Number(r[1] ?? r[2]) : i + 1
+      if (!m.has(num)) m.set(num, i)
     })
     return m
   }, [bp])

@@ -73,7 +73,8 @@ class Move:
     tool: int
     rapid: bool
     path: list[tuple[float, float, float]]  # tool tip centre points (in active plane frame, or workpiece frame in TCPM)
-    plane: tuple[float, float, float] = (0.0, 0.0, 0.0)  # active PLANE SPATIAL (SPA, SPB, SPC) deg
+    plane: tuple[float, float, float] = (0.0, 0.0, 0.0)  # active PLANE SPATIAL / G68.2 (SPA, SPB, SPC) deg
+    plane_origin: tuple[float, float, float] = (0.0, 0.0, 0.0)  # optional G68.2 origin shift (X, Y, Z)
     rot_start: tuple[float, float, float] | None = None  # simultaneous 5-axis TCPM start (A, B, C) deg
     rot_end: tuple[float, float, float] | None = None    # simultaneous 5-axis TCPM end (A, B, C) deg
 
@@ -102,8 +103,11 @@ def _words(text: str) -> dict[str, float]:
 
 
 def _tool_header(line: str) -> Tool | None:
+    cleaned = line.strip()
+    if cleaned.startswith("(") and cleaned.endswith(")"):
+        cleaned = ";" + cleaned[1:-1].strip()
     m = re.match(r";\s*T(\d+)\s+D=([+-]?[\d.]+)(?:\s+CR=([+-]?[\d.]+))?(?:\s+TAPER=([\d.]+)deg)?.*-\s*([a-z ]+?)\s*$",
-                 line.strip(), re.I)
+                 cleaned, re.I)
     if not m:
         return None
     return Tool(number=int(m.group(1)), diameter=abs(float(m.group(2))), corner_radius=float(m.group(3) or 0),
@@ -374,6 +378,349 @@ def parse_heidenhain(text: str) -> Program:
     if comp != "R0":
         flush_run(None, len(blocks))
     return prog
+
+
+def _is_iso_gcode(text: str) -> bool:
+    """Detect ISO G-code (Fanuc / Haas / LinuxCNC / Generic ISO) vs Heidenhain Klartext."""
+    head = text[:8000]
+    if re.search(r"\b(BEGIN\s+PGM|BLK\s+FORM|TOOL\s+CALL|PLANE\s+SPATIAL|CYCL\s+DEF)\b", head, re.I):
+        return False
+    return bool(re.search(r"(^|\s)(G0?[0123]|G68\.2|G8[1234]|M0?6)\b", head, re.I | re.M))
+
+
+_ISO_WORD_RE = re.compile(r"([GMXYZABCIJKRFSTPQ])\s*([+-]?\d+(?:\.\d*)?|[+-]?\.\d+)", re.I)
+_ISO_STOCK_RE = re.compile(
+    r"STOCK/BLOCK,\s*([+-]?[\d.]+),\s*([+-]?[\d.]+),\s*([+-]?[\d.]+),\s*([+-]?[\d.]+),\s*([+-]?[\d.]+),\s*([+-]?[\d.]+)",
+    re.I,
+)
+_ISO_BLK_MINMAX_RE = re.compile(
+    r"MIN\s+X([+-]?[\d.]+)\s+Y([+-]?[\d.]+)\s+Z([+-]?[\d.]+).*?MAX\s+X([+-]?[\d.]+)\s+Y([+-]?[\d.]+)\s+Z([+-]?[\d.]+)",
+    re.I,
+)
+
+
+def parse_iso_gcode(text: str) -> Program:
+    """Parse Fanuc / Haas / Generic ISO G-code (3-axis, G68.2/G69 3+2, and G43.4 5-axis TCPM)."""
+    prog = Program()
+    pos = [0.0, 0.0, SAFE_Z]
+    rot_abc = [0.0, 0.0, 0.0]
+    tool = 0
+    op = ""
+    motion = 0  # 0=G0, 1=G1, 2=G2, 3=G3
+    plane = "XY"
+    abs_mode = True
+    unit_scale = 1.0
+    comp = "R0"
+    active_spatial: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    plane_origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    tcpm_active = False
+    canned: dict[str, float] | None = None  # {"code": 81|82|83|84, "r": float, "z": float}
+    run: list[tuple[int, list[tuple[float, float, float]], bool]] = []
+    run_side = ""
+    run_entry: tuple[float, float, float] | None = None
+
+    def emit(
+        line_no: int,
+        pts: list[tuple[float, float, float]],
+        rapid: bool,
+        r_start: tuple[float, float, float] | None = None,
+        r_end: tuple[float, float, float] | None = None,
+    ) -> None:
+        if comp == "R0":
+            prog.moves.append(
+                Move(
+                    line_no,
+                    op,
+                    tool,
+                    rapid,
+                    [tuple(pos)] + pts,  # type: ignore[list-item]
+                    plane=active_spatial,
+                    plane_origin=plane_origin,
+                    rot_start=r_start,
+                    rot_end=r_end,
+                )
+            )
+        else:
+            run.append((line_no, pts, rapid))
+
+    def flush_run(exit_pt: tuple[float, float, float] | None) -> None:
+        nonlocal run, run_entry
+        if not run:
+            return
+        t = prog.tools.get(tool)
+        r = t.radius if t else 0.0
+        pts = [p for _, seg, _ in run for p in seg]
+        centre = offset_path(pts, r, +1 if run_side == "RL" else -1)
+        full = ([run_entry] if run_entry else []) + centre + ([exit_pt] if exit_pt else [])
+        prog.moves.append(
+            Move(
+                run[0][0],
+                op,
+                tool,
+                all(rp for _, _, rp in run),
+                full,
+                plane=active_spatial,
+                plane_origin=plane_origin,
+            )
+        )
+        run = []
+        run_entry = None
+
+    for idx_line, raw in enumerate(text.splitlines(), 1):
+        line_s = raw.strip()
+        if not line_s or line_s == "%":
+            continue
+        m_n = re.match(r"^N(\d+)\s*", line_s, re.I)
+        line_no = int(m_n.group(1)) if m_n else idx_line
+        body = line_s[m_n.end():] if m_n else line_s
+
+        # Extract parenthesized / semicolon comments for tool headers, stock box, and operation names
+        comments: list[str] = []
+        for mc in re.finditer(r"\(([^)]*)\)", body):
+            comments.append(mc.group(1).strip())
+        body_nc = re.sub(r"\([^)]*\)", " ", body)
+        if ";" in body_nc:
+            semi_idx = body_nc.index(";")
+            comments.append(body_nc[semi_idx + 1:].strip())
+            body_nc = body_nc[:semi_idx]
+
+        for c in comments:
+            if not c:
+                continue
+            th = _tool_header(f";{c}")
+            if th:
+                prog.tools[th.number] = th
+                continue
+            m_sb = _ISO_STOCK_RE.search(c)
+            if m_sb:
+                lx, ly, lz, ox, oy, oz = (float(m_sb.group(i)) for i in range(1, 7))
+                prog.stock_min = (-ox, -oy, -oz)
+                prog.stock_max = (lx - ox, ly - oy, lz - oz)
+                continue
+            m_mm = _ISO_BLK_MINMAX_RE.search(c)
+            if m_mm:
+                prog.stock_min = (float(m_mm.group(1)), float(m_mm.group(2)), float(m_mm.group(3)))
+                prog.stock_max = (float(m_mm.group(4)), float(m_mm.group(5)), float(m_mm.group(6)))
+                continue
+            if not body_nc.strip() and not c.upper().startswith(("GEGENEREERD", "NC-CONTROLE", "WAARSCHUWING", "T")):
+                op = c
+                if op not in prog.ops:
+                    prog.ops.append(op)
+
+        code = body_nc.strip()
+        if not code:
+            continue
+
+        words_list = [(k.upper(), float(v)) for k, v in _ISO_WORD_RE.findall(code)]
+        if not words_list:
+            continue
+        g_codes = [round(v, 2) for k, v in words_list if k == "G"]
+        m_codes = [int(round(v)) for k, v in words_list if k == "M"]
+        w: dict[str, float] = {}
+        for k, v in words_list:
+            if k not in ("G", "M"):
+                w[k] = v
+
+        # Units / positioning / plane
+        if 20.0 in g_codes:
+            unit_scale = 25.4
+        elif 21.0 in g_codes:
+            unit_scale = 1.0
+        if 90.0 in g_codes:
+            abs_mode = True
+        elif 91.0 in g_codes:
+            abs_mode = False
+        if 17.0 in g_codes:
+            plane = "XY"
+        elif 18.0 in g_codes:
+            plane = "XZ"
+        elif 19.0 in g_codes:
+            plane = "YZ"
+
+        # Tool change
+        if "T" in w and (6 in m_codes or len(g_codes) == 0):
+            if comp != "R0":
+                flush_run(None)
+                comp = "R0"
+            tool = int(round(w["T"]))
+            pos[2] = SAFE_Z
+            continue
+
+        # Machine home / reference retract (G28 / G53)
+        if 28.0 in g_codes or 53.0 in g_codes:
+            if comp != "R0":
+                flush_run(None)
+                comp = "R0"
+            if "Z" in w:
+                pos[2] = SAFE_Z
+            continue
+
+        # 3+2 Tilted Working Plane: G68.2 X.. Y.. Z.. I.. J.. K.. / G69 cancel
+        if 68.2 in g_codes:
+            if comp != "R0":
+                flush_run(None)
+                comp = "R0"
+            active_spatial = (w.get("I", 0.0), w.get("J", 0.0), w.get("K", 0.0))
+            plane_origin = (
+                w.get("X", 0.0) * unit_scale,
+                w.get("Y", 0.0) * unit_scale,
+                w.get("Z", 0.0) * unit_scale,
+            )
+            rot_abc = [active_spatial[0], active_spatial[1], active_spatial[2]]
+            if any(abs(a) > 1e-4 for a in active_spatial):
+                prog.has_tilted_planes = True
+                if active_spatial not in prog.planes_used:
+                    prog.planes_used.append(active_spatial)
+            pos[2] = SAFE_Z
+            continue
+        if 69.0 in g_codes:
+            if comp != "R0":
+                flush_run(None)
+                comp = "R0"
+            active_spatial = (0.0, 0.0, 0.0)
+            plane_origin = (0.0, 0.0, 0.0)
+            rot_abc = [0.0, 0.0, 0.0]
+            pos[2] = SAFE_Z
+            continue
+
+        # Simultaneous 5-axis TCPM (G43.4 / G43.5) / cancel (G49)
+        if 43.4 in g_codes or 43.5 in g_codes:
+            tcpm_active = True
+            prog.has_simultaneous_5ax = True
+            prog.unsupported.append(f"regel {line_no}: {code[:60]}")
+        elif 49.0 in g_codes:
+            tcpm_active = False
+
+        # Canned cycles (G80 cancel; G81/G82/G83 drilling; G84 tapping)
+        if 80.0 in g_codes:
+            canned = None
+            continue
+        for cyc_code in (81.0, 82.0, 83.0, 84.0):
+            if cyc_code in g_codes:
+                canned = {
+                    "code": cyc_code,
+                    "r": w.get("R", 2.0) * unit_scale,
+                    "z": w.get("Z", pos[2] / unit_scale) * unit_scale,
+                }
+                break
+
+        if 0.0 in g_codes:
+            motion = 0
+        elif 1.0 in g_codes:
+            motion = 1
+        elif 2.0 in g_codes:
+            motion = 2
+        elif 3.0 in g_codes:
+            motion = 3
+
+        # Cutter compensation (G41=RL, G42=RR, G40=R0)
+        want = "RL" if 41.0 in g_codes else "RR" if 42.0 in g_codes else "R0" if 40.0 in g_codes else comp
+
+        has_xyz = any(k in w for k in ("X", "Y", "Z"))
+        has_rot = any(k in w for k in ("A", "B", "C"))
+        if not has_xyz and not has_rot and canned is None:
+            continue
+
+        new = list(pos)
+        for k, idx_ax in (("X", 0), ("Y", 1), ("Z", 2)):
+            if k in w:
+                val = w[k] * unit_scale
+                new[idx_ax] = val if abs_mode else pos[idx_ax] + val
+
+        old_rot = tuple(rot_abc)
+        new_rot = list(rot_abc)
+        for k, idx_ax in (("A", 0), ("B", 1), ("C", 2)):
+            if k in w:
+                new_rot[idx_ax] = w[k] if abs_mode else rot_abc[idx_ax] + w[k]
+        if has_rot and any(abs(a) > 1e-4 for a in new_rot):
+            prog.has_simultaneous_5ax = True
+        r_start = old_rot if (tcpm_active or has_rot) else None
+        r_end = tuple(new_rot) if (tcpm_active or has_rot) else None
+
+        # Active canned cycle execution at (X, Y)
+        if canned is not None and has_xyz:
+            cx, cy = new[0], new[1]
+            r_z = w["R"] * unit_scale if "R" in w else canned["r"]
+            bot_z = w["Z"] * unit_scale if "Z" in w else canned["z"]
+            canned["r"], canned["z"] = r_z, bot_z
+            if canned["code"] == 84.0:
+                prog.taps.append({"line": line_no, "op": op, "tool": tool, "x": cx, "y": cy, "z": bot_z,
+                                  "plane": active_spatial})
+            else:
+                prog.moves.append(
+                    Move(
+                        line_no,
+                        op,
+                        tool,
+                        False,
+                        [(cx, cy, r_z), (cx, cy, bot_z)],
+                        plane=active_spatial,
+                        plane_origin=plane_origin,
+                    )
+                )
+            pos[0], pos[1], pos[2] = cx, cy, max(pos[2], r_z)
+            continue
+
+        if want != comp:
+            if comp == "R0":
+                run_entry = tuple(pos)  # type: ignore[assignment]
+                run_side = want
+                comp = want
+                emit(line_no, [tuple(new)], motion == 0, r_start, r_end)  # type: ignore[list-item]
+                pos[:] = new
+                rot_abc[:] = new_rot
+                continue
+            flush_run(tuple(new))  # type: ignore[arg-type]
+            comp = want
+            pos[:] = new
+            rot_abc[:] = new_rot
+            if want != "R0":
+                run_entry, run_side = tuple(pos), want  # type: ignore[assignment]
+            continue
+
+        if motion in (2, 3) and has_xyz:
+            ccw = motion == 3
+            if "R" in w:
+                centre = _cr_centre(pos, new, w["R"] * unit_scale, ccw)
+                arc_plane = "XY"
+            else:
+                if plane == "XZ":
+                    centre = (pos[0] + w.get("I", 0.0) * unit_scale, pos[2] + w.get("K", 0.0) * unit_scale)
+                    arc_plane = "XZ"
+                elif plane == "YZ":
+                    centre = (pos[1] + w.get("J", 0.0) * unit_scale, pos[2] + w.get("K", 0.0) * unit_scale)
+                    arc_plane = "YZ"
+                else:
+                    centre = (pos[0] + w.get("I", 0.0) * unit_scale, pos[1] + w.get("J", 0.0) * unit_scale)
+                    arc_plane = "XY"
+            ax_p = {"XY": (0, 1, 2), "XZ": (0, 2, 1), "YZ": (1, 2, 0)}[arc_plane]
+            a0 = math.atan2(pos[ax_p[1]] - centre[1], pos[ax_p[0]] - centre[0])
+            a1 = math.atan2(new[ax_p[1]] - centre[1], new[ax_p[0]] - centre[0])
+            sweep = a1 - a0
+            if ccw and sweep <= 1e-9:
+                sweep += 2 * math.pi
+            if not ccw and sweep >= -1e-9:
+                sweep -= 2 * math.pi
+            pts = _arc_points(tuple(pos), centre, arc_plane, sweep, new[ax_p[2]])  # type: ignore[arg-type]
+            pts[-1] = (new[0], new[1], new[2])
+            emit(line_no, pts, False, r_start, r_end)
+            pos[:] = new
+            rot_abc[:] = new_rot
+            continue
+
+        if new != pos or (has_rot and new_rot != list(old_rot)):
+            emit(line_no, [tuple(new)], motion == 0, r_start, r_end)  # type: ignore[list-item]
+            pos[:] = new
+            rot_abc[:] = new_rot
+
+    if comp != "R0":
+        flush_run(None)
+    return prog
+
+
+def parse_nc_program(text: str) -> Program:
+    """Auto-detect dialect (Heidenhain Klartext vs Fanuc/Haas/Generic ISO G-code) and parse."""
+    return parse_iso_gcode(text) if _is_iso_gcode(text) else parse_heidenhain(text)
 
 
 def _cr_centre(p0: list[float], p1: list[float], r: float, ccw: bool) -> tuple[float, float]:
@@ -770,7 +1117,7 @@ def verify_nc_3plus2_voxel(
 
     from app.schemas.frames import rotation_spatial_xyz
 
-    prog = prog or parse_heidenhain(nc_text)
+    prog = prog or parse_nc_program(nc_text)
     if not prog.stock_min or not prog.stock_max:
         # Derive fallback stock bbox from CAD model when BLK FORM is absent
         bb = import_step(str(step_path)).bounding_box()
@@ -839,11 +1186,12 @@ def verify_nc_3plus2_voxel(
         fix_hit_mm = 0.0
         fix_hit_pt: tuple[float, float, float] | None = None
 
+        orig_arr = np.array(mv.plane_origin, dtype=float)
         for a_loc, b_loc in zip(mv.path, mv.path[1:]):
             a_arr = np.array(a_loc, dtype=float)
             b_arr = np.array(b_loc, dtype=float)
-            p0 = R @ a_arr
-            p1 = R @ b_arr
+            p0 = orig_arr + R @ a_arr
+            p1 = orig_arr + R @ b_arr
             # Tight world bounding box of the swept tool cylinder
             corners = np.vstack([p0, p1, p0 + h_cut * axis, p1 + h_cut * axis])
             cmin = corners.min(axis=0) - (r + res)
@@ -1031,7 +1379,7 @@ def verify_nc(
     image_path: Path | None = None,
     fixture_step: Path | None = None,
 ) -> dict[str, Any]:
-    prog = parse_heidenhain(nc_text)
+    prog = parse_nc_program(nc_text)
     if prog.has_tilted_planes:
         return verify_nc_3plus2_voxel(
             nc_text,
@@ -1210,27 +1558,43 @@ def _render(path: Path, grid: Grid, z: np.ndarray, part: np.ndarray, target: np.
 
 # ------------------------------------------------------------------------------------------ backplot
 def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
-    """The program as a playable tool path for the UI (TNC-style graphics): per move the block number, operation,
-    tool, rapid / feed, modal F and S, and its tool-tip points. Long programs are thinned evenly (never below 2
-    points per move)."""
-    prog = parse_heidenhain(nc_text)
+    """The program as a playable tool path for the UI (Heidenhain Klartext & ISO G-code): per move the block
+    number, operation, tool, rapid / feed, modal F and S, tool-tip points, and 3+2 / 5-axis tool orientation."""
+    is_iso = _is_iso_gcode(nc_text)
+    prog = parse_iso_gcode(nc_text) if is_iso else parse_heidenhain(nc_text)
     feed: dict[int, str] = {}
     speed: dict[int, int] = {}
     f_cur, s_cur = "", 0
     for i, raw in enumerate(nc_text.splitlines(), 1):
-        m_no = re.match(r"^\s*(\d+)\s", raw)
-        no = int(m_no.group(1)) if m_no else i
-        body = re.sub(r"^\s*\d+\s+", "", raw)
-        m_s = re.search(r"\bTOOL CALL\s+\d+\s+\w*\s*S(\d+)", body)
-        if m_s:
-            s_cur = int(m_s.group(1))
-        if "FMAX" in body:
-            feed[no] = "FMAX"
+        if is_iso:
+            m_n = re.match(r"^\s*N(\d+)\b", raw, re.I)
+            no = int(m_n.group(1)) if m_n else i
+            body = re.sub(r"\([^)]*\)", " ", raw)
+            body = body.split(";", 1)[0]
+            m_s = re.search(r"\bS(\d+)\b", body, re.I)
+            if m_s:
+                s_cur = int(m_s.group(1))
+            if re.search(r"\bG0?0\b", body, re.I):
+                feed[no] = "FMAX"
+            else:
+                m_f = re.search(r"\bF(\d+(?:\.\d+)?)\b", body, re.I)
+                if m_f:
+                    f_cur = m_f.group(1)
+                feed[no] = f_cur
         else:
-            m_f = re.search(r"\bF(\d+(?:\.\d+)?)\b", body)
-            if m_f:
-                f_cur = m_f.group(1)
-            feed[no] = f_cur
+            m_no = re.match(r"^\s*(\d+)\s", raw)
+            no = int(m_no.group(1)) if m_no else i
+            body = re.sub(r"^\s*\d+\s+", "", raw)
+            m_s = re.search(r"\bTOOL CALL\s+\d+\s+\w*\s*S(\d+)", body)
+            if m_s:
+                s_cur = int(m_s.group(1))
+            if "FMAX" in body:
+                feed[no] = "FMAX"
+            else:
+                m_f = re.search(r"\bF(\d+(?:\.\d+)?)\b", body)
+                if m_f:
+                    f_cur = m_f.group(1)
+                feed[no] = f_cur
         speed[no] = s_cur
     total = sum(len(m.path) for m in prog.moves) or 1
     step = max(1, int(math.ceil(total / max_points)))
@@ -1266,9 +1630,10 @@ def backplot(nc_text: str, max_points: int = 120_000) -> dict[str, Any]:
                 entry["ax1"] = [round(float(c), 5) for c in ax1]
             entry["pl"] = [round(float(c), 2) for c in mv.rot_end]
             entry["m5"] = True
-        elif any(abs(a) > 1e-4 for a in mv.plane):
+        elif any(abs(a) > 1e-4 for a in mv.plane) or any(abs(c) > 1e-4 for c in mv.plane_origin):
             R = _rot(mv.plane)
-            pts = [tuple((R @ np.array(p, dtype=float)).tolist()) for p in pts]
+            orig = np.array(mv.plane_origin, dtype=float)
+            pts = [tuple((orig + R @ np.array(p, dtype=float)).tolist()) for p in pts]
             ax = R[:, 2]
             entry["ax"] = [round(float(c), 5) for c in ax]
             entry["pl"] = [round(float(c), 2) for c in mv.plane]

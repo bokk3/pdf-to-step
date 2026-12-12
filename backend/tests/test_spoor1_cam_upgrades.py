@@ -482,3 +482,83 @@ def test_freecad_sop_translator_drill_point_depth_and_pmi_stock_allowance():
     rm = ops["06C_Ruimen_D10_H7"]
     assert rm["properties"]["DrillTipOffsetMm"] == 0.0
     assert rm["final_depth_mm"] == pytest.approx(-15.0)
+
+
+# ---------------------------------------------------------------------------
+# 5. Machine-Agnostic ISO G-code (Fanuc/Haas/Generic ISO + G68.2 + G43.4)
+# ---------------------------------------------------------------------------
+
+
+def test_iso_gcode_3plus2_g682_verify_and_backplot(tilted_block_step: Path):
+    iso_ok = """%
+O1001
+(STOCK MIN X0 Y0 Z-20 MAX X40 Y40 Z0)
+(T5 D=6.0 CR=0.0 - flat end mill)
+(R1_ISO_SIDE_POCKET)
+G21 G90 G17 G40 G80
+T05 M06
+S8000 M03
+G68.2 X0 Y0 Z0 I-90 J0 K0
+N10 G00 X15.0 Y10.0
+N20 G00 Z45.0
+N30 G01 Z36.0 F300
+N40 G01 X25.0 Y10.0 F600
+N50 G01 Z32.0 F300
+N60 G01 X15.0 Y10.0 F600
+N70 G01 X15.0 Y11.0
+N80 G01 X25.0 Y11.0
+N90 G01 X25.0 Y9.0
+N100 G01 X15.0 Y9.0
+N110 G00 Z45.0
+G69
+M30
+%
+"""
+    rep_ok = verify_nc(iso_ok, tilted_block_step, res=0.5)
+    assert rep_ok["engine"] == "voxel_3plus2"
+    assert rep_ok["unsupported"] == []
+    assert rep_ok["gouges"] == []
+    assert rep_ok["status"] == "OK"
+
+    bp = backplot(iso_ok)
+    assert bp["is_multiaxis"] is True
+    assert bp["unsupported"] == []
+    tilted = [m for m in bp["moves"] if m.get("pl") == [-90.0, 0.0, 0.0]]
+    assert tilted and tilted[0]["ax"] == pytest.approx([0.0, 1.0, 0.0], abs=1e-4)
+    assert tilted[0]["s"] == 8000
+
+    # Deliberate gouge in ISO G68.2 (Z28 -> 4 mm past the pocket back wall)
+    iso_bad = iso_ok.replace("N50 G01 Z32.0 F300", "N50 G01 Z28.0 F300")
+    rep_bad = verify_nc(iso_bad, tilted_block_step, res=0.5)
+    assert rep_bad["status"] == "FOUT"
+    assert len(rep_bad["gouges"]) >= 1
+    assert rep_bad["max_gouge_mm"] >= 2.5
+
+
+def test_iso_gcode_canned_cycles_and_5ax_tcpm_backplot():
+    iso_5ax = """%
+(T18 D=8.5 CR=0 TAPER=118deg - drill)
+(T41 D=6.0 CR=3.0 - ball end mill)
+G21 G90 G17
+T18 M06
+S3000 M03
+G83 X10.0 Y10.0 Z-15.0 R2.0 Q3.0 F250
+X30.0 Y10.0
+G80
+T41 M06
+S10000 M03
+G43.4 H41
+N100 G00 X10.0 Y20.0 Z5.0 A0.0 C0.0
+N110 G01 X30.0 Y20.0 Z-5.0 A30.0 C0.0 F800
+G49
+M30
+%
+"""
+    bp = backplot(iso_5ax)
+    assert bp["is_multiaxis"] is True
+    assert bp["has_simultaneous_5ax"] is True
+    m5 = [m for m in bp["moves"] if m.get("m5")]
+    assert len(m5) >= 2
+    assert m5[-1]["pl"] == [30.0, 0.0, 0.0]
+    assert m5[-1]["ax1"] == pytest.approx([0.0, -0.5, math.sqrt(3) / 2], abs=1e-4)
+
