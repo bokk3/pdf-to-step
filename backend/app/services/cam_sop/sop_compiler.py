@@ -58,6 +58,18 @@ def _parse_thread(spec: str) -> Optional[tuple[float, float, float]]:
     return major, pitch, round(major - pitch, 2)
 
 
+_TOOL_TYPE_ALIASES: dict[str, str] = {
+    "face_mill": "facemill",
+    "flat_endmill": "endmill",
+    "bull_endmill": "endmill",
+    "slot_mill": "endmill",
+    "ball_endmill": "ballend",
+    "chamfer_mill": "chamfer",
+    "countersink": "chamfer",
+    "center_drill": "spot_drill",
+}
+
+
 def _pick_tool(
     tools: list[dict[str, Any]],
     tool_types: tuple[str, ...],
@@ -68,7 +80,11 @@ def _pick_tool(
     fallback_num: int = 99,
 ) -> tuple[dict[str, Any], bool]:
     """Return (tool_dict, is_placeholder)."""
-    pool = [t for t in tools if str(t.get("type", "")).lower() in tool_types]
+    def _norm_type(t: dict[str, Any]) -> str:
+        raw = str(t.get("type") or t.get("tool_type") or "").lower()
+        return _TOOL_TYPE_ALIASES.get(raw, raw)
+
+    pool = [t for t in tools if _norm_type(t) in tool_types]
 
     if thread_spec:
         norm = thread_spec.upper().replace(" ", "")

@@ -89,9 +89,24 @@ PARTSPEC CONVENTIONS (mandatory):
 - GD&T frames (EN ISO 1101) go to drawing_metadata.gdt (characteristic, tolerance_mm, diameter_zone, datums,
   feature_id); a surface requirement on one feature (Ra) to drawing_metadata.surface_finishes; other drawing
   notes worth keeping to drawing_metadata.notes. These never change the geometry.
-  boss_rect / boss_circle: raised extrusion of height out of the face.
+- boss_rect / boss_circle: raised extrusion of height out of the face.
   step_cut: open edge cut-out / shoulder = box x_min..x_max, y_min..y_max (face coords, may extend past the
   stock edge) removed to depth.
+- profile_groove (v6.0b — O-ring grooves, seal grooves, T-slots, dovetails, oil grooves, keyways):
+  {type "profile_groove", face "top"|"bottom"|..., path_type "circle"|"line"|"polyline",
+   section_type "rectangular"|"t_slot"|"dovetail"|"semicircle"|"v_groove",
+   width (top opening width mm), depth (cut depth INTO the face mm),
+   center_x + center_y + radius (mean radius = (OD+ID)/4 for circular O-ring/seal grooves),
+   OR start_x + start_y + end_x + end_y (for line), OR points_2d [[x,y],...] (for polyline);
+   optional dovetail_angle_deg (e.g. 60 or 66 deg from floor),
+   base_width + neck_depth (for t_slot)}.
+  CRITICAL for circular O-ring / seal grooves (e.g. Detail B showing hatching on BOTH sides of a recessed groove
+  between Ø_inner and Ø_outer): model them as a recessed `profile_groove` cut INTO the flat plate face
+  (keeping `stock.thickness_z` equal to the plate thickness, e.g. "Brandplaat 12mm" -> thickness_z = 12.0),
+  NOT as a raised boss sticking above the plate!
+- Dutch / European workshop drawing terms: "Brandplaat Xmm" = flame-cut plate blank of total thickness X mm;
+  "STC ØD" = steekcirkel (bolt circle diameter D -> radius D/2); dimensions in parentheses "(Ø285)" / "(R32,5)"
+  are reference blank dimensions (include them in stock/outer_profile so the 3D solid is complete).
 - edge_treatments: chamfer/fillet of size on target top_outer_edges | bottom_outer_edges |
   vertical_outer_edges | all_outer_edges ("break all sharp edges 0.2" is a note, not a treatment).
 - Only use a "complex_3d" feature for geometry that is NOT 2.5D prismatic (lofts, freeform, compound angles):
@@ -614,7 +629,8 @@ class DeepSeekClient:
             "- Only `from build123d import *` and `import math` (numpy allowed). No file, OS or network access, "
             "no exporting, no dunder attributes, no getattr/eval/exec/open.\n"
             "- build123d ALGEBRA mode (Box, Cylinder, Cone, Sphere, Torus, extrude, revolve, loft, sweep, Pos, Rot, "
-            "Plane, Location, fillet, chamfer, Sketch objects).\n"
+            "Plane, Location, fillet, chamfer, Sketch objects). IMPORTANT: `revolve(face, axis=Axis.Z, "
+            "revolution_angle=360)` uses `revolution_angle=` (NEVER `angle=`, which raises TypeError!).\n"
             "- Work in the PartSpec datum frame in mm (see conventions). Do NOT model the stock.\n"
             "- operation 'cut': `result` is the TOOL BODY to subtract; it must overlap the stock and extend 0.1 mm "
             "past faces it breaks through. operation 'union': `result` is the body to add, overlapping >= 0.05 mm.\n"

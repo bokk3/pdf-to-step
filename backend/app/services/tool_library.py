@@ -419,7 +419,15 @@ class _Checker:
                       f"Langere frees (≥ {_fmt(need)} mm) toevoegen of de diepte beperken.")
 
     # -- holes -----------------------------------------------------------------------
-    def drill(self, fid: str, op: str, dia: float, reach: float, label: str) -> bool:
+    def drill(
+        self,
+        fid: str,
+        op: str,
+        dia: float,
+        reach: float,
+        label: str,
+        mill_reach: float | None = None,
+    ) -> bool:
         drills = self.of({"drill"})
         match = [t for t in drills if abs(t.diameter_mm - dia) <= DIA_TOL]
         long_ok = [t for t in match if t.flute_length_mm >= reach - 1e-9]
@@ -428,8 +436,10 @@ class _Checker:
             self.ok(fid, op, t, f"{label}: boor Ø{_fmt(t.diameter_mm)} (snijlengte {_fmt(t.flute_length_mm)} mm ≥ "
                                 f"{_fmt(reach)} mm).")
             return True
-        mills = [t for t in self.of(ENDMILLS) if t.diameter_mm < dia - 1e-9 and t.flute_length_mm >= reach - 1e-9]
-        if mills and op == "drill":
+        # Flat end mills have no 118° twist-drill tip cone, so circular interpolation only needs hole depth (+0.5 mm)
+        eff_mill_reach = reach if mill_reach is None else mill_reach
+        mills = [t for t in self.of(ENDMILLS) if t.diameter_mm < dia - 1e-9 and t.flute_length_mm >= eff_mill_reach - 1e-9]
+        if mills and (op == "drill" or (op == "tap_drill" and dia >= 12.0)):
             t = max(mills, key=lambda t: t.diameter_mm)
             self.ok(fid, "interpolate", t, f"{label}: geen boor Ø{_fmt(dia)}; circulair/helix interpoleren met "
                                            f"Ø{_fmt(t.diameter_mm)} frees.", status="info")
@@ -455,9 +465,10 @@ class _Checker:
         d = f.drill_diameter()
         tip = 0.3 * d if through or f.tip_angle_deg else 0.0
         reach = depth + tip + (0.5 if through else 0.0)
+        mill_reach = depth + (0.5 if through else 0.0)
         if f.thread:
             t = parse_metric_thread(f.thread)
-            self.drill(f.id, "tap_drill", d, reach, f"Kernboring {f.thread}")
+            self.drill(f.id, "tap_drill", d, reach, f"Kernboring {f.thread}", mill_reach=mill_reach)
             thread_len = f.thread_depth or depth
             if not t:
                 self.checks.append(ToolCheck(feature_id=f.id, operation="tap", status="info",
@@ -517,7 +528,7 @@ class _Checker:
                       f"Ruimer Ø{_fmt(d)} {fit_txt or ''} toevoegen, of nafrezen met een finishing-frees en meten.".replace("  ", " "),
                       [x for x in self.of({"reamer"}, self.shelf) if abs(x.diameter_mm - d) <= DIA_TOL])
         else:
-            self.drill(f.id, "drill", d, reach, f"Boring Ø{_fmt(d)}")
+            self.drill(f.id, "drill", d, reach, f"Boring Ø{_fmt(d)}", mill_reach=mill_reach)
 
     def _hole_seats(self, f: Hole) -> None:
         if f.counterbore:

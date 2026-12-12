@@ -562,3 +562,29 @@ M30
     assert m5[-1]["pl"] == [30.0, 0.0, 0.0]
     assert m5[-1]["ax1"] == pytest.approx([0.0, -0.5, math.sqrt(3) / 2], abs=1e-4)
 
+
+def test_dfm_large_steel_bore_interpolates_without_drill_tip_false_alarm(tmp_path: Path):
+    """Real production check (Photo 1/2/3): large through-bores (Ø34.5 / Ø91 / Ø168.3) in 20 mm steel
+    must be classified as [info] circular interpolation with the Ø10 steel end mill (not a warning
+    caused by adding a nonexistent 0.3*D twist-drill point cone to a flat end mill)."""
+    from app.schemas.part_spec import Hole, OuterProfile, PartSpec, Stock
+    from app.services.tool_library import tool_checks
+
+    settings = Settings(data_dir=tmp_path)
+    lib = load_tools(settings)
+    spec = PartSpec(
+        part_name="Brandplaat 20mm",
+        material="S235JR",
+        stock=Stock(length_x=142.0, width_y=148.0, thickness_z=20.0),
+        outer_profile=OuterProfile(type="rounded_rectangle", corner_radius=18.0),
+        features=[
+            Hole(id="feat_bore_91", face="top", center_x=71.0, center_y=74.0, diameter=91.0, through_all=True),
+        ],
+    )
+    checks, _, issues = tool_checks(spec, lib, group="steel")
+    bore_checks = [c for c in checks if c.feature_id == "feat_bore_91"]
+    assert bore_checks and bore_checks[0].operation == "interpolate"
+    assert bore_checks[0].status == "info"
+    assert all(i.severity != "warning" for i in issues if i.feature_id == "feat_bore_91")
+
+
