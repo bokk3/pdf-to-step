@@ -19,6 +19,7 @@ from typing import Any, Optional
 from app.schemas.cam_sop import SOPExecutionPlan, SOPOperation, SOPRecipe
 
 DEFAULT_SOPS_DIR = Path(__file__).resolve().parents[4] / "data/cam_sops"
+SHIPPED_SOPS_DIR = Path(__file__).resolve().parents[2] / "defaults/cam_sops"
 
 ISO_METRIC_PITCH: dict[float, float] = {
     3.0: 0.5,
@@ -39,12 +40,17 @@ def load_sop_recipe(sop_id_or_path: str | Path, sops_dir: Optional[Path] = None)
     p = Path(sop_id_or_path)
     if p.exists() and p.is_file():
         return SOPRecipe.model_validate(json.loads(p.read_text(encoding="utf-8")))
-    directory = sops_dir or DEFAULT_SOPS_DIR
-    for candidate in sorted(directory.glob("*.json")):
-        data = json.loads(candidate.read_text(encoding="utf-8"))
-        if data.get("sop_id") == str(sop_id_or_path) or candidate.stem == str(sop_id_or_path):
-            return SOPRecipe.model_validate(data)
-    raise FileNotFoundError(f"SOP recipe '{sop_id_or_path}' not found in {directory}.")
+    search_dirs = [sops_dir or DEFAULT_SOPS_DIR]
+    if SHIPPED_SOPS_DIR not in search_dirs:
+        search_dirs.append(SHIPPED_SOPS_DIR)
+    for directory in search_dirs:
+        if not directory.is_dir():
+            continue
+        for candidate in sorted(directory.glob("*.json")):
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            if data.get("sop_id") == str(sop_id_or_path) or candidate.stem == str(sop_id_or_path):
+                return SOPRecipe.model_validate(data)
+    raise FileNotFoundError(f"SOP recipe '{sop_id_or_path}' not found in {search_dirs[0]}.")
 
 
 def _parse_thread(spec: str) -> Optional[tuple[float, float, float]]:

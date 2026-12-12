@@ -107,8 +107,8 @@ def test_travel_limit_blocks(settings):
 
 
 def test_missing_tool_and_placeholder(settings):
-    spec = make_spec([{"id": "M20", "type": "hole", "center_x": 50, "center_y": 30, "diameter": 20.0,
-                       "thread": "M20", "depth": 15.0}], material="AlMg3")
+    spec = make_spec([{"id": "M24", "type": "hole", "center_x": 50, "center_y": 30, "diameter": 24.0,
+                       "thread": "M24", "depth": 15.0}], material="AlMg3")
     prof = get_machine_profile(settings, "hh_tnc620_3ax")
     with pytest.raises(NCSafetyError) as ei:
         generate_nc_skeleton(spec, prof, job_id="j1", settings=settings)

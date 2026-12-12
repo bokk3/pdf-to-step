@@ -125,7 +125,7 @@ def test_fusion_multisetup_queue_collision_gate_cam_verified_quote_and_approve(c
 
 def test_cam_executor_collision_extractor_and_no_messagebox():
     """Verify Fusion cam_executor.py extracts holder collisions & L/D ratios and never calls ui.messageBox."""
-    addin_dir = Path(__file__).resolve().parents[2] / "fusion_addin" / "PdfToStepCamBridge"
+    addin_dir = Path(__file__).resolve().parents[2] / "fusion_addin" / "ChamferCamBridge"
     exec_src = (addin_dir / "cam_executor.py").read_text(encoding="utf-8")
     assert "messageBox" not in exec_src
     assert "fromPrecedingSetup" in exec_src

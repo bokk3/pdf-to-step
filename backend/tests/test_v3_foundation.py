@@ -114,7 +114,10 @@ def test_tailscale_auth_local_and_roles(tmp_path: Path):
 
 
 def test_machine_profiles_and_v3_schemas():
-    raw = (PROJECT_ROOT / "data" / "machine_profiles.json").read_text(encoding="utf-8")
+    mp = PROJECT_ROOT / "data" / "machine_profiles.json"
+    if not mp.is_file():
+        mp = PROJECT_ROOT / "backend" / "app" / "defaults" / "machine_profiles.json"
+    raw = mp.read_text(encoding="utf-8")
     lib = MachineProfileLibrary.model_validate_json(raw)
     ids = {p.id for p in lib.profiles}
     assert {"hh_tnc640_5ax", "hh_tnc620_3ax", "iso_haas_3ax"}.issubset(ids)

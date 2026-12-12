@@ -30,7 +30,7 @@ def test_complete_program_has_nothing_missing():
 
 
 def test_addin_check_matches():
-    addin = Path(__file__).resolve().parents[2] / "fusion_addin" / "PdfToStepCamBridge"
+    addin = Path(__file__).resolve().parents[2] / "fusion_addin" / "ChamferCamBridge"
     sys.path.insert(0, str(addin))
     try:
         ce = importlib.import_module("cam_executor")

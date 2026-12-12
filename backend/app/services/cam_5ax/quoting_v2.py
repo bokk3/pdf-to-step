@@ -32,10 +32,13 @@ _SECONDARY_PROCESS_RATES: dict[str, tuple[str, float, float, float]] = {
 }
 
 DEFAULT_RATES_PATH = Path(__file__).resolve().parents[4] / "data/quoting_rates_v2.json"
+SHIPPED_RATES_PATH = Path(__file__).resolve().parents[2] / "defaults/quoting_rates_v2.json"
 
 
 def load_quoting_rates(rates_path: Optional[Path] = None) -> dict[str, Any]:
     path = rates_path or DEFAULT_RATES_PATH
+    if not path.is_file() and SHIPPED_RATES_PATH.is_file():
+        path = SHIPPED_RATES_PATH
     return json.loads(path.read_text(encoding="utf-8"))
 
 

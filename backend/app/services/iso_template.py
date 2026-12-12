@@ -391,9 +391,9 @@ def projection_symbol(sheet: Sheet, x: float, y: float, h: float = 3.5) -> None:
 
 TB_LABELS = {
     "title": ("TITLE", "BENAMING"), "doc_type": ("DOCUMENT TYPE", "DOCUMENTSOORT"), "drawing_no": ("DRAWING NO.", "TEKENINGNR."),
-    "material": ("MATERIAL", "MATERIAAL"), "gen_tol": ("GENERAL TOL.", "ALG. TOLERANTIE"), "surface": ("SURFACE", "OPPERVLAK"),
+    "material": ("MATERIAL", "MATERIAAL"), "gen_tol": ("GENERAL TOL.", "ALG. TOL."), "surface": ("SURFACE", "OPPERVLAK"),
     "scale": ("SCALE", "SCHAAL"), "projection": ("PROJECTION", "PROJECTIE"), "rev": ("REV.", "REV."),
-    "drawn": ("DRAWN", "GETEKEND"), "checked": ("CHECKED", "GECONTROLEERD"), "date": ("DATE", "DATUM"),
+    "drawn": ("DRAWN", "GETEKEND"), "checked": ("CHECKED", "GECONTR."), "date": ("DATE", "DATUM"),
     "units": ("UNITS", "EENHEID"), "mass": ("MASS", "MASSA"), "status": ("STATUS", "STATUS"), "sheet": ("SHEET", "BLAD"),
     "owner": ("OWNER", "EIGENAAR"),
 }
@@ -413,12 +413,12 @@ def title_block(sheet: Sheet, values: dict[str, str], language: str = "EN") -> N
     draw_qr(sheet, values.get("qr_url"), x0 + 1.0, rows[1] + 1.0, QR_CELL - 2.0)
     layout = [
         [("title", 0, 115, TEXT_TITLE), ("drawing_no", 115, 180, 4.5)],
-        [("material", 26, 62, TEXT_SMALL + 0.5), ("gen_tol", 62, 93, TEXT_SMALL + 0.5), ("surface", 93, 115, TEXT_SMALL),
+        [("material", 26, 60, TEXT_SMALL + 0.5), ("gen_tol", 60, 92, TEXT_SMALL + 0.5), ("surface", 92, 115, TEXT_SMALL),
          ("scale", 115, 131, TEXT_DIM), ("projection", 131, 164, 0), ("rev", 164, 180, TEXT_DIM)],
-        # widths fitted to the measured 2.5 mm labels (GECONTROLEERD, EIGENAAR ...) and typical values
-        [("drawn", 26, 45.5, TEXT_SMALL), ("checked", 45.5, 76.5, TEXT_SMALL), ("date", 76.5, 97, TEXT_SMALL),
-         ("units", 97, 113.5, TEXT_SMALL + 0.5), ("mass", 113.5, 127.5, TEXT_SMALL), ("status", 127.5, 147.5, TEXT_DIM),
-         ("sheet", 147.5, 160, TEXT_SMALL + 0.5), ("owner", 160, 180, TEXT_SMALL)],
+        # widths fitted to the measured 2.5 mm labels & ISO values in both Windows Segoe UI & Linux DejaVu Sans
+        [("drawn", 26, 47.5, TEXT_SMALL), ("checked", 47.5, 67.0, TEXT_SMALL), ("date", 67.0, 90.0, TEXT_SMALL),
+         ("units", 90.0, 107.8, TEXT_SMALL + 0.5), ("mass", 107.8, 122.5, TEXT_SMALL), ("status", 122.5, 144.0, TEXT_DIM),
+         ("sheet", 144.0, 157.5, TEXT_SMALL + 0.5), ("owner", 157.5, 180.0, TEXT_SMALL)],
     ]
     for r, cells in enumerate(layout):
         ry0, ry1 = rows[r], rows[r + 1]

@@ -29,11 +29,14 @@ from app.schemas.product_families import (
 )
 
 DEFAULT_ETRTO_PATH = Path(__file__).resolve().parents[4] / "data/etrto_rim_profiles.json"
+SHIPPED_ETRTO_PATH = Path(__file__).resolve().parents[2] / "defaults/etrto_rim_profiles.json"
 FamilyParamsUnion = Union[FlangeHubParams, MonoblockWheelParams, OpenImpellerParams, InvoluteGearSplineParams]
 
 
 def load_etrto_data(path: Optional[Path] = None) -> dict[str, Any]:
     p = path or DEFAULT_ETRTO_PATH
+    if not p.is_file() and SHIPPED_ETRTO_PATH.is_file():
+        p = SHIPPED_ETRTO_PATH
     return json.loads(p.read_text(encoding="utf-8"))
 
 

@@ -25,7 +25,7 @@ from tests.test_v5_5_starter import SAMPLE_PART_SPEC, SAMPLE_TOOLS, SOPS_DIR
 
 def test_fusion_execute_sop_operations_main_thread_and_no_messagebox():
     """Verify `execute_sop_operations` in Fusion Add-In creates all 7 named operations without UI dialogs."""
-    addin_dir = Path(__file__).resolve().parents[2] / "fusion_addin" / "PdfToStepCamBridge"
+    addin_dir = Path(__file__).resolve().parents[2] / "fusion_addin" / "ChamferCamBridge"
     exec_src = (addin_dir / "cam_executor.py").read_text(encoding="utf-8")
     assert "messageBox" not in exec_src
     assert "execute_sop_operations" in exec_src

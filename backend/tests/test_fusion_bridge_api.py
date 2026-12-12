@@ -14,20 +14,20 @@ from tests.test_nc_iso import _make_job
 
 def test_fusion_addin_threading_contract_static():
     """Verify Add-In obeys Fusion 360 threading & zero-dependency rules."""
-    addin_dir = PROJECT_ROOT / "fusion_addin" / "PdfToStepCamBridge"
-    bridge_src = (addin_dir / "PdfToStepCamBridge.py").read_text(encoding="utf-8")
+    addin_dir = PROJECT_ROOT / "fusion_addin" / "ChamferCamBridge"
+    bridge_src = (addin_dir / "ChamferCamBridge.py").read_text(encoding="utf-8")
     assert "daemon=True" in bridge_src
     assert "fireCustomEvent(" in bridge_src
     assert "CustomEventHandler" in bridge_src
     assert "unregisterCustomEvent(" in bridge_src
     assert "import requests" not in bridge_src
-    assert (addin_dir / "PdfToStepCamBridge.manifest").is_file()
+    assert (addin_dir / "ChamferCamBridge.manifest").is_file()
     assert (addin_dir / "README.md").is_file()
 
 
 def test_fusion_addin_multipart_encoder(tmp_path: Path):
     """Test the stdlib multipart encoder used by Fusion's cam_executor.py."""
-    addin_dir = PROJECT_ROOT / "fusion_addin" / "PdfToStepCamBridge"
+    addin_dir = PROJECT_ROOT / "fusion_addin" / "ChamferCamBridge"
     sys.path.insert(0, str(addin_dir))
     try:
         import cam_executor  # type: ignore
