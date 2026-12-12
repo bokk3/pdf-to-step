@@ -37,6 +37,26 @@ function badgeClass(status: string): string {
   }
 }
 
+function dotClass(status: string): string {
+  switch (status) {
+    case 'ok':
+      return 'bg-emerald-400'
+    case 'mock':
+    case 'fallback':
+    case 'manual_only':
+    case 'local_only':
+      return 'bg-sky-400'
+    case 'offline':
+    case 'unconfigured':
+    case 'disabled':
+      return 'bg-slate-500'
+    case 'degraded':
+      return 'bg-amber-400'
+    default:
+      return 'bg-rose-500'
+  }
+}
+
 function summarizeItem(key: string, item: ServiceHealthItem): string {
   if (item.error) return String(item.error)
   if (key === 'database') return `${item.jobs_count ?? 0} jobs · ${item.ms ?? 0} ms`
@@ -75,6 +95,8 @@ export default function SystemHealthPanel() {
   const [health, setHealth] = useState<Health | null>(null)
   const [loading, setLoading] = useState(true)
   const [deepRunning, setDeepRunning] = useState(false)
+  const [autoRefresh, setAutoRefresh] = useState(true)
+  const [checkedAt, setCheckedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async (deep: boolean) => {
@@ -83,6 +105,7 @@ export default function SystemHealthPanel() {
     else setLoading(true)
     try {
       setHealth(await api.health(deep))
+      setCheckedAt(new Date().toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -94,6 +117,14 @@ export default function SystemHealthPanel() {
   useEffect(() => {
     void load(false)
   }, [load])
+
+  useEffect(() => {
+    if (!autoRefresh) return
+    const id = window.setInterval(() => {
+      if (!deepRunning) void load(false)
+    }, 15000)
+    return () => window.clearInterval(id)
+  }, [autoRefresh, deepRunning, load])
 
   const req = health?.services?.required ?? {}
   const opt = health?.services?.optional ?? {}
@@ -126,9 +157,15 @@ export default function SystemHealthPanel() {
               GitHub Releases &amp; Changelog
             </a>
             {health?.runtime ? ` · uptime ${Math.round(health.runtime.uptime_s)}s` : ''}
+            {checkedAt ? ` · laatst gecheckt ${checkedAt}` : ''}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+            <input type="checkbox" className="h-3.5 w-3.5 accent-sky-500" checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.target.checked)} />
+            <span>Auto (15s)</span>
+          </label>
           <button type="button" className="btn" disabled={loading || deepRunning} onClick={() => void load(false)}>
             Vernieuwen
           </button>
@@ -157,7 +194,10 @@ export default function SystemHealthPanel() {
               {Object.entries(req).map(([k, item]) => (
                 <div key={k} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-200">{SERVICE_LABELS[k] ?? k}</span>
+                    <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass(item.status)}`} />
+                      {SERVICE_LABELS[k] ?? k}
+                    </span>
                     <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${badgeClass(item.status)}`}>
                       {item.status}
                     </span>
@@ -179,7 +219,10 @@ export default function SystemHealthPanel() {
               {Object.entries(opt).map(([k, item]) => (
                 <div key={k} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-200">{SERVICE_LABELS[k] ?? k}</span>
+                    <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass(item.status)}`} />
+                      {SERVICE_LABELS[k] ?? k}
+                    </span>
                     <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${badgeClass(item.status)}`}>
                       {item.status}
                     </span>

@@ -334,12 +334,19 @@ export default function App() {
           <BrandLogo className="h-[26px] w-auto" />
         </a>
         <NavLinks />
-        <div className="flex items-center gap-2 text-xs" aria-label="Systeemstatus">
+        <a
+          href="/health"
+          onClick={(e) => { e.preventDefault(); navigate('/health') }}
+          className="flex items-center gap-2 rounded-md border border-transparent px-2 py-1 text-xs transition hover:border-slate-700 hover:bg-slate-800/70"
+          aria-label="Systeemstatus bekijken"
+          title="Klik voor volledig systeem- en serviceoverzicht (/health)"
+        >
           <Dot ok={!!health?.occt?.ok} label="CAD" title={health?.occt?.ok ? `OCCT · build123d ${health.occt.build123d}` : 'CAD-kernel niet bereikbaar'} />
           <Dot ok={!!health && !health.deepseek.mock && health.deepseek.reachable !== false} warn={!!health?.deepseek.mock} label="AI"
             title={!health ? 'API offline' : health.deepseek.mock ? 'DeepSeek niet geconfigureerd (offline mock)' : `DeepSeek · ${health.deepseek.vision_model}`} />
+          {health?.version && <span className="hidden font-mono text-[11px] text-slate-400 xl:inline">v{health.version}</span>}
           {!health && <span className="text-rose-300">API offline</span>}
-        </div>
+        </a>
       </header>
 
       <div className="flex min-h-0 flex-1">

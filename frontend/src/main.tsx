@@ -12,6 +12,7 @@ import AccuracyDashboardPage from './pages/AccuracyDashboardPage'
 import KioskHome from './pages/KioskHome'
 import QcInspectionPage from './pages/QcInspectionPage'
 import FamilyConfiguratorPage from './pages/FamilyConfiguratorPage'
+import HealthPage from './pages/HealthPage'
 import PrinterManagerPage from './pages/PrinterManagerPage'
 import { usePath } from './router'
 import './index.css'
@@ -21,6 +22,7 @@ initTheme()
 
 function Root() {
   const path = usePath()
+  if (/^\/health\/?$/.test(path)) return <HealthPage />
   if (/^\/families\/?$/.test(path)) return <FamilyConfiguratorPage />
   if (/^\/printers\/?$/.test(path)) return <PrinterManagerPage />
   if (/^\/kiosk\/?$/.test(path)) return <KioskHome />

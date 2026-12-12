@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Health } from '../api/client'
+import { navigate } from '../router'
 import type { JobDetail, JobSummary, PipelineEvent } from '../types/partSpec'
 import CamOrchestratorPanel from './CamOrchestratorPanel'
 import Dfm3DOverlayPanel, { type DfmHighlightMap } from './Dfm3DOverlayPanel'
@@ -332,7 +333,12 @@ function HomeScreen(p: Props & { onClose?: () => void; onPick: (id: string) => v
           <JobList jobs={p.jobs} selectedId={p.job?.job_id ?? null} onSelect={p.onPick} large />
         </section>
         <section className="space-y-1.5 px-1 text-xs text-slate-400">
-          <h2 className="field-label">Systeem</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="field-label">Systeem {h?.version ? `· v${h.version}` : ''}</h2>
+            <button type="button" className="text-xs text-sky-400 hover:underline" onClick={() => navigate('/health')}>
+              Alle services →
+            </button>
+          </div>
           <HealthLine ok={!!h?.occt?.ok} label={h?.occt?.ok ? `CAD-kernel OCCT · build123d ${h.occt.build123d}` : 'CAD-kernel: onbekend'} />
           <HealthLine
             ok={!!h && !h.deepseek.mock && h.deepseek.reachable !== false}
