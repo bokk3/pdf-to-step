@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgl1 libglu1-mesa libgomp1 libsm6 libspatialindex6 libx11-6 libxext6 libxrender1
+            libgl1 libglu1-mesa libgomp1 libsm6 libspatialindex-dev libx11-6 libxext6 libxrender1
 
       - uses: astral-sh/setup-uv@v5
         with:
