@@ -48,8 +48,27 @@ export interface AuthMe {
   via_bridge: boolean
 }
 
+export interface ServiceHealthItem {
+  status: string
+  required: boolean
+  detail?: string
+  error?: string
+  [key: string]: unknown
+}
+
 export interface Health {
   status: string
+  version?: string
+  deep?: boolean
+  runtime?: { environment: 'docker' | 'native'; bind: string; uptime_s: number }
+  summary?: {
+    required: Record<string, number>
+    optional: Record<string, number>
+  }
+  services?: {
+    required: Record<string, ServiceHealthItem>
+    optional: Record<string, ServiceHealthItem>
+  }
   bind: string
   deepseek: {
     configured: boolean
